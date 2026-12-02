@@ -1,0 +1,386 @@
+{
+  "entities": {
+    "UserProfileDoc": {
+      "title": "UserProfileDoc",
+      "description": "Authenticated non-anonymous ORBIT public profile and cosmetics mirrored to Firestore without PII (email isolated to /users/{uid}/private/account).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 30 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "preferredStatus": { "type": "string", "enum": ["online", "idle", "dnd", "offline"] },
+        "customStatus": { "type": "string", "maxLength": 80 },
+        "bio": { "type": "string", "maxLength": 300 },
+        "bannerColor": { "type": "string", "maxLength": 16 },
+        "bannerPreset": { "type": "string", "maxLength": 32 },
+        "avatarFrame": { "type": "string", "maxLength": 40 },
+        "profileEffect": { "type": "string", "maxLength": 40 },
+        "displayNameStyle": { "type": "string", "maxLength": 32 },
+        "nameplateStyle": { "type": "string", "maxLength": 32 },
+        "cardFrameStyle": { "type": "string", "maxLength": 32 },
+        "featuredServerId": { "type": "string", "maxLength": 128 },
+        "pronouns": { "type": "string", "maxLength": 30 },
+        "websiteUrl": { "type": "string", "maxLength": 180 },
+        "activityType": { "type": "string", "maxLength": 20 },
+        "activityText": { "type": "string", "maxLength": 60 },
+        "featuredBadge": { "type": "string", "maxLength": 60 },
+        "profileThemeColor": { "type": "string", "maxLength": 16 },
+        "showcaseBadges": { "type": "array" },
+        "showcaseAchievements": { "type": "array" },
+        "nitroTier": { "type": "string", "enum": ["none", "nitro"] },
+        "joinedServerIds": { "type": "array" },
+        "deleted": { "type": "boolean" },
+        "deletedAt": { "type": "string", "format": "date-time" },
+        "deletedBy": { "type": "string", "maxLength": 128 },
+        "clientUpdatedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "username",
+        "preferredStatus",
+        "nitroTier",
+        "deleted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPrivateAccountDoc": {
+      "title": "UserPrivateAccountDoc",
+      "description": "Strictly owner-only PII document storing account email and authentication provider.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 180 },
+        "authProvider": { "type": "string", "enum": ["google", "email"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "email",
+        "authProvider",
+        "updatedAt"
+      ]
+    },
+    "UserPreferencesDoc": {
+      "title": "UserPreferencesDoc",
+      "description": "Full user appearance, notification, privacy, and content preferences synchronized across restarts and devices.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "theme": { "type": "string", "enum": ["dark", "light", "system"] },
+        "chatTheme": { "type": "string", "maxLength": 32 },
+        "bubbleStyle": { "type": "string", "maxLength": 32 },
+        "fontSize": { "type": "string", "enum": ["sm", "md", "lg"] },
+        "messageDensity": { "type": "string", "enum": ["compact", "cozy"] },
+        "inAppNotifications": { "type": "boolean" },
+        "pushNotifications": { "type": "boolean" },
+        "soundEnabled": { "type": "boolean" },
+        "dndMode": { "type": "boolean" },
+        "showOnlineStatus": { "type": "boolean" },
+        "dmPermission": { "type": "string", "enum": ["everyone", "friends", "server_members"] },
+        "friendRequestsAllowed": { "type": "boolean" },
+        "reducedMotion": { "type": "boolean" },
+        "autoplayAnimations": { "type": "boolean" },
+        "keyboardNavHints": { "type": "boolean" },
+        "profileVisitVisibility": { "type": "boolean" },
+        "activityVisibility": { "type": "boolean" },
+        "sensitiveMediaFilter": { "type": "string", "enum": ["blur", "show", "block"] },
+        "linkPreviewsEnabled": { "type": "boolean" },
+        "messageRequestsEnabled": { "type": "boolean" },
+        "analyticsOptIn": { "type": "boolean" },
+        "personalizeExperience": { "type": "boolean" },
+        "pinnedFriendIds": { "type": "array" },
+        "syncAppearanceAcrossSessions": { "type": "boolean" },
+        "dmListPreviewMode": { "type": "string", "enum": ["all", "unread_only", "none"] },
+        "showGamesInAutocomplete": { "type": "boolean" },
+        "showFavoritesServer": { "type": "boolean" },
+        "dmListActivityCards": { "type": "boolean" },
+        "showEmbedImages": { "type": "boolean" },
+        "showUploadedMedia": { "type": "boolean" },
+        "showMediaAltText": { "type": "boolean" },
+        "saveCameraUploadsToDevice": { "type": "boolean" },
+        "videoUploadQuality": { "type": "string", "enum": ["best", "standard", "data_saver"] },
+        "dataSaverMode": { "type": "boolean" },
+        "showReactions": { "type": "boolean" },
+        "convertEmoticons": { "type": "boolean" },
+        "emojiAutocomplete": { "type": "boolean" },
+        "spoilerDisplayMode": { "type": "string", "enum": ["on_click", "always", "moderated"] },
+        "stickersInAutocomplete": { "type": "boolean" },
+        "swipeRightToReply": { "type": "boolean" },
+        "doubleTapToReact": { "type": "boolean" },
+        "doubleTapEmoji": { "type": "string", "maxLength": 16 },
+        "syncChatAcrossSessions": { "type": "boolean" },
+        "clientUpdatedAtMs": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "theme",
+        "fontSize",
+        "messageDensity",
+        "inAppNotifications",
+        "soundEnabled",
+        "showOnlineStatus",
+        "dmPermission",
+        "updatedAt"
+      ]
+    },
+    "OwnedServerDoc": {
+      "title": "OwnedServerDoc",
+      "description": "User-owned ORBIT server structural blueprint (metadata, channels, roles, permissions, and soft-delete tombstone) for non-destructive backup and recovery.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "serverId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 50 },
+        "description": { "type": "string", "maxLength": 240 },
+        "iconUrl": { "type": "string", "maxLength": 500 },
+        "bannerUrl": { "type": "string", "maxLength": 500 },
+        "accentColor": { "type": "string", "maxLength": 16 },
+        "themePreset": { "type": "string", "maxLength": 32 },
+        "category": { "type": "string", "maxLength": 32 },
+        "customBadgeLabel": { "type": "string", "maxLength": 40 },
+        "customBadgeColor": { "type": "string", "maxLength": 16 },
+        "customBadgeIcon": { "type": "string", "maxLength": 32 },
+        "officialBadgeKey": { "type": "string", "maxLength": 40 },
+        "isDiscoverable": { "type": "boolean" },
+        "moderationLevel": { "type": "string", "enum": ["low", "medium", "high"] },
+        "blockedWords": { "type": "string", "maxLength": 1000 },
+        "blockLinks": { "type": "boolean" },
+        "slowmodeSeconds": { "type": "integer" },
+        "isFavorite": { "type": "boolean" },
+        "notificationLevel": { "type": "string", "enum": ["all", "mentions", "muted"] },
+        "invitesPaused": { "type": "boolean" },
+        "raidProtection": { "type": "boolean" },
+        "requireVerifiedEmail": { "type": "boolean" },
+        "rulesChannelId": { "type": "string", "maxLength": 128 },
+        "updatesChannelId": { "type": "string", "maxLength": 128 },
+        "deleted": { "type": "boolean" },
+        "deletedAt": { "type": "string", "format": "date-time" },
+        "deletedBy": { "type": "string", "maxLength": 128 },
+        "channels": { "type": "array" },
+        "roles": { "type": "array" },
+        "myRoleIds": { "type": "array" },
+        "members": { "type": "array" },
+        "invitations": { "type": "array" },
+        "clientUpdatedAtMs": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "serverId",
+        "name",
+        "description",
+        "isDiscoverable",
+        "moderationLevel",
+        "blockLinks",
+        "slowmodeSeconds",
+        "isFavorite",
+        "notificationLevel",
+        "deleted",
+        "channels",
+        "roles",
+        "myRoleIds",
+        "clientUpdatedAtMs",
+        "updatedAt"
+      ]
+    },
+    "WorkspaceMetaDoc": {
+      "title": "WorkspaceMetaDoc",
+      "description": "Owner-isolated workspace recovery metadata (deleted server tombstones and authorized app integrations).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "deletedServerIds": { "type": "array" },
+        "joinedServerIds": { "type": "array" },
+        "joinedServers": { "type": "array" },
+        "connectedApps": { "type": "array" },
+        "clientUpdatedAtMs": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "deletedServerIds",
+        "connectedApps",
+        "clientUpdatedAtMs",
+        "updatedAt"
+      ]
+    },
+    "ReadCursorDoc": {
+      "title": "ReadCursorDoc",
+      "description": "Per-user read receipt cursor tracking the latest viewed message in a channel or DM conversation.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "targetType": { "type": "string", "enum": ["channel", "dm"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "lastReadMessageId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "lastReadAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "targetType",
+        "targetId",
+        "lastReadMessageId",
+        "lastReadAt",
+        "updatedAt"
+      ]
+    },
+    "SharedServerDoc": {
+      "title": "SharedServerDoc",
+      "description": "Member-readable and owner-managed shared ORBIT server document with immutable ownerId and soft-delete state.",
+      "type": "object",
+      "properties": {
+        "serverId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 50 },
+        "description": { "type": "string", "maxLength": 240 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberIds": { "type": "array" },
+        "iconUrl": { "type": "string", "maxLength": 500 },
+        "bannerUrl": { "type": "string", "maxLength": 500 },
+        "accentColor": { "type": "string", "maxLength": 16 },
+        "themePreset": { "type": "string", "maxLength": 32 },
+        "category": { "type": "string", "maxLength": 32 },
+        "isDiscoverable": { "type": "boolean" },
+        "deleted": { "type": "boolean" },
+        "deletedAt": { "type": "string", "format": "date-time" },
+        "deletedBy": { "type": "string", "maxLength": 128 },
+        "clientUpdatedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "serverId",
+        "name",
+        "ownerId",
+        "memberIds",
+        "deleted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedChannelDoc": {
+      "title": "SharedChannelDoc",
+      "description": "Member-readable and owner-managed channel inside a shared server.",
+      "type": "object",
+      "properties": {
+        "channelId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serverId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberIds": { "type": "array" },
+        "parentId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "topic": { "type": "string", "maxLength": 200 },
+        "type": { "type": "string", "enum": ["category", "text", "voice", "announcement", "forum"] },
+        "position": { "type": "integer" },
+        "isPrivate": { "type": "boolean" },
+        "isStage": { "type": "boolean" },
+        "isLocked": { "type": "boolean" },
+        "slowmodeSeconds": { "type": "integer" },
+        "deleted": { "type": "boolean" },
+        "deletedAt": { "type": "string", "format": "date-time" },
+        "deletedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "channelId",
+        "serverId",
+        "ownerId",
+        "name",
+        "type",
+        "position",
+        "deleted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChannelMessageDoc": {
+      "title": "ChannelMessageDoc",
+      "description": "Member-created channel message editable and soft-deletable only by its author.",
+      "type": "object",
+      "properties": {
+        "messageId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serverId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channelId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberIds": { "type": "array" },
+        "content": { "type": "string", "maxLength": 2000 },
+        "replyToId": { "type": "string", "maxLength": 128 },
+        "editedAt": { "type": "string", "format": "date-time" },
+        "deleted": { "type": "boolean" },
+        "deletedAt": { "type": "string", "format": "date-time" },
+        "deletedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "messageId",
+        "serverId",
+        "channelId",
+        "authorId",
+        "content",
+        "deleted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ConnectionTestDoc": {
+      "title": "ConnectionTestDoc",
+      "description": "Authenticated read-only health probe document (/test/connection).",
+      "type": "object",
+      "properties": {
+        "status": { "type": "string", "enum": ["ok"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["status", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfileDoc" },
+      "description": "Non-PII user public profile metadata readable by signed-in non-anonymous users; writable only by owner; soft-delete only."
+    },
+    "/users/{userId}/private/{privateId}": {
+      "schema": { "$ref": "#/entities/UserPrivateAccountDoc" },
+      "description": "Owner-only PII document storing account email and auth provider."
+    },
+    "/users/{userId}/preferences/{prefId}": {
+      "schema": { "$ref": "#/entities/UserPreferencesDoc" },
+      "description": "Owner-isolated full user interface, content, and privacy preferences."
+    },
+    "/users/{userId}/ownedServers/{serverId}": {
+      "schema": { "$ref": "#/entities/OwnedServerDoc" },
+      "description": "Owner-isolated server, channel, role, member, and invite backup documents."
+    },
+    "/users/{userId}/workspaceMeta/{metaId}": {
+      "schema": { "$ref": "#/entities/WorkspaceMetaDoc" },
+      "description": "Owner-isolated workspace recovery metadata including deleted server tombstones and connected apps."
+    },
+    "/users/{userId}/readCursors/{cursorId}": {
+      "schema": { "$ref": "#/entities/ReadCursorDoc" },
+      "description": "Owner-isolated channel and DM read receipt cursors."
+    },
+    "/servers/{serverId}": {
+      "schema": { "$ref": "#/entities/SharedServerDoc" },
+      "description": "Shared server documents readable by members/owner, updatable/soft-deletable only by owner."
+    },
+    "/servers/{serverId}/channels/{channelId}": {
+      "schema": { "$ref": "#/entities/SharedChannelDoc" },
+      "description": "Server channel documents readable by server members, managed only by server owner."
+    },
+    "/servers/{serverId}/channels/{channelId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChannelMessageDoc" },
+      "description": "Server channel messages readable/creatable by server members; edited/soft-deleted only by author."
+    },
+    "/test/{testId}": {
+      "schema": { "$ref": "#/entities/ConnectionTestDoc" },
+      "description": "Authenticated-only connectivity probe document (/test/connection)."
+    }
+  }
+}
