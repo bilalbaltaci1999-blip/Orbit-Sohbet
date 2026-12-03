@@ -1,70 +1,143 @@
 import { useCallback, useEffect, useState } from 'react';
 
+/* =====================================================
+   TYPES
+===================================================== */
+
 interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
+
   prompt: () => Promise<void>;
+
   userChoice: Promise<{
     outcome: 'accepted' | 'dismissed';
     platform: string;
   }>;
 }
 
+type InstallResult = 'accepted' | 'dismissed' | 'unavailable';
+
+interface PWAInstallResult {
+  canInstall: boolean;
+  isInstalled: boolean;
+  isIOS: boolean;
+  isOffline: boolean;
+  updateAvailable: boolean;
+  applyAppUpdate: () => Promise<void>;
+  promptInstall: () => Promise<InstallResult>;
+}
+
+/* =====================================================
+   CONSTANTS
+===================================================== */
+
+const INSTALL_DISPLAY_MODES = [
+  '(display-mode: standalone)',
+  '(display-mode: minimal-ui)',
+];
+
+const SERVICE_WORKER_UPDATE_TIMEOUT = 3000;
+
+/* =====================================================
+   DEVICE DETECTION
+===================================================== */
+
 function detectIOS(): boolean {
-  if (typeof navigator === 'undefined') return false;
+  if (typeof navigator === 'undefined') {
+    return false;
+  }
 
-  const ua = navigator.userAgent || '';
+  const userAgent = navigator.userAgent || '';
 
-  return (
-    /iPad|iPhone|iPod/.test(ua) ||
-    (
-      navigator.platform === 'MacIntel' &&
-      navigator.maxTouchPoints > 1
-    )
-  );
+  const isAppleMobile = /iPad|iPhone|iPod/.test(userAgent);
+
+  const isIPadOS =
+    navigator.platform === 'MacIntel' &&
+    navigator.maxTouchPoints > 1;
+
+  return isAppleMobile || isIPadOS;
 }
 
 function detectStandalone(): boolean {
-  if (typeof window === 'undefined') return false;
+  if (typeof window === 'undefined') {
+    return false;
+  }
 
-  const nav = window.navigator as Navigator & {
+  const navigatorWithStandalone = navigator as Navigator & {
     standalone?: boolean;
   };
 
+  const matchesDisplayMode = INSTALL_DISPLAY_MODES.some(
+    (mode) => window.matchMedia?.(mode).matches === true
+  );
+
   return (
-    window.matchMedia?.('(display-mode: standalone)').matches === true ||
-    window.matchMedia?.('(display-mode: minimal-ui)').matches === true ||
-    nav.standalone === true
+    matchesDisplayMode ||
+    navigatorWithStandalone.standalone === true
   );
 }
 
-export function usePWAInstall() {
+function detectOffline(): boolean {
+  if (typeof navigator === 'undefined') {
+    return false;
+  }
+
+  return !navigator.onLine;
+}
+
+/* =====================================================
+   SERVICE WORKER HELPERS
+===================================================== */
+
+async function getServiceWorkerRegistration(): Promise<
+  ServiceWorkerRegistration | undefined
+> {
+  if (
+    typeof navigator === 'undefined' ||
+    !('serviceWorker' in navigator)
+  ) {
+    return undefined;
+  }
+
+  try {
+    return await navigator.serviceWorker.getRegistration();
+  } catch {
+    return undefined;
+  }
+}
+
+/* =====================================================
+   MAIN PWA INSTALL HOOK
+===================================================== */
+
+export function usePWAInstall(): PWAInstallResult {
+  /* -----------------------------------------------
+     STATE
+  ----------------------------------------------- */
+
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
 
   const [isInstalled, setIsInstalled] =
-    useState<boolean>(() => detectStandalone());
+    useState<boolean>(detectStandalone);
 
   const [isOffline, setIsOffline] =
-    useState<boolean>(() =>
-      typeof navigator !== 'undefined'
-        ? !navigator.onLine
-        : false
-    );
+    useState<boolean>(detectOffline);
 
-  const [isIOS] = useState<boolean>(() => detectIOS());
+  const [isIOS] = useState<boolean>(detectIOS);
 
   const [updateAvailable, setUpdateAvailable] =
-    useState(false);
+    useState<boolean>(false);
 
   const [waitingWorker, setWaitingWorker] =
     useState<ServiceWorker | null>(null);
 
-  /* -----------------------------------------------------
-     INSTALL AND NETWORK EVENTS
-  ----------------------------------------------------- */
+  /* -----------------------------------------------
+     BROWSER EVENTS
+  ----------------------------------------------- */
 
   useEffect(() => {
-    const handleBeforeInstall = (event: Event) => {
+    const handleInstallPrompt = (event: Event) => {
       event.preventDefault();
 
       setDeferredPrompt(
@@ -72,7 +145,7 @@ export function usePWAInstall() {
       );
     };
 
-    const handleInstalled = () => {
+    const handleAppInstalled = () => {
       setIsInstalled(true);
       setDeferredPrompt(null);
     };
@@ -87,12 +160,12 @@ export function usePWAInstall() {
 
     window.addEventListener(
       'beforeinstallprompt',
-      handleBeforeInstall
+      handleInstallPrompt
     );
 
     window.addEventListener(
       'appinstalled',
-      handleInstalled
+      handleAppInstalled
     );
 
     window.addEventListener('online', handleOnline);
@@ -101,12 +174,12 @@ export function usePWAInstall() {
     return () => {
       window.removeEventListener(
         'beforeinstallprompt',
-        handleBeforeInstall
+        handleInstallPrompt
       );
 
       window.removeEventListener(
         'appinstalled',
-        handleInstalled
+        handleAppInstalled
       );
 
       window.removeEventListener('online', handleOnline);
@@ -114,19 +187,25 @@ export function usePWAInstall() {
     };
   }, []);
 
-  /* -----------------------------------------------------
+  /* -----------------------------------------------
      SERVICE WORKER UPDATE DETECTION
-  ----------------------------------------------------- */
+  ----------------------------------------------- */
 
   useEffect(() => {
-    if (!('serviceWorker' in navigator)) return;
+    if (!('serviceWorker' in navigator)) {
+      return;
+    }
 
-    let active = true;
+    let isActive = true;
+
     let registration: ServiceWorkerRegistration | null = null;
+
     let installingWorker: ServiceWorker | null = null;
 
     const handleWorkerStateChange = () => {
-      if (!active || !installingWorker) return;
+      if (!isActive || !installingWorker) {
+        return;
+      }
 
       if (
         installingWorker.state === 'installed' &&
@@ -136,19 +215,26 @@ export function usePWAInstall() {
         setUpdateAvailable(true);
       }
 
-      if (
-        installingWorker.state === 'redundant'
-      ) {
+      if (installingWorker.state === 'redundant') {
+        installingWorker.removeEventListener(
+          'statechange',
+          handleWorkerStateChange
+        );
+
         installingWorker = null;
       }
     };
 
     const handleUpdateFound = () => {
-      if (!registration) return;
+      if (!registration) {
+        return;
+      }
 
       installingWorker = registration.installing;
 
-      if (!installingWorker) return;
+      if (!installingWorker) {
+        return;
+      }
 
       installingWorker.addEventListener(
         'statechange',
@@ -159,9 +245,11 @@ export function usePWAInstall() {
     const initializeServiceWorker = async () => {
       try {
         const currentRegistration =
-          await navigator.serviceWorker.getRegistration();
+          await getServiceWorkerRegistration();
 
-        if (!active || !currentRegistration) return;
+        if (!isActive || !currentRegistration) {
+          return;
+        }
 
         registration = currentRegistration;
 
@@ -182,7 +270,7 @@ export function usePWAInstall() {
     void initializeServiceWorker();
 
     return () => {
-      active = false;
+      isActive = false;
 
       registration?.removeEventListener(
         'updatefound',
@@ -196,14 +284,12 @@ export function usePWAInstall() {
     };
   }, []);
 
-  /* -----------------------------------------------------
+  /* -----------------------------------------------
      INSTALL APPLICATION
-  ----------------------------------------------------- */
+  ----------------------------------------------- */
 
   const promptInstall = useCallback(
-    async (): Promise<
-      'accepted' | 'dismissed' | 'unavailable'
-    > => {
+    async (): Promise<InstallResult> => {
       if (!deferredPrompt) {
         return 'unavailable';
       }
@@ -211,8 +297,7 @@ export function usePWAInstall() {
       try {
         await deferredPrompt.prompt();
 
-        const { outcome } =
-          await deferredPrompt.userChoice;
+        const { outcome } = await deferredPrompt.userChoice;
 
         if (outcome === 'accepted') {
           setIsInstalled(true);
@@ -228,21 +313,19 @@ export function usePWAInstall() {
     [deferredPrompt]
   );
 
-  /* -----------------------------------------------------
+  /* -----------------------------------------------
      APPLY APPLICATION UPDATE
-  ----------------------------------------------------- */
+  ----------------------------------------------- */
 
   const applyAppUpdate = useCallback(async (): Promise<void> => {
-    if (typeof window === 'undefined') return;
-
-    if (!('serviceWorker' in navigator)) {
-      window.location.reload();
+    if (typeof window === 'undefined') {
       return;
     }
 
-    const worker = waitingWorker;
-
-    if (!worker) {
+    if (
+      !('serviceWorker' in navigator) ||
+      !waitingWorker
+    ) {
       window.location.reload();
       return;
     }
@@ -250,8 +333,12 @@ export function usePWAInstall() {
     await new Promise<void>((resolve) => {
       let completed = false;
 
+      let timeoutId: number;
+
       const finish = () => {
-        if (completed) return;
+        if (completed) {
+          return;
+        }
 
         completed = true;
 
@@ -260,7 +347,7 @@ export function usePWAInstall() {
           handleControllerChange
         );
 
-        window.clearTimeout(timeout);
+        window.clearTimeout(timeoutId);
 
         resolve();
       };
@@ -269,9 +356,10 @@ export function usePWAInstall() {
         finish();
       };
 
-      const timeout = window.setTimeout(() => {
-        finish();
-      }, 3000);
+      timeoutId = window.setTimeout(
+        finish,
+        SERVICE_WORKER_UPDATE_TIMEOUT
+      );
 
       navigator.serviceWorker.addEventListener(
         'controllerchange',
@@ -279,7 +367,7 @@ export function usePWAInstall() {
       );
 
       try {
-        worker.postMessage({
+        waitingWorker.postMessage({
           type: 'SKIP_WAITING',
         });
       } catch {
@@ -290,9 +378,9 @@ export function usePWAInstall() {
     window.location.reload();
   }, [waitingWorker]);
 
-  /* -----------------------------------------------------
-     RETURN
-  ----------------------------------------------------- */
+  /* -----------------------------------------------
+     RETURN PUBLIC API
+  ----------------------------------------------- */
 
   return {
     canInstall: Boolean(deferredPrompt) && !isInstalled,
@@ -306,4 +394,4 @@ export function usePWAInstall() {
     applyAppUpdate,
     promptInstall,
   };
-        }
+}
