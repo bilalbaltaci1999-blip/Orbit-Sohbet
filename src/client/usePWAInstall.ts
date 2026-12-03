@@ -3,18 +3,33 @@ import { useCallback, useEffect, useState } from 'react';
 interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
   prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+  userChoice: Promise<{
+    outcome: 'accepted' | 'dismissed';
+    platform: string;
+  }>;
 }
 
 function detectIOS(): boolean {
   if (typeof navigator === 'undefined') return false;
+
   const ua = navigator.userAgent || '';
-  return /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+  return (
+    /iPad|iPhone|iPod/.test(ua) ||
+    (
+      navigator.platform === 'MacIntel' &&
+      navigator.maxTouchPoints > 1
+    )
+  );
 }
 
 function detectStandalone(): boolean {
   if (typeof window === 'undefined') return false;
-  const nav = window.navigator as Navigator & { standalone?: boolean };
+
+  const nav = window.navigator as Navigator & {
+    standalone?: boolean;
+  };
+
   return (
     window.matchMedia?.('(display-mode: standalone)').matches === true ||
     window.matchMedia?.('(display-mode: minimal-ui)').matches === true ||
@@ -23,17 +38,38 @@ function detectStandalone(): boolean {
 }
 
 export function usePWAInstall() {
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isInstalled, setIsInstalled] = useState<boolean>(() => detectStandalone());
-  const [isOffline, setIsOffline] = useState<boolean>(() => (typeof navigator !== 'undefined' ? !navigator.onLine : false));
+  const [deferredPrompt, setDeferredPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null);
+
+  const [isInstalled, setIsInstalled] =
+    useState<boolean>(() => detectStandalone());
+
+  const [isOffline, setIsOffline] =
+    useState<boolean>(() =>
+      typeof navigator !== 'undefined'
+        ? !navigator.onLine
+        : false
+    );
+
   const [isIOS] = useState<boolean>(() => detectIOS());
-  const [updateAvailable, setUpdateAvailable] = useState<boolean>(false);
-  const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
+
+  const [updateAvailable, setUpdateAvailable] =
+    useState(false);
+
+  const [waitingWorker, setWaitingWorker] =
+    useState<ServiceWorker | null>(null);
+
+  /* -----------------------------------------------------
+     INSTALL AND NETWORK EVENTS
+  ----------------------------------------------------- */
 
   useEffect(() => {
-    const handleBeforeInstall = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
+    const handleBeforeInstall = (event: Event) => {
+      event.preventDefault();
+
+      setDeferredPrompt(
+        event as BeforeInstallPromptEvent
+      );
     };
 
     const handleInstalled = () => {
@@ -41,75 +77,233 @@ export function usePWAInstall() {
       setDeferredPrompt(null);
     };
 
-    const handleOnline = () => setIsOffline(false);
-    const handleOffline = () => setIsOffline(true);
+    const handleOnline = () => {
+      setIsOffline(false);
+    };
 
-    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
-    window.addEventListener('appinstalled', handleInstalled);
+    const handleOffline = () => {
+      setIsOffline(true);
+    };
+
+    window.addEventListener(
+      'beforeinstallprompt',
+      handleBeforeInstall
+    );
+
+    window.addEventListener(
+      'appinstalled',
+      handleInstalled
+    );
+
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
 
-    let registrationRef: ServiceWorkerRegistration | null = null;
-    const bindServiceWorkerUpdate = async () => {
-      if (!('serviceWorker' in navigator)) return;
-      try {
-        const reg = await navigator.serviceWorker.getRegistration();
-        if (!reg) return;
-        registrationRef = reg;
-        if (reg.waiting) {
-          setWaitingWorker(reg.waiting);
-          setUpdateAvailable(true);
-        }
-        reg.addEventListener('updatefound', () => {
-          const installing = reg.installing;
-          if (!installing) return;
-          installing.addEventListener('statechange', () => {
-            if (installing.state === 'installed' && navigator.serviceWorker.controller) {
-              setWaitingWorker(installing);
-              setUpdateAvailable(true);
-            }
-          });
-        });
-      } catch {
-        // Ignore if service worker is unsupported or blocked
-      }
-    };
-    void bindServiceWorkerUpdate();
-
     return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
-      window.removeEventListener('appinstalled', handleInstalled);
+      window.removeEventListener(
+        'beforeinstallprompt',
+        handleBeforeInstall
+      );
+
+      window.removeEventListener(
+        'appinstalled',
+        handleInstalled
+      );
+
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
-      void registrationRef;
     };
   }, []);
 
-  const promptInstall = useCallback(async (): Promise<'accepted' | 'dismissed' | 'unavailable'> => {
-    if (!deferredPrompt) return 'unavailable';
-    await deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
-    if (outcome === 'accepted') {
-      setIsInstalled(true);
-    }
-    setDeferredPrompt(null);
-    return outcome;
-  }, [deferredPrompt]);
+  /* -----------------------------------------------------
+     SERVICE WORKER UPDATE DETECTION
+  ----------------------------------------------------- */
 
-  const applyAppUpdate = useCallback(() => {
-    if (waitingWorker) {
-      waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+
+    let active = true;
+    let registration: ServiceWorkerRegistration | null = null;
+    let installingWorker: ServiceWorker | null = null;
+
+    const handleWorkerStateChange = () => {
+      if (!active || !installingWorker) return;
+
+      if (
+        installingWorker.state === 'installed' &&
+        navigator.serviceWorker.controller
+      ) {
+        setWaitingWorker(installingWorker);
+        setUpdateAvailable(true);
+      }
+
+      if (
+        installingWorker.state === 'redundant'
+      ) {
+        installingWorker = null;
+      }
+    };
+
+    const handleUpdateFound = () => {
+      if (!registration) return;
+
+      installingWorker = registration.installing;
+
+      if (!installingWorker) return;
+
+      installingWorker.addEventListener(
+        'statechange',
+        handleWorkerStateChange
+      );
+    };
+
+    const initializeServiceWorker = async () => {
+      try {
+        const currentRegistration =
+          await navigator.serviceWorker.getRegistration();
+
+        if (!active || !currentRegistration) return;
+
+        registration = currentRegistration;
+
+        if (registration.waiting) {
+          setWaitingWorker(registration.waiting);
+          setUpdateAvailable(true);
+        }
+
+        registration.addEventListener(
+          'updatefound',
+          handleUpdateFound
+        );
+      } catch {
+        // Service Worker kullanılamıyorsa uygulama çalışmaya devam eder.
+      }
+    };
+
+    void initializeServiceWorker();
+
+    return () => {
+      active = false;
+
+      registration?.removeEventListener(
+        'updatefound',
+        handleUpdateFound
+      );
+
+      installingWorker?.removeEventListener(
+        'statechange',
+        handleWorkerStateChange
+      );
+    };
+  }, []);
+
+  /* -----------------------------------------------------
+     INSTALL APPLICATION
+  ----------------------------------------------------- */
+
+  const promptInstall = useCallback(
+    async (): Promise<
+      'accepted' | 'dismissed' | 'unavailable'
+    > => {
+      if (!deferredPrompt) {
+        return 'unavailable';
+      }
+
+      try {
+        await deferredPrompt.prompt();
+
+        const { outcome } =
+          await deferredPrompt.userChoice;
+
+        if (outcome === 'accepted') {
+          setIsInstalled(true);
+        }
+
+        return outcome;
+      } catch {
+        return 'unavailable';
+      } finally {
+        setDeferredPrompt(null);
+      }
+    },
+    [deferredPrompt]
+  );
+
+  /* -----------------------------------------------------
+     APPLY APPLICATION UPDATE
+  ----------------------------------------------------- */
+
+  const applyAppUpdate = useCallback(async (): Promise<void> => {
+    if (typeof window === 'undefined') return;
+
+    if (!('serviceWorker' in navigator)) {
+      window.location.reload();
+      return;
     }
+
+    const worker = waitingWorker;
+
+    if (!worker) {
+      window.location.reload();
+      return;
+    }
+
+    await new Promise<void>((resolve) => {
+      let completed = false;
+
+      const finish = () => {
+        if (completed) return;
+
+        completed = true;
+
+        navigator.serviceWorker.removeEventListener(
+          'controllerchange',
+          handleControllerChange
+        );
+
+        window.clearTimeout(timeout);
+
+        resolve();
+      };
+
+      const handleControllerChange = () => {
+        finish();
+      };
+
+      const timeout = window.setTimeout(() => {
+        finish();
+      }, 3000);
+
+      navigator.serviceWorker.addEventListener(
+        'controllerchange',
+        handleControllerChange
+      );
+
+      try {
+        worker.postMessage({
+          type: 'SKIP_WAITING',
+        });
+      } catch {
+        finish();
+      }
+    });
+
     window.location.reload();
   }, [waitingWorker]);
 
+  /* -----------------------------------------------------
+     RETURN
+  ----------------------------------------------------- */
+
   return {
     canInstall: Boolean(deferredPrompt) && !isInstalled,
+
     isInstalled,
     isIOS,
     isOffline,
+
     updateAvailable,
+
     applyAppUpdate,
     promptInstall,
   };
-}
+        }
