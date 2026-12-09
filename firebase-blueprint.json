@@ -1,0 +1,709 @@
+{
+  "entities": {
+    "UserPublicProfile": {
+      "title": "UserPublicProfile",
+      "description": "Public Orbit user profile displayed across servers, channels, DMs, and profile sheets without PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]{3,24}$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32
+        },
+        "displayNameStyle": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "avatarId": {
+          "type": "string",
+          "enum": ["eclipse", "horizon", "acoustics", "monogram"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["online", "idle", "dnd", "offline"]
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "betaCohort": {
+          "type": "string",
+          "enum": ["founding_beta", "open_beta"]
+        },
+        "pronouns": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "bannerStyle": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "avatarFrame": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "orbsBalance": {
+          "type": "integer"
+        },
+        "isNova": {
+          "type": "boolean"
+        },
+        "customStatus": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "customStatusEmoji": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "customStatusExpiresAtMs": {
+          "type": "integer"
+        },
+        "nameplateStyle": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "profileEffect": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "avatarDecoration": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "serverTagServerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "serverTagLabel": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "boardNote": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "connections": {
+          "type": "array"
+        },
+        "wishlistIds": {
+          "type": "array"
+        },
+        "showBadges": {
+          "type": "boolean"
+        },
+        "isDeactivated": {
+          "type": "boolean"
+        },
+        "activityTags": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "displayName",
+        "avatarId",
+        "status",
+        "bio",
+        "betaCohort",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPrivateAccount": {
+      "title": "UserPrivateAccount",
+      "description": "Isolated PII and account metadata restricted exclusively to the account owner.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 120 },
+        "birthDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "authProvider": { "type": "string", "enum": ["google", "password"] },
+        "inviteCode": { "type": "string", "maxLength": 24 },
+        "acceptedTermsAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "birthDate", "authProvider", "inviteCode", "acceptedTermsAt", "createdAt", "updatedAt"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Owner-only nested Orbit preferences (appearance, voice, chat, typing indicator, notifications, app icon, advanced).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "appearance": { "type": "object" },
+        "voice": { "type": "object" },
+        "chat": { "type": "object" },
+        "typing": { "type": "object" },
+        "notifications": { "type": "object" },
+        "appIcon": { "type": "string", "maxLength": 32 },
+        "advanced": { "type": "object" },
+        "accessibility": { "type": "object" },
+        "language": { "type": "string", "maxLength": 16 },
+        "browser": { "type": "object" },
+        "privacy": { "type": "object" },
+        "connections": { "type": "array" },
+        "authorizedApps": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "appearance", "voice", "chat", "typing", "notifications", "appIcon", "advanced", "updatedAt"]
+    },
+    "UserPersonalNote": {
+      "title": "UserPersonalNote",
+      "description": "Owner-only personal note, friend state, ignore, and block flags for another user.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "note": { "type": "string", "maxLength": 300 },
+        "ignored": { "type": "boolean" },
+        "blocked": { "type": "boolean" },
+        "isFriend": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "targetUid", "note", "ignored", "blocked", "isFriend", "updatedAt"]
+    },
+    "JoinedServerRef": {
+      "title": "JoinedServerRef",
+      "description": "Owner-scoped index of joined Orbit servers and per-server notification/channel visibility settings.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "serverId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 48 },
+        "initials": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "iconColor": { "type": "string", "maxLength": 32 },
+        "template": { "type": "string", "maxLength": 32 },
+        "role": { "type": "string", "enum": ["owner", "admin", "member"] },
+        "isVerified": { "type": "boolean" },
+        "unreadCount": { "type": "integer" },
+        "muted": { "type": "boolean" },
+        "showAllChannels": { "type": "boolean" },
+        "hideMutedChannels": { "type": "boolean" },
+        "allowDms": { "type": "boolean" },
+        "allowMessageRequests": { "type": "boolean" },
+        "favoriteChannelIds": { "type": "array" },
+        "pinnedChannelIds": { "type": "array" },
+        "mutedChannelIds": { "type": "array" },
+        "channelNotifications": { "type": "object" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "serverId", "name", "initials", "iconColor", "template", "role", "joinedAt", "updatedAt"]
+    },
+    "UsernameClaim": {
+      "title": "UsernameClaim",
+      "description": "Atomic uniqueness lock mapping a lowercase Orbit username to a Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "createdAt"]
+    },
+    "BetaFeedback": {
+      "title": "BetaFeedback",
+      "description": "Bug reports and feature suggestions submitted by verified Beta members.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 24 },
+        "category": { "type": "string", "enum": ["bug", "feature", "ui"] },
+        "title": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "details": { "type": "string", "minLength": 10, "maxLength": 600 },
+        "status": { "type": "string", "enum": ["submitted", "reviewed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "category", "title", "details", "status", "createdAt"]
+    },
+    "OrbitServer": {
+      "title": "OrbitServer",
+      "description": "Community server space with channels, categories, events, and invites.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 48 },
+        "initials": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "iconColor": { "type": "string", "maxLength": 32 },
+        "template": { "type": "string", "maxLength": 32 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "isDiscoverable": { "type": "boolean" },
+        "isVerified": { "type": "boolean" },
+        "boostLevel": { "type": "integer" },
+        "memberCount": { "type": "integer" },
+        "onlineCount": { "type": "integer" },
+        "description": { "type": "string", "maxLength": 240 },
+        "inviteCode": { "type": "string", "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "initials", "iconColor", "template", "ownerUid", "isDiscoverable", "isVerified", "boostLevel", "memberCount", "onlineCount", "description", "inviteCode", "createdAt", "updatedAt"]
+    },
+    "ServerMember": {
+      "title": "ServerMember",
+      "description": "Membership record and per-server profile inside an Orbit server.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "serverId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 24 },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "displayNameStyle": { "type": "string", "maxLength": 32 },
+        "nickname": { "type": "string", "maxLength": 32 },
+        "serverBio": { "type": "string", "maxLength": 160 },
+        "serverPronouns": { "type": "string", "maxLength": 32 },
+        "serverBannerStyle": { "type": "string", "maxLength": 32 },
+        "serverNameplate": { "type": "string", "maxLength": 32 },
+        "serverAvatarId": { "type": "string", "enum": ["eclipse", "horizon", "acoustics", "monogram"] },
+        "avatarId": { "type": "string", "enum": ["eclipse", "horizon", "acoustics", "monogram"] },
+        "avatarFrame": { "type": "string", "maxLength": 32 },
+        "avatarDecoration": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["online", "idle", "dnd", "offline"] },
+        "role": { "type": "string", "enum": ["owner", "admin", "member"] },
+        "roleIds": { "type": "array" },
+        "voiceChannelId": { "type": "string", "maxLength": 128 },
+        "voiceMuted": { "type": "boolean" },
+        "voiceDeafened": { "type": "boolean" },
+        "isSpeaking": { "type": "boolean" },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "serverId", "username", "displayName", "avatarId", "status", "role", "joinedAt"]
+    },
+    "ServerCategory": {
+      "title": "ServerCategory",
+      "description": "Channel folder/category inside an Orbit server.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "serverId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "position": { "type": "integer" },
+        "permissionOverrides": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "serverId", "name", "position", "createdAt"]
+    },
+    "ServerChannel": {
+      "title": "ServerChannel",
+      "description": "Text, announcement, rules, forum, media, or voice channel within a server.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "serverId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "categoryId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "topic": { "type": "string", "maxLength": 1024 },
+        "type": { "type": "string", "enum": ["text", "announcement", "voice", "rules", "forum", "media"] },
+        "position": { "type": "integer" },
+        "isPrivate": { "type": "boolean" },
+        "slowmodeSeconds": { "type": "integer" },
+        "threadAutoArchiveMinutes": { "type": "integer" },
+        "permissionOverrides": { "type": "object" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "serverId", "categoryId", "name", "topic", "type", "position", "isPrivate", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ServerRole": {
+      "title": "ServerRole",
+      "description": "Custom or default RBAC role inside an Orbit server with color, hierarchy position, and permission flags.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "serverId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "position": { "type": "integer" },
+        "permissions": { "type": "array" },
+        "mentionable": { "type": "boolean" },
+        "hoist": { "type": "boolean" },
+        "isDefault": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "serverId", "name", "color", "position", "permissions", "mentionable", "hoist", "isDefault", "createdAt", "updatedAt"]
+    },
+    "ChannelMessage": {
+      "title": "ChannelMessage",
+      "description": "Message posted inside a server channel.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "serverId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "channelId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "authorUsername": { "type": "string", "minLength": 3, "maxLength": 24 },
+        "authorAvatarId": { "type": "string", "enum": ["eclipse", "horizon", "acoustics", "monogram"] },
+        "content": { "type": "string", "minLength": 0, "maxLength": 2000 },
+        "attachmentType": { "type": "string", "enum": ["image", "gif", "voice"] },
+        "attachmentUrl": { "type": "string", "minLength": 1, "maxLength": 320000 },
+        "attachmentName": { "type": "string", "maxLength": 120 },
+        "attachmentDurationSec": { "type": "integer" },
+        "attachmentWaveform": { "type": "array" },
+        "replyTargetId": { "type": "string", "maxLength": 128 },
+        "replyPreview": { "type": "string", "maxLength": 180 },
+        "forwardedFrom": { "type": "string", "maxLength": 120 },
+        "mentions": { "type": "array" },
+        "pinned": { "type": "boolean" },
+        "isSpoiler": { "type": "boolean" },
+        "reactions": { "type": "object" },
+        "reactionUsers": { "type": "object" },
+        "threadCount": { "type": "integer" },
+        "threadClosed": { "type": "boolean" },
+        "threadParticipantUids": { "type": "array" },
+        "lastThreadAt": { "type": "string", "format": "date-time" },
+        "editedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "serverId", "channelId", "authorUid", "authorName", "authorUsername", "authorAvatarId", "content", "pinned", "isSpoiler", "reactions", "createdAt", "updatedAt"]
+    },
+    "ThreadMessage": {
+      "title": "ThreadMessage",
+      "description": "Reply inside a channel message sub-thread.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "serverId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "channelId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "parentMessageId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "authorUsername": { "type": "string", "minLength": 3, "maxLength": 24 },
+        "authorAvatarId": { "type": "string", "enum": ["eclipse", "horizon", "acoustics", "monogram"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "serverId", "channelId", "parentMessageId", "authorUid", "authorName", "authorUsername", "authorAvatarId", "content", "createdAt"]
+    },
+    "ServerEvent": {
+      "title": "ServerEvent",
+      "description": "Scheduled voice or community event inside a server.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "serverId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 300 },
+        "locationLabel": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "startsAtLabel": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "serverId", "title", "description", "locationLabel", "startsAtLabel", "createdBy", "createdAt"]
+    },
+    "ServerInvite": {
+      "title": "ServerInvite",
+      "description": "Public invite preview mapping an invite code to server metadata.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "serverId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "serverName": { "type": "string", "minLength": 2, "maxLength": 48 },
+        "serverInitials": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "iconColor": { "type": "string", "maxLength": 32 },
+        "template": { "type": "string", "maxLength": 32 },
+        "verified": { "type": "boolean" },
+        "onlineCount": { "type": "integer" },
+        "memberCount": { "type": "integer" },
+        "expiresAtMs": { "type": "integer" },
+        "maxUses": { "type": "integer" },
+        "usesCount": { "type": "integer" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "serverId", "serverName", "serverInitials", "iconColor", "template", "verified", "onlineCount", "memberCount", "createdBy", "createdAt"]
+    },
+    "ServerEmoji": {
+      "title": "ServerEmoji",
+      "description": "Custom uploaded emoji belonging to a server.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "serverId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 24, "pattern": "^[a-z0-9_]{2,24}$" },
+        "imageUrl": { "type": "string", "minLength": 1, "maxLength": 160000 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "serverId", "name", "imageUrl", "createdBy", "createdAt"]
+    },
+    "SavedBookmark": {
+      "title": "SavedBookmark",
+      "description": "Owner-only saved message bookmark.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sourceType": { "type": "string", "enum": ["channel", "dm"] },
+        "serverId": { "type": "string", "maxLength": 128 },
+        "channelId": { "type": "string", "maxLength": 128 },
+        "channelName": { "type": "string", "maxLength": 48 },
+        "threadId": { "type": "string", "maxLength": 128 },
+        "messageId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "contentPreview": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "sourceType", "messageId", "authorName", "contentPreview", "createdAt"]
+    },
+    "MessageReminder": {
+      "title": "MessageReminder",
+      "description": "Owner-only scheduled reminder attached to a message.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sourceType": { "type": "string", "enum": ["channel", "dm"] },
+        "serverId": { "type": "string", "maxLength": 128 },
+        "channelId": { "type": "string", "maxLength": 128 },
+        "channelName": { "type": "string", "maxLength": 48 },
+        "threadId": { "type": "string", "maxLength": 128 },
+        "messageId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "contentPreview": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "customNote": { "type": "string", "maxLength": 160 },
+        "remindAtMs": { "type": "integer" },
+        "completed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "sourceType", "messageId", "authorName", "contentPreview", "remindAtMs", "completed", "createdAt"]
+    },
+    "DmThread": {
+      "title": "DmThread",
+      "description": "Direct message thread strictly bounded to two verified participants.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "participantUids": { "type": "array" },
+        "participantProfiles": { "type": "object" },
+        "lastMessage": { "type": "string", "maxLength": 240 },
+        "lastSenderUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "participantUids", "participantProfiles", "lastMessage", "lastSenderUid", "createdAt", "updatedAt"]
+    },
+    "DmMessage": {
+      "title": "DmMessage",
+      "description": "Message inside a direct message thread.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "threadId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "authorAvatarId": { "type": "string", "enum": ["eclipse", "horizon", "acoustics", "monogram"] },
+        "content": { "type": "string", "minLength": 0, "maxLength": 2000 },
+        "attachmentType": { "type": "string", "enum": ["image", "gif", "voice"] },
+        "attachmentUrl": { "type": "string", "minLength": 1, "maxLength": 320000 },
+        "attachmentName": { "type": "string", "maxLength": 120 },
+        "attachmentDurationSec": { "type": "integer" },
+        "attachmentWaveform": { "type": "array" },
+        "forwardedFrom": { "type": "string", "maxLength": 120 },
+        "isSpoiler": { "type": "boolean" },
+        "reactions": { "type": "object" },
+        "reactionUsers": { "type": "object" },
+        "editedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "threadId", "authorUid", "authorName", "authorAvatarId", "content", "isSpoiler", "reactions", "createdAt"]
+    },
+    "BetaCohortStats": {
+      "title": "BetaCohortStats",
+      "description": "Global aggregate counts of Orbit Beta cohorts and badge rarity statistics.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "totalUsers": { "type": "integer" },
+        "foundingBetaCount": { "type": "integer" },
+        "openBetaCount": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "totalUsers", "foundingBetaCount", "openBetaCount", "updatedAt"]
+    },
+    "BetaBadgeHolder": {
+      "title": "BetaBadgeHolder",
+      "description": "Public non-PII record of an Orbit Beta badge holder for rarity verification and holder directory.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 24 },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "avatarId": { "type": "string", "enum": ["eclipse", "horizon", "acoustics", "monogram"] },
+        "betaCohort": { "type": "string", "enum": ["founding_beta", "open_beta"] },
+        "awardedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "displayName", "avatarId", "betaCohort", "awardedAt"]
+    },
+    "SafetyReport": {
+      "title": "SafetyReport",
+      "description": "Immutable user-submitted moderation/safety report targeting a message, user, or server.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reporterUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reporterUsername": { "type": "string", "minLength": 3, "maxLength": 24 },
+        "targetType": { "type": "string", "enum": ["message", "user", "server"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "serverId": { "type": "string", "maxLength": 128 },
+        "channelId": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "enum": ["spam", "harassment", "inappropriate", "raid", "other"] },
+        "details": { "type": "string", "minLength": 10, "maxLength": 600 },
+        "status": { "type": "string", "enum": ["submitted"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "reporterUid", "reporterUsername", "targetType", "targetId", "targetLabel", "category", "details", "status", "createdAt"]
+    },
+    "BugContributor": {
+      "title": "BugContributor",
+      "description": "Verified Beta bug hunters and UI feedback contributors displayed in the animated Orbit Teşekkürler hall of fame.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 24 },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "avatarId": { "type": "string", "enum": ["eclipse", "horizon", "acoustics", "monogram"] },
+        "betaCohort": { "type": "string", "enum": ["founding_beta", "open_beta"] },
+        "reportCount": { "type": "integer" },
+        "lastCategory": { "type": "string", "enum": ["bug", "ui", "feature"] },
+        "lastReportTitle": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "awardedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "displayName", "avatarId", "betaCohort", "reportCount", "lastCategory", "lastReportTitle", "awardedAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublicProfile" },
+      "description": "Public Orbit member profile (strictly free of PII)."
+    },
+    "/users/{userId}/private/account": {
+      "schema": { "$ref": "#/entities/UserPrivateAccount" },
+      "description": "Owner-only isolated PII account record."
+    },
+    "/users/{userId}/private/settings": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "Owner-only full Orbit application settings."
+    },
+    "/users/{userId}/notes/{targetUserId}": {
+      "schema": { "$ref": "#/entities/UserPersonalNote" },
+      "description": "Owner-only private user notes and friend/block flags."
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/SavedBookmark" },
+      "description": "Owner-only saved message bookmarks."
+    },
+    "/users/{userId}/reminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/MessageReminder" },
+      "description": "Owner-only message reminders."
+    },
+    "/users/{userId}/joinedServers/{serverId}": {
+      "schema": { "$ref": "#/entities/JoinedServerRef" },
+      "description": "Owner-scoped joined servers list."
+    },
+    "/usernames/{username}": {
+      "schema": { "$ref": "#/entities/UsernameClaim" },
+      "description": "Unique lowercase username reservation index."
+    },
+    "/betaFeedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/BetaFeedback" },
+      "description": "Verified Beta tester feedback submissions scoped to author UID."
+    },
+    "/orbitStats/{statId}": {
+      "schema": { "$ref": "#/entities/BetaCohortStats" },
+      "description": "Aggregate beta cohort counters for live badge rarity."
+    },
+    "/orbitStats/{statId}/holders/{holderId}": {
+      "schema": { "$ref": "#/entities/BetaBadgeHolder" },
+      "description": "Public badge holder registry keyed by user UID."
+    },
+    "/orbitStats/{statId}/contributors/{contributorId}": {
+      "schema": { "$ref": "#/entities/BugContributor" },
+      "description": "Public bug hunter and beta contributor leaderboard keyed by user UID."
+    },
+    "/servers/{serverId}": {
+      "schema": { "$ref": "#/entities/OrbitServer" },
+      "description": "Community servers and official hubs."
+    },
+    "/servers/{serverId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/ServerMember" },
+      "description": "Member directory, assigned roles, and voice presence inside a server."
+    },
+    "/servers/{serverId}/roles/{roleId}": {
+      "schema": { "$ref": "#/entities/ServerRole" },
+      "description": "Custom and default RBAC roles for a server."
+    },
+    "/servers/{serverId}/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/ServerCategory" },
+      "description": "Collapsible channel categories."
+    },
+    "/servers/{serverId}/channels/{channelId}": {
+      "schema": { "$ref": "#/entities/ServerChannel" },
+      "description": "Server text, announcement, rules, and voice channels."
+    },
+    "/servers/{serverId}/channels/{channelId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChannelMessage" },
+      "description": "Real-time channel messages."
+    },
+    "/servers/{serverId}/channels/{channelId}/messages/{messageId}/threads/{replyId}": {
+      "schema": { "$ref": "#/entities/ThreadMessage" },
+      "description": "Threaded replies attached to a parent channel message."
+    },
+    "/servers/{serverId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/ServerEvent" },
+      "description": "Scheduled server events."
+    },
+    "/servers/{serverId}/invites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/ServerInvite" },
+      "description": "Server-scoped active invite codes for listing and revocation."
+    },
+    "/servers/{serverId}/emojis/{emojiId}": {
+      "schema": { "$ref": "#/entities/ServerEmoji" },
+      "description": "Custom emojis uploaded for a server."
+    },
+    "/invites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/ServerInvite" },
+      "description": "Lookup index for server invite codes."
+    },
+    "/dmThreads/{threadId}": {
+      "schema": { "$ref": "#/entities/DmThread" },
+      "description": "Direct message conversation threads."
+    },
+    "/dmThreads/{threadId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/DmMessage" },
+      "description": "Real-time messages inside a direct message thread."
+    },
+    "/safetyReports/{reportId}": {
+      "schema": { "$ref": "#/entities/SafetyReport" },
+      "description": "Safety and abuse reports submitted by verified Orbit users."
+    }
+  }
+}

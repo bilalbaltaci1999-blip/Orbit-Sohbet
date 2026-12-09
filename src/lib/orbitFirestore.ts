@@ -1,0 +1,2197 @@
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  writeBatch,
+  increment,
+} from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType } from './firebase';
+import {
+  createDefaultOrbitSettings,
+  getServerTemplatePreset,
+  type BetaFeedbackCategory,
+  type ChannelPermissionOverride,
+  type OrbitAttachmentType,
+  type OrbitAuthProvider,
+  type OrbitAvatarId,
+  type OrbitBetaCohort,
+  type OrbitChannelType,
+  type OrbitPermissionKey,
+  type OrbitPresenceStatus,
+  type OrbitServer,
+  type OrbitServerTemplateId,
+  type OrbitUserSettings,
+  type SafetyReportCategory,
+  type SafetyReportTargetType,
+  type ServerInviteItem,
+  type ServerRoleItem,
+  type UserConnectionItem,
+  type UserPrivateAccount,
+  type UserPublicProfile,
+} from './orbitTypes';
+import { extractMentions } from './orbitMarkdown';
+import { DEFAULT_EVERYONE_PERMISSIONS } from './orbitPermissions';
+import { formatAudioDuration, isInviteUsable } from './orbitValidation';
+
+export async function checkUsernameAvailable(username: string): Promise<boolean> {
+  const path = `usernames/${username}`;
+  try {
+    const snap = await getDoc(doc(db, 'usernames', username));
+    return !snap.exists();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function lookupUserByUsername(
+  rawUsername: string
+): Promise<UserPublicProfile | null> {
+  const clean = rawUsername.trim().toLowerCase().replace(/^@/, '');
+  if (!clean) return null;
+  try {
+    const claimSnap = await getDoc(doc(db, 'usernames', clean));
+    if (!claimSnap.exists()) return null;
+    const uid = (claimSnap.data() as { uid: string }).uid;
+    return await fetchUserProfile(uid);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `usernames/${clean}`);
+  }
+}
+
+export async function fetchUserProfile(uid: string): Promise<UserPublicProfile | null> {
+  const path = `users/${uid}`;
+  try {
+    const snap = await getDoc(doc(db, 'users', uid));
+    return snap.exists() ? (snap.data() as UserPublicProfile) : null;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function fetchPrivateAccount(uid: string): Promise<UserPrivateAccount | null> {
+  const path = `users/${uid}/private/account`;
+  try {
+    const snap = await getDoc(doc(db, 'users', uid, 'private', 'account'));
+    return snap.exists() ? (snap.data() as UserPrivateAccount) : null;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function fetchOrInitUserSettings(uid: string): Promise<OrbitUserSettings> {
+  const path = `users/${uid}/private/settings`;
+  const ref = doc(db, 'users', uid, 'private', 'settings');
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      const defaults = createDefaultOrbitSettings(uid);
+      const data = snap.data() as Partial<OrbitUserSettings>;
+      return {
+        ...defaults,
+        ...data,
+        appearance: { ...defaults.appearance, ...(data.appearance || {}) },
+        voice: { ...defaults.voice, ...(data.voice || {}) },
+        chat: { ...defaults.chat, ...(data.chat || {}) },
+        typing: { ...defaults.typing, ...(data.typing || {}) },
+        notifications: { ...defaults.notifications, ...(data.notifications || {}) },
+        accessibility: { ...defaults.accessibility, ...(data.accessibility || {}) },
+        browser: { ...defaults.browser, ...(data.browser || {}) },
+        privacy: { ...defaults.privacy, ...(data.privacy || {}) },
+        advanced: { ...defaults.advanced, ...(data.advanced || {}) },
+      };
+    }
+    const defaults = createDefaultOrbitSettings(uid);
+    await setDoc(ref, {
+      ...defaults,
+      updatedAt: serverTimestamp(),
+    });
+    return defaults;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function updatePrivateBirthDate(uid: string, birthDate: string): Promise<void> {
+  const path = `users/${uid}/private/account`;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'private', 'account'), {
+      birthDate,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function saveUserSettings(settings: OrbitUserSettings): Promise<void> {
+  const path = `users/${settings.uid}/private/settings`;
+  const ref = doc(db, 'users', settings.uid, 'private', 'settings');
+  try {
+    await setDoc(ref, {
+      ...settings,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export interface CreateOrbitAccountInput {
+  uid: string;
+  email: string;
+  username: string;
+  displayName: string;
+  birthDate: string;
+  avatarId: OrbitAvatarId;
+  bio: string;
+  betaCohort: OrbitBetaCohort;
+  inviteCode: string;
+  authProvider: OrbitAuthProvider;
+}
+
+export async function createOrbitAccountRecords(
+  input: CreateOrbitAccountInput
+): Promise<void> {
+  const batch = writeBatch(db);
+  const now = serverTimestamp();
+
+  const userRef = doc(db, 'users', input.uid);
+  const privateRef = doc(db, 'users', input.uid, 'private', 'account');
+  const settingsRef = doc(db, 'users', input.uid, 'private', 'settings');
+  const usernameRef = doc(db, 'usernames', input.username);
+
+  batch.set(usernameRef, {
+    uid: input.uid,
+    username: input.username,
+    createdAt: now,
+  });
+
+  batch.set(userRef, {
+    uid: input.uid,
+    username: input.username,
+    displayName: input.displayName.trim(),
+    displayNameStyle: 'default',
+    avatarId: input.avatarId,
+    status: 'online' as OrbitPresenceStatus,
+    bio: input.bio.trim(),
+    betaCohort: input.betaCohort,
+    pronouns: '',
+    bannerStyle: 'nebula',
+    avatarFrame: input.betaCohort === 'founding_beta' ? 'nova_gold' : 'orbit_pulse',
+    orbsBalance: input.betaCohort === 'founding_beta' ? 2500 : 1200,
+    isNova: input.betaCohort === 'founding_beta',
+    customStatus: '',
+    customStatusEmoji: '',
+    customStatusExpiresAtMs: 0,
+    nameplateStyle: 'none',
+    profileEffect: 'none',
+    avatarDecoration: 'none',
+    serverTagServerId: '',
+    serverTagLabel: '',
+    boardNote: 'Orbit Beta topluluklarına hoş geldiniz.',
+    connections: [],
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  batch.set(privateRef, {
+    uid: input.uid,
+    email: input.email,
+    birthDate: input.birthDate,
+    authProvider: input.authProvider,
+    inviteCode: input.inviteCode,
+    acceptedTermsAt: now,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  batch.set(settingsRef, {
+    ...createDefaultOrbitSettings(input.uid),
+    updatedAt: now,
+  });
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `users/${input.uid}`);
+  }
+}
+
+export interface UpdateOrbitProfileInput {
+  uid: string;
+  currentUsername: string;
+  nextUsername: string;
+  displayName: string;
+  displayNameStyle?: string;
+  avatarId: OrbitAvatarId;
+  status: OrbitPresenceStatus;
+  bio: string;
+  pronouns?: string;
+  bannerStyle?: string;
+  avatarFrame?: string;
+  nameplateStyle?: string;
+  profileEffect?: string;
+  avatarDecoration?: string;
+  serverTagServerId?: string;
+  serverTagLabel?: string;
+  customStatus?: string;
+  customStatusEmoji?: string;
+  customStatusExpiresAtMs?: number;
+  boardNote?: string;
+  connections?: UserConnectionItem[];
+}
+
+export async function updateOrbitProfile(input: UpdateOrbitProfileInput): Promise<void> {
+  const userRef = doc(db, 'users', input.uid);
+  const payload: Record<string, unknown> = {
+    displayName: input.displayName.trim().slice(0, 32),
+    avatarId: input.avatarId,
+    status: input.status,
+    bio: input.bio.trim().slice(0, 160),
+    updatedAt: serverTimestamp(),
+  };
+  if (input.displayNameStyle !== undefined) {
+    payload.displayNameStyle = input.displayNameStyle.slice(0, 32);
+  }
+  if (input.pronouns !== undefined) payload.pronouns = input.pronouns.trim().slice(0, 32);
+  if (input.bannerStyle !== undefined) payload.bannerStyle = input.bannerStyle.slice(0, 32);
+  if (input.avatarFrame !== undefined) payload.avatarFrame = input.avatarFrame.slice(0, 32);
+  if (input.nameplateStyle !== undefined) payload.nameplateStyle = input.nameplateStyle.slice(0, 32);
+  if (input.profileEffect !== undefined) payload.profileEffect = input.profileEffect.slice(0, 32);
+  if (input.avatarDecoration !== undefined) payload.avatarDecoration = input.avatarDecoration.slice(0, 32);
+  if (input.serverTagServerId !== undefined) payload.serverTagServerId = input.serverTagServerId.slice(0, 128);
+  if (input.serverTagLabel !== undefined) payload.serverTagLabel = input.serverTagLabel.trim().slice(0, 12);
+  if (input.customStatus !== undefined) payload.customStatus = input.customStatus.trim().slice(0, 64);
+  if (input.customStatusEmoji !== undefined) payload.customStatusEmoji = input.customStatusEmoji.trim().slice(0, 16);
+  if (input.customStatusExpiresAtMs !== undefined) {
+    payload.customStatusExpiresAtMs = Math.max(0, Math.round(input.customStatusExpiresAtMs));
+  }
+  if (input.boardNote !== undefined) payload.boardNote = input.boardNote.trim().slice(0, 200);
+  if (input.connections !== undefined) payload.connections = input.connections.slice(0, 8);
+
+  if (input.nextUsername === input.currentUsername) {
+    try {
+      await updateDoc(userRef, payload);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `users/${input.uid}`);
+    }
+    return;
+  }
+
+  const batch = writeBatch(db);
+  const now = serverTimestamp();
+  const newUsernameRef = doc(db, 'usernames', input.nextUsername);
+  const oldUsernameRef = doc(db, 'usernames', input.currentUsername);
+
+  batch.set(newUsernameRef, {
+    uid: input.uid,
+    username: input.nextUsername,
+    createdAt: now,
+  });
+  batch.delete(oldUsernameRef);
+  batch.update(userRef, {
+    ...payload,
+    username: input.nextUsername,
+    updatedAt: now,
+  });
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `users/${input.uid}`);
+  }
+}
+
+export async function updateOrbitStatus(
+  uid: string,
+  status: OrbitPresenceStatus
+): Promise<void> {
+  const path = `users/${uid}`;
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateUserEconomyOrCosmetic(
+  uid: string,
+  updates: {
+    orbsBalance?: number;
+    isNova?: boolean;
+    displayNameStyle?: string;
+    avatarFrame?: string;
+    bannerStyle?: string;
+    nameplateStyle?: string;
+    profileEffect?: string;
+    avatarDecoration?: string;
+    customStatus?: string;
+    customStatusEmoji?: string;
+    customStatusExpiresAtMs?: number;
+    serverTagServerId?: string;
+    serverTagLabel?: string;
+    wishlistIds?: string[];
+    showBadges?: boolean;
+    isDeactivated?: boolean;
+    activityTags?: string[];
+    boardNote?: string;
+  }
+): Promise<void> {
+  const path = `users/${uid}`;
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      ...updates,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateServerMemberProfile(input: {
+  serverId: string;
+  uid: string;
+  nickname: string;
+  displayNameStyle?: string;
+  serverBio: string;
+  serverPronouns?: string;
+  serverBannerStyle?: string;
+  serverNameplate?: string;
+  serverAvatarId?: OrbitAvatarId;
+  avatarFrame?: string;
+  avatarDecoration?: string;
+}): Promise<void> {
+  const path = `servers/${input.serverId}/members/${input.uid}`;
+  try {
+    await updateDoc(doc(db, 'servers', input.serverId, 'members', input.uid), {
+      nickname: input.nickname.trim().slice(0, 32),
+      serverBio: input.serverBio.trim().slice(0, 160),
+      ...(input.displayNameStyle !== undefined
+        ? { displayNameStyle: input.displayNameStyle.slice(0, 32) }
+        : {}),
+      ...(input.serverPronouns !== undefined
+        ? { serverPronouns: input.serverPronouns.trim().slice(0, 32) }
+        : {}),
+      ...(input.serverBannerStyle !== undefined
+        ? { serverBannerStyle: input.serverBannerStyle.slice(0, 32) }
+        : {}),
+      ...(input.serverNameplate !== undefined
+        ? { serverNameplate: input.serverNameplate.slice(0, 32) }
+        : {}),
+      ...(input.serverAvatarId ? { serverAvatarId: input.serverAvatarId } : {}),
+      ...(input.avatarFrame ? { avatarFrame: input.avatarFrame.slice(0, 32) } : {}),
+      ...(input.avatarDecoration !== undefined
+        ? { avatarDecoration: input.avatarDecoration.slice(0, 32) }
+        : {}),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteOrbitAccountData(uid: string, username: string): Promise<void> {
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'users', uid, 'private', 'account'));
+  batch.delete(doc(db, 'users', uid, 'private', 'settings'));
+  if (username) {
+    batch.delete(doc(db, 'usernames', username));
+  }
+  batch.delete(doc(db, 'users', uid));
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `users/${uid}`);
+  }
+}
+
+export async function upsertPersonalNote(input: {
+  ownerUid: string;
+  targetUid: string;
+  note: string;
+  ignored: boolean;
+  blocked: boolean;
+  isFriend: boolean;
+}): Promise<void> {
+  const path = `users/${input.ownerUid}/notes/${input.targetUid}`;
+  try {
+    await setDoc(doc(db, 'users', input.ownerUid, 'notes', input.targetUid), {
+      ownerUid: input.ownerUid,
+      targetUid: input.targetUid,
+      note: input.note.slice(0, 300),
+      ignored: input.ignored,
+      blocked: input.blocked,
+      isFriend: input.isFriend,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function submitBetaFeedback(input: {
+  uid: string;
+  username: string;
+  displayName?: string;
+  avatarId?: OrbitAvatarId;
+  betaCohort?: OrbitBetaCohort;
+  category: BetaFeedbackCategory;
+  title: string;
+  details: string;
+}): Promise<void> {
+  const path = 'betaFeedback';
+  const cleanTitle = input.title.trim().slice(0, 80);
+  const cleanDetails = input.details.trim().slice(0, 600);
+  const now = serverTimestamp();
+
+  try {
+    const feedbackRef = doc(collection(db, path));
+    const contributorRef = doc(db, 'orbitStats', 'beta', 'contributors', input.uid);
+    const existingContributor = await getDoc(contributorRef);
+
+    const batch = writeBatch(db);
+    batch.set(feedbackRef, {
+      uid: input.uid,
+      username: input.username,
+      category: input.category,
+      title: cleanTitle,
+      details: cleanDetails,
+      status: 'submitted',
+      createdAt: now,
+    });
+
+    if (existingContributor.exists()) {
+      batch.update(contributorRef, {
+        username: input.username,
+        displayName: (input.displayName || input.username).trim().slice(0, 32),
+        avatarId: input.avatarId || 'eclipse',
+        betaCohort: input.betaCohort || 'open_beta',
+        reportCount: increment(1),
+        lastCategory: input.category,
+        lastReportTitle: cleanTitle,
+        updatedAt: now,
+      });
+    } else {
+      batch.set(contributorRef, {
+        uid: input.uid,
+        username: input.username,
+        displayName: (input.displayName || input.username).trim().slice(0, 32),
+        avatarId: input.avatarId || 'eclipse',
+        betaCohort: input.betaCohort || 'open_beta',
+        reportCount: 1,
+        lastCategory: input.category,
+        lastReportTitle: cleanTitle,
+        awardedAt: now,
+        updatedAt: now,
+      });
+    }
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteBetaFeedback(feedbackId: string): Promise<void> {
+  const path = `betaFeedback/${feedbackId}`;
+  try {
+    await deleteDoc(doc(db, 'betaFeedback', feedbackId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// Server template presets now live in getServerTemplatePreset (orbitTypes.ts)
+
+
+export function buildServerInitials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    return `${words[0][0] ?? ''}${words[1][0] ?? ''}`.toUpperCase().slice(0, 3);
+  }
+  return name.trim().slice(0, 2).toUpperCase() || 'OR';
+}
+
+export async function ensureOrbitStarterHubs(profile: UserPublicProfile): Promise<void> {
+  const officialServerId = 'orbit-resmi';
+  const squadronServerId = 'test-squadron';
+  const joinedRef = doc(db, 'users', profile.uid, 'joinedServers', officialServerId);
+  const memberRef = doc(db, 'servers', officialServerId, 'members', profile.uid);
+
+  try {
+    const [joinedSnap, memberSnap, officialSnap] = await Promise.all([
+      getDoc(joinedRef),
+      getDoc(memberRef),
+      getDoc(doc(db, 'servers', officialServerId)),
+    ]);
+    const officialRef = doc(db, 'servers', officialServerId);
+    const now = serverTimestamp();
+
+    if (!officialSnap.exists()) {
+      const batch = writeBatch(db);
+      const catInfoId = 'cat-bilgilendirme';
+      const catGenelId = 'cat-genel-alan';
+
+      batch.set(officialRef, {
+        id: officialServerId,
+        name: 'Orbit Resmi Topluluğu',
+        initials: 'OR',
+        iconColor: 'from-violet-600 to-indigo-700',
+        template: 'community',
+        ownerUid: profile.uid,
+        isDiscoverable: true,
+        isVerified: true,
+        boostLevel: 2,
+        memberCount: 3,
+        onlineCount: 2,
+        description: 'Orbit Beta topluluk merkezi, duyurular, kurallar ve canlı ses odaları.',
+        inviteCode: 'ORBITRESMI',
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      batch.set(doc(db, 'invites', 'ORBITRESMI'), {
+        code: 'ORBITRESMI',
+        serverId: officialServerId,
+        serverName: 'Orbit Resmi Topluluğu',
+        serverInitials: 'OR',
+        iconColor: 'from-violet-600 to-indigo-700',
+        template: 'community',
+        verified: true,
+        onlineCount: 2,
+        memberCount: 3,
+        createdBy: profile.uid,
+        createdAt: now,
+      });
+
+      batch.set(memberRef, {
+        uid: profile.uid,
+        serverId: officialServerId,
+        username: profile.username,
+        displayName: profile.displayName,
+        avatarId: profile.avatarId,
+        avatarFrame: profile.avatarFrame || 'orbit_pulse',
+        status: profile.status,
+        role: 'owner',
+        voiceChannelId: '',
+        voiceMuted: false,
+        voiceDeafened: false,
+        joinedAt: now,
+      });
+
+      batch.set(doc(db, 'servers', officialServerId, 'categories', catGenelId), {
+        id: catGenelId,
+        serverId: officialServerId,
+        name: 'Genel Alan',
+        position: 0,
+        createdAt: now,
+      });
+
+      batch.set(doc(db, 'servers', officialServerId, 'categories', catInfoId), {
+        id: catInfoId,
+        serverId: officialServerId,
+        name: '📌 - Bilgilendirme - 📌',
+        position: 1,
+        createdAt: now,
+      });
+
+      batch.set(doc(db, 'servers', officialServerId, 'channels', 'ch-genel-sohbet'), {
+        id: 'ch-genel-sohbet',
+        serverId: officialServerId,
+        categoryId: catGenelId,
+        name: 'genel-sohbet',
+        topic: 'Orbit Beta topluluğu ile tanış ve sohbet et.',
+        type: 'text',
+        position: 0,
+        isPrivate: false,
+        createdBy: profile.uid,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      batch.set(doc(db, 'servers', officialServerId, 'channels', 'ch-duyurular'), {
+        id: 'ch-duyurular',
+        serverId: officialServerId,
+        categoryId: catGenelId,
+        name: 'duyurular',
+        topic: 'Resmi Orbit sürüm notları ve beta duyuruları.',
+        type: 'announcement',
+        position: 1,
+        isPrivate: false,
+        createdBy: profile.uid,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      batch.set(doc(db, 'servers', officialServerId, 'channels', 'ch-sesli-sohbet'), {
+        id: 'ch-sesli-sohbet',
+        serverId: officialServerId,
+        categoryId: catGenelId,
+        name: 'Sesli Sohbet',
+        topic: 'Krisp gürültü azaltmalı açık topluluk ses odası.',
+        type: 'voice',
+        position: 2,
+        isPrivate: false,
+        createdBy: profile.uid,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      batch.set(doc(db, 'servers', officialServerId, 'channels', 'ch-kurallar'), {
+        id: 'ch-kurallar',
+        serverId: officialServerId,
+        categoryId: catInfoId,
+        name: 'Kurallar',
+        topic: 'Topluluk davranış kuralları ve gizlilik ilkeleri.',
+        type: 'rules',
+        position: 0,
+        isPrivate: false,
+        createdBy: profile.uid,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      batch.set(doc(db, 'servers', officialServerId, 'channels', 'ch-genel-sohbet', 'messages', 'msg-welcome-1'), {
+        id: 'msg-welcome-1',
+        serverId: officialServerId,
+        channelId: 'ch-genel-sohbet',
+        authorUid: profile.uid,
+        authorName: profile.displayName,
+        authorUsername: profile.username,
+        authorAvatarId: profile.avatarId,
+        content: 'Orbit Resmi Topluluğu açıldı! Kanal ayarlarını özelleştirebilir, yıldız simgesiyle Favorilere ekleyebilir veya Sesli Sohbet odasına bağlanabilirsiniz. :)',
+        pinned: true,
+        isSpoiler: false,
+        reactions: { '🪐': 3, '⚡': 2 },
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      batch.set(doc(db, 'servers', officialServerId, 'roles', 'role-everyone'), {
+        id: 'role-everyone',
+        serverId: officialServerId,
+        name: '@herkes',
+        color: '#99AAB5',
+        position: 0,
+        permissions: DEFAULT_EVERYONE_PERMISSIONS,
+        mentionable: false,
+        hoist: false,
+        isDefault: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      batch.set(doc(db, 'servers', officialServerId, 'roles', 'role-admin'), {
+        id: 'role-admin',
+        serverId: officialServerId,
+        name: 'Yönetici',
+        color: '#F59E0B',
+        position: 10,
+        permissions: ['administrator'],
+        mentionable: true,
+        hoist: true,
+        isDefault: false,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      batch.set(joinedRef, {
+        uid: profile.uid,
+        serverId: officialServerId,
+        name: 'Orbit Resmi Topluluğu',
+        initials: 'OR',
+        iconColor: 'from-violet-600 to-indigo-700',
+        template: 'community',
+        role: 'owner',
+        isVerified: true,
+        unreadCount: 0,
+        muted: false,
+        showAllChannels: true,
+        hideMutedChannels: false,
+        allowDms: true,
+        allowMessageRequests: true,
+        favoriteChannelIds: ['ch-genel-sohbet'],
+        joinedAt: now,
+        updatedAt: now,
+      });
+
+      await batch.commit();
+    } else if (!joinedSnap.exists() || !memberSnap.exists()) {
+      const serverData = officialSnap.data() as OrbitServer;
+      const batch = writeBatch(db);
+      if (!memberSnap.exists()) {
+        batch.set(memberRef, {
+          uid: profile.uid,
+          serverId: officialServerId,
+          username: profile.username,
+          displayName: profile.displayName,
+          avatarId: profile.avatarId,
+          avatarFrame: profile.avatarFrame || 'orbit_pulse',
+          status: profile.status,
+          role: serverData.ownerUid === profile.uid ? 'owner' : 'member',
+          voiceChannelId: '',
+          voiceMuted: false,
+          voiceDeafened: false,
+          joinedAt: now,
+        });
+        batch.update(officialRef, {
+          memberCount: increment(1),
+          onlineCount: increment(1),
+          updatedAt: now,
+        });
+      }
+      if (!joinedSnap.exists()) {
+        batch.set(joinedRef, {
+          uid: profile.uid,
+          serverId: officialServerId,
+          name: serverData.name,
+          initials: serverData.initials,
+          iconColor: serverData.iconColor,
+          template: serverData.template,
+          role: serverData.ownerUid === profile.uid ? 'owner' : 'member',
+          isVerified: serverData.isVerified,
+          unreadCount: 4,
+          muted: false,
+          showAllChannels: true,
+          hideMutedChannels: false,
+          allowDms: true,
+          allowMessageRequests: true,
+          favoriteChannelIds: ['ch-genel-sohbet'],
+          joinedAt: now,
+          updatedAt: now,
+        });
+      }
+      await batch.commit();
+    }
+
+    // Seed discoverable community showcase (TEST Squadron) for Invite Preview & Explore if missing
+    try {
+      const sqRef = doc(db, 'servers', squadronServerId);
+      const sqSnap = await getDoc(sqRef);
+      if (!sqSnap.exists()) {
+        const batch = writeBatch(db);
+        batch.set(sqRef, {
+          id: squadronServerId,
+          name: 'TEST Squadron',
+          initials: 'TS',
+          iconColor: 'from-amber-400 to-yellow-600',
+          template: 'gaming',
+          ownerUid: profile.uid,
+          isDiscoverable: true,
+          isVerified: true,
+          boostLevel: 3,
+          memberCount: 42426,
+          onlineCount: 3245,
+          description: 'Orbit resmi topluluk vitrini, etkinlik uçuşları ve oyuncu buluşmaları.',
+          inviteCode: 'TESTSQUAD',
+          createdAt: now,
+          updatedAt: now,
+        });
+        batch.set(doc(db, 'invites', 'TESTSQUAD'), {
+          code: 'TESTSQUAD',
+          serverId: squadronServerId,
+          serverName: 'TEST Squadron',
+          serverInitials: 'TS',
+          iconColor: 'from-amber-400 to-yellow-600',
+          template: 'gaming',
+          verified: true,
+          onlineCount: 3245,
+          memberCount: 42426,
+          createdBy: profile.uid,
+          createdAt: now,
+        });
+        batch.set(doc(db, 'servers', squadronServerId, 'categories', 'cat-ts-main'), {
+          id: 'cat-ts-main',
+          serverId: squadronServerId,
+          name: 'Filo Merkezi',
+          position: 0,
+          createdAt: now,
+        });
+        batch.set(doc(db, 'servers', squadronServerId, 'channels', 'ch-ts-lobi'), {
+          id: 'ch-ts-lobi',
+          serverId: squadronServerId,
+          categoryId: 'cat-ts-main',
+          name: 'filo-sohbet',
+          topic: 'TEST Squadron hoş geldin sohbet kanalı.',
+          type: 'text',
+          position: 0,
+          isPrivate: false,
+          createdBy: profile.uid,
+          createdAt: now,
+          updatedAt: now,
+        });
+        batch.set(doc(db, 'servers', squadronServerId, 'channels', 'ch-ts-ses'), {
+          id: 'ch-ts-ses',
+          serverId: squadronServerId,
+          categoryId: 'cat-ts-main',
+          name: 'Operasyon Odası',
+          topic: 'Topluluk ses kanalı.',
+          type: 'voice',
+          position: 1,
+          isPrivate: false,
+          createdBy: profile.uid,
+          createdAt: now,
+          updatedAt: now,
+        });
+        await batch.commit();
+      }
+    } catch (sqErr) {
+      console.warn('Discovery showcase seed skipped:', sqErr);
+    }
+
+    // Register Beta Badge Holder & increment live cohort stats once per UID
+    try {
+      const statsRef = doc(db, 'orbitStats', 'beta');
+      const holderRef = doc(db, 'orbitStats', 'beta', 'holders', profile.uid);
+      const [statsSnap, holderSnap] = await Promise.all([getDoc(statsRef), getDoc(holderRef)]);
+      if (!holderSnap.exists()) {
+        const cohort = profile.betaCohort || 'open_beta';
+        const batch = writeBatch(db);
+        batch.set(holderRef, {
+          uid: profile.uid,
+          username: profile.username,
+          displayName: profile.displayName,
+          avatarId: profile.avatarId,
+          betaCohort: cohort,
+          awardedAt: now,
+        });
+        if (!statsSnap.exists()) {
+          batch.set(statsRef, {
+            id: 'beta',
+            totalUsers: 1,
+            foundingBetaCount: cohort === 'founding_beta' ? 1 : 0,
+            openBetaCount: cohort === 'open_beta' ? 1 : 0,
+            updatedAt: now,
+          });
+        } else {
+          batch.update(statsRef, {
+            totalUsers: increment(1),
+            ...(cohort === 'founding_beta'
+              ? { foundingBetaCount: increment(1) }
+              : { openBetaCount: increment(1) }),
+            updatedAt: now,
+          });
+        }
+        await batch.commit();
+      }
+    } catch (statsErr) {
+      console.warn('Beta cohort stats sync skipped:', statsErr);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `servers/${officialServerId}`);
+  }
+}
+
+export async function createOrbitServerWithTemplate(input: {
+  profile: UserPublicProfile;
+  name: string;
+  template: OrbitServerTemplateId;
+  isDiscoverable?: boolean;
+}): Promise<string> {
+  const serverId = `srv-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const inviteCode = `ORB${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
+  const preset = getServerTemplatePreset(input.template);
+  const initials = buildServerInitials(input.name);
+  const now = serverTimestamp();
+
+  const batch = writeBatch(db);
+  const serverRef = doc(db, 'servers', serverId);
+
+  batch.set(serverRef, {
+    id: serverId,
+    name: input.name.trim(),
+    initials,
+    iconColor: preset.color,
+    template: input.template,
+    ownerUid: input.profile.uid,
+    isDiscoverable: Boolean(input.isDiscoverable),
+    isVerified: false,
+    boostLevel: 0,
+    memberCount: 1,
+    onlineCount: 1,
+    description: `${input.name.trim()} topluluk alanı.`,
+    inviteCode,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  batch.set(doc(db, 'invites', inviteCode), {
+    code: inviteCode,
+    serverId,
+    serverName: input.name.trim(),
+    serverInitials: initials,
+    iconColor: preset.color,
+    template: input.template,
+    verified: false,
+    onlineCount: 1,
+    memberCount: 1,
+    createdBy: input.profile.uid,
+    createdAt: now,
+  });
+
+  batch.set(doc(db, 'servers', serverId, 'members', input.profile.uid), {
+    uid: input.profile.uid,
+    serverId,
+    username: input.profile.username,
+    displayName: input.profile.displayName,
+    avatarId: input.profile.avatarId,
+    avatarFrame: input.profile.avatarFrame || 'orbit_pulse',
+    status: input.profile.status,
+    role: 'owner',
+    voiceChannelId: '',
+    voiceMuted: false,
+    voiceDeafened: false,
+    joinedAt: now,
+  });
+
+  const catIds: string[] = [];
+  preset.categories.forEach((catName, idx) => {
+    const catId = `cat-${idx}-${Date.now()}`;
+    catIds.push(catId);
+    batch.set(doc(db, 'servers', serverId, 'categories', catId), {
+      id: catId,
+      serverId,
+      name: catName,
+      position: idx,
+      createdAt: now,
+    });
+  });
+
+  let firstTextChannelId = '';
+  preset.channels.forEach((ch, idx) => {
+    const chId = `ch-${idx}-${Date.now()}`;
+    if (!firstTextChannelId && ch.type !== 'voice') {
+      firstTextChannelId = chId;
+    }
+    batch.set(doc(db, 'servers', serverId, 'channels', chId), {
+      id: chId,
+      serverId,
+      categoryId: catIds[ch.catIdx] || catIds[0],
+      name: ch.name,
+      topic: ch.topic,
+      type: ch.type,
+      position: idx,
+      isPrivate: false,
+      createdBy: input.profile.uid,
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  batch.set(doc(db, 'servers', serverId, 'roles', 'role-everyone'), {
+    id: 'role-everyone',
+    serverId,
+    name: '@herkes',
+    color: '#99AAB5',
+    position: 0,
+    permissions: DEFAULT_EVERYONE_PERMISSIONS,
+    mentionable: false,
+    hoist: false,
+    isDefault: true,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  batch.set(doc(db, 'servers', serverId, 'roles', 'role-admin'), {
+    id: 'role-admin',
+    serverId,
+    name: 'Yönetici',
+    color: '#F59E0B',
+    position: 10,
+    permissions: ['administrator'],
+    mentionable: true,
+    hoist: true,
+    isDefault: false,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  batch.set(doc(db, 'users', input.profile.uid, 'joinedServers', serverId), {
+    uid: input.profile.uid,
+    serverId,
+    name: input.name.trim(),
+    initials,
+    iconColor: preset.color,
+    template: input.template,
+    role: 'owner',
+    isVerified: false,
+    unreadCount: 0,
+    muted: false,
+    showAllChannels: true,
+    hideMutedChannels: false,
+    allowDms: true,
+    allowMessageRequests: true,
+    favoriteChannelIds: firstTextChannelId ? [firstTextChannelId] : [],
+    joinedAt: now,
+    updatedAt: now,
+  });
+
+  try {
+    await batch.commit();
+    return serverId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `servers/${serverId}`);
+  }
+}
+
+export async function fetchInvitePreview(rawCode: string): Promise<ServerInviteItem | null> {
+  const clean = rawCode.trim().toUpperCase();
+  if (!clean) return null;
+  try {
+    const snap = await getDoc(doc(db, 'invites', clean));
+    if (snap.exists()) return snap.data() as ServerInviteItem;
+    const altSnap = await getDoc(doc(db, 'invites', rawCode.trim()));
+    return altSnap.exists() ? (altSnap.data() as ServerInviteItem) : null;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `invites/${clean}`);
+  }
+}
+
+export async function createServerInviteWithOptions(input: {
+  server: OrbitServer;
+  createdBy: string;
+  expiresInHours?: number; // 0 or undefined = unlimited
+  maxUses?: number; // 0 or undefined = unlimited
+}): Promise<ServerInviteItem> {
+  const code = `ORB${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+  const now = serverTimestamp();
+  const expiresAtMs =
+    input.expiresInHours && input.expiresInHours > 0
+      ? Date.now() + input.expiresInHours * 3600 * 1000
+      : 0;
+  const maxUses = input.maxUses && input.maxUses > 0 ? Math.round(input.maxUses) : 0;
+
+  const payload = {
+    code,
+    serverId: input.server.id,
+    serverName: input.server.name,
+    serverInitials: input.server.initials,
+    iconColor: input.server.iconColor,
+    template: input.server.template,
+    verified: input.server.isVerified,
+    onlineCount: input.server.onlineCount,
+    memberCount: input.server.memberCount,
+    expiresAtMs,
+    maxUses,
+    usesCount: 0,
+    createdBy: input.createdBy,
+    createdAt: now,
+  };
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'invites', code), payload);
+  batch.set(doc(db, 'servers', input.server.id, 'invites', code), payload);
+
+  try {
+    await batch.commit();
+    return payload as unknown as ServerInviteItem;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `servers/${input.server.id}/invites/${code}`);
+  }
+}
+
+export async function revokeServerInvite(serverId: string, code: string): Promise<void> {
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'invites', code));
+  batch.delete(doc(db, 'servers', serverId, 'invites', code));
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `servers/${serverId}/invites/${code}`);
+  }
+}
+
+export async function createServerEmoji(input: {
+  serverId: string;
+  name: string;
+  imageUrl: string;
+  createdBy: string;
+}): Promise<string> {
+  const id = `emo-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+  const path = `servers/${input.serverId}/emojis/${id}`;
+  try {
+    await setDoc(doc(db, 'servers', input.serverId, 'emojis', id), {
+      id,
+      serverId: input.serverId,
+      name: input.name.trim().toLowerCase().slice(0, 24),
+      imageUrl: input.imageUrl.trim().slice(0, 160000),
+      createdBy: input.createdBy,
+      createdAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateServerEmoji(
+  serverId: string,
+  emojiId: string,
+  name: string
+): Promise<void> {
+  const path = `servers/${serverId}/emojis/${emojiId}`;
+  try {
+    await updateDoc(doc(db, 'servers', serverId, 'emojis', emojiId), {
+      name: name.trim().toLowerCase().slice(0, 24),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteServerEmoji(serverId: string, emojiId: string): Promise<void> {
+  const path = `servers/${serverId}/emojis/${emojiId}`;
+  try {
+    await deleteDoc(doc(db, 'servers', serverId, 'emojis', emojiId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function boostServerWithOrbs(input: {
+  serverId: string;
+  uid: string;
+  currentOrbs: number;
+  currentBoostLevel: number;
+  isNova?: boolean;
+}): Promise<{ nextBoostLevel: number; nextOrbsBalance: number; cost: number }> {
+  const cost = input.isNova ? 250 : 500;
+  if (input.currentBoostLevel >= 10) {
+    throw new Error('Bu sunucu maksimum Takviye seviyesine (Seviye 10) ulaşmış durumda.');
+  }
+  if (input.currentOrbs < cost) {
+    throw new Error(`Takviye için ${cost} ORBS gerekiyor (Mevcut: ${input.currentOrbs} ORBS).`);
+  }
+  const nextBoostLevel = Math.min(10, Math.max(0, Math.round(input.currentBoostLevel)) + 1);
+  const nextOrbsBalance = Math.max(0, input.currentOrbs - cost);
+  const now = serverTimestamp();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'servers', input.serverId), {
+    boostLevel: nextBoostLevel,
+    updatedAt: now,
+  });
+  batch.update(doc(db, 'users', input.uid), {
+    orbsBalance: nextOrbsBalance,
+    updatedAt: now,
+  });
+  try {
+    await batch.commit();
+    return { nextBoostLevel, nextOrbsBalance, cost };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `servers/${input.serverId}`);
+  }
+}
+
+export async function joinServerViaInvite(
+  profile: UserPublicProfile,
+  invite: ServerInviteItem
+): Promise<void> {
+  const statusCheck = isInviteUsable(invite);
+  if (!statusCheck.usable) {
+    throw new Error(statusCheck.reason || 'Bu davet bağlantısı artık geçerli değil.');
+  }
+
+  const now = serverTimestamp();
+  const memberRef = doc(db, 'servers', invite.serverId, 'members', profile.uid);
+  const existing = await getDoc(memberRef);
+  if (existing.exists()) return;
+
+  const batch = writeBatch(db);
+  batch.set(memberRef, {
+    uid: profile.uid,
+    serverId: invite.serverId,
+    username: profile.username,
+    displayName: profile.displayName,
+    avatarId: profile.avatarId,
+    avatarFrame: profile.avatarFrame || 'orbit_pulse',
+    status: profile.status,
+    role: 'member',
+    voiceChannelId: '',
+    voiceMuted: false,
+    voiceDeafened: false,
+    joinedAt: now,
+  });
+
+  batch.set(doc(db, 'users', profile.uid, 'joinedServers', invite.serverId), {
+    uid: profile.uid,
+    serverId: invite.serverId,
+    name: invite.serverName,
+    initials: invite.serverInitials,
+    iconColor: invite.iconColor,
+    template: invite.template,
+    role: 'member',
+    isVerified: invite.verified,
+    unreadCount: 0,
+    muted: false,
+    showAllChannels: true,
+    hideMutedChannels: false,
+    allowDms: true,
+    allowMessageRequests: true,
+    favoriteChannelIds: [],
+    joinedAt: now,
+    updatedAt: now,
+  });
+
+  batch.update(doc(db, 'servers', invite.serverId), {
+    memberCount: increment(1),
+    onlineCount: increment(1),
+    updatedAt: now,
+  });
+
+  if (invite.code) {
+    batch.update(doc(db, 'invites', invite.code), {
+      usesCount: increment(1),
+      memberCount: increment(1),
+      onlineCount: increment(1),
+    });
+    const srvInviteRef = doc(db, 'servers', invite.serverId, 'invites', invite.code);
+    const srvInviteSnap = await getDoc(srvInviteRef);
+    if (srvInviteSnap.exists()) {
+      batch.update(srvInviteRef, {
+        usesCount: increment(1),
+        memberCount: increment(1),
+        onlineCount: increment(1),
+      });
+    }
+  }
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `servers/${invite.serverId}/members/${profile.uid}`);
+  }
+}
+
+export async function createServerCategory(input: {
+  serverId: string;
+  name: string;
+  position: number;
+}): Promise<void> {
+  const id = `cat-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+  try {
+    await setDoc(doc(db, 'servers', input.serverId, 'categories', id), {
+      id,
+      serverId: input.serverId,
+      name: input.name.trim(),
+      position: input.position,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `servers/${input.serverId}/categories/${id}`);
+  }
+}
+
+export async function createServerChannel(input: {
+  serverId: string;
+  categoryId: string;
+  name: string;
+  type: OrbitChannelType;
+  topic: string;
+  position: number;
+  isPrivate: boolean;
+  createdBy: string;
+}): Promise<string> {
+  const id = `ch-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+  const now = serverTimestamp();
+  try {
+    await setDoc(doc(db, 'servers', input.serverId, 'channels', id), {
+      id,
+      serverId: input.serverId,
+      categoryId: input.categoryId,
+      name: input.name.trim(),
+      topic: input.topic.trim(),
+      type: input.type,
+      position: input.position,
+      isPrivate: input.isPrivate,
+      createdBy: input.createdBy,
+      createdAt: now,
+      updatedAt: now,
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `servers/${input.serverId}/channels/${id}`);
+  }
+}
+
+export async function updateServerChannelSettings(input: {
+  serverId: string;
+  channelId: string;
+  name: string;
+  topic: string;
+  categoryId: string;
+  isPrivate: boolean;
+  slowmodeSeconds?: number;
+  threadAutoArchiveMinutes?: number;
+  permissionOverrides?: Record<string, ChannelPermissionOverride>;
+}): Promise<void> {
+  const path = `servers/${input.serverId}/channels/${input.channelId}`;
+  try {
+    await updateDoc(doc(db, 'servers', input.serverId, 'channels', input.channelId), {
+      name: input.name.trim(),
+      topic: input.topic.trim().slice(0, 1024),
+      categoryId: input.categoryId,
+      isPrivate: input.isPrivate,
+      ...(input.slowmodeSeconds !== undefined
+        ? { slowmodeSeconds: Math.max(0, Math.min(3600, Math.round(input.slowmodeSeconds))) }
+        : {}),
+      ...(input.threadAutoArchiveMinutes !== undefined
+        ? { threadAutoArchiveMinutes: Math.max(60, Math.min(10080, Math.round(input.threadAutoArchiveMinutes))) }
+        : {}),
+      ...(input.permissionOverrides !== undefined
+        ? { permissionOverrides: input.permissionOverrides }
+        : {}),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function duplicateServerChannel(input: {
+  serverId: string;
+  sourceChannel: {
+    name: string;
+    topic: string;
+    type: OrbitChannelType;
+    categoryId: string;
+    isPrivate: boolean;
+    slowmodeSeconds?: number;
+    threadAutoArchiveMinutes?: number;
+    permissionOverrides?: Record<string, ChannelPermissionOverride>;
+  };
+  position: number;
+  createdBy: string;
+}): Promise<string> {
+  const id = `ch-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+  const now = serverTimestamp();
+  const copyName = `${input.sourceChannel.name}-kopya`.slice(0, 48);
+  const path = `servers/${input.serverId}/channels/${id}`;
+  try {
+    await setDoc(doc(db, 'servers', input.serverId, 'channels', id), {
+      id,
+      serverId: input.serverId,
+      categoryId: input.sourceChannel.categoryId,
+      name: copyName,
+      topic: input.sourceChannel.topic || '',
+      type: input.sourceChannel.type,
+      position: input.position,
+      isPrivate: input.sourceChannel.isPrivate,
+      ...(input.sourceChannel.slowmodeSeconds !== undefined
+        ? { slowmodeSeconds: input.sourceChannel.slowmodeSeconds }
+        : {}),
+      ...(input.sourceChannel.threadAutoArchiveMinutes !== undefined
+        ? { threadAutoArchiveMinutes: input.sourceChannel.threadAutoArchiveMinutes }
+        : {}),
+      ...(input.sourceChannel.permissionOverrides !== undefined
+        ? { permissionOverrides: input.sourceChannel.permissionOverrides }
+        : {}),
+      createdBy: input.createdBy,
+      createdAt: now,
+      updatedAt: now,
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateServerCategorySettings(input: {
+  serverId: string;
+  categoryId: string;
+  name?: string;
+  position?: number;
+  permissionOverrides?: Record<string, ChannelPermissionOverride>;
+}): Promise<void> {
+  const path = `servers/${input.serverId}/categories/${input.categoryId}`;
+  try {
+    await updateDoc(doc(db, 'servers', input.serverId, 'categories', input.categoryId), {
+      ...(input.name !== undefined ? { name: input.name.trim().slice(0, 48) } : {}),
+      ...(input.position !== undefined ? { position: input.position } : {}),
+      ...(input.permissionOverrides !== undefined
+        ? { permissionOverrides: input.permissionOverrides }
+        : {}),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateChannelPermissionOverrides(input: {
+  serverId: string;
+  channelId: string;
+  isPrivate: boolean;
+  permissionOverrides: Record<string, ChannelPermissionOverride>;
+}): Promise<void> {
+  const path = `servers/${input.serverId}/channels/${input.channelId}`;
+  try {
+    await updateDoc(doc(db, 'servers', input.serverId, 'channels', input.channelId), {
+      isPrivate: input.isPrivate,
+      permissionOverrides: input.permissionOverrides,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function ensureDefaultServerRoles(serverId: string): Promise<void> {
+  const everyoneRef = doc(db, 'servers', serverId, 'roles', 'role-everyone');
+  const adminRef = doc(db, 'servers', serverId, 'roles', 'role-admin');
+  try {
+    const [everyoneSnap, adminSnap] = await Promise.all([getDoc(everyoneRef), getDoc(adminRef)]);
+    if (everyoneSnap.exists() && adminSnap.exists()) return;
+    const now = serverTimestamp();
+    const batch = writeBatch(db);
+    if (!everyoneSnap.exists()) {
+      batch.set(everyoneRef, {
+        id: 'role-everyone',
+        serverId,
+        name: '@herkes',
+        color: '#99AAB5',
+        position: 0,
+        permissions: DEFAULT_EVERYONE_PERMISSIONS,
+        mentionable: false,
+        hoist: false,
+        isDefault: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+    if (!adminSnap.exists()) {
+      batch.set(adminRef, {
+        id: 'role-admin',
+        serverId,
+        name: 'Yönetici',
+        color: '#F59E0B',
+        position: 10,
+        permissions: ['administrator'],
+        mentionable: true,
+        hoist: true,
+        isDefault: false,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `servers/${serverId}/roles`);
+  }
+}
+
+export async function createServerRole(input: {
+  serverId: string;
+  name: string;
+  color: string;
+  position: number;
+  permissions: OrbitPermissionKey[];
+  mentionable: boolean;
+  hoist: boolean;
+}): Promise<string> {
+  const roleId = `role-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+  const now = serverTimestamp();
+  const path = `servers/${input.serverId}/roles/${roleId}`;
+  try {
+    await setDoc(doc(db, 'servers', input.serverId, 'roles', roleId), {
+      id: roleId,
+      serverId: input.serverId,
+      name: input.name.trim().slice(0, 32),
+      color: input.color,
+      position: Math.max(1, Math.min(499, Math.round(input.position))),
+      permissions: input.permissions,
+      mentionable: input.mentionable,
+      hoist: input.hoist,
+      isDefault: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+    return roleId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateServerRole(input: {
+  serverId: string;
+  roleId: string;
+  name: string;
+  color: string;
+  position: number;
+  permissions: OrbitPermissionKey[];
+  mentionable: boolean;
+  hoist: boolean;
+}): Promise<void> {
+  const path = `servers/${input.serverId}/roles/${input.roleId}`;
+  try {
+    await updateDoc(doc(db, 'servers', input.serverId, 'roles', input.roleId), {
+      name: input.name.trim().slice(0, 32),
+      color: input.color,
+      position: Math.max(0, Math.min(500, Math.round(input.position))),
+      permissions: input.permissions,
+      mentionable: input.mentionable,
+      hoist: input.hoist,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteServerRole(serverId: string, roleId: string): Promise<void> {
+  const path = `servers/${serverId}/roles/${roleId}`;
+  try {
+    await deleteDoc(doc(db, 'servers', serverId, 'roles', roleId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function assignMemberRoles(input: {
+  serverId: string;
+  targetUid: string;
+  roleIds: string[];
+  allRoles: ServerRoleItem[];
+  isTargetOwner: boolean;
+}): Promise<void> {
+  const path = `servers/${input.serverId}/members/${input.targetUid}`;
+  const cleanIds = Array.from(new Set(input.roleIds)).filter((id) => id !== 'role-everyone').slice(0, 20);
+  const assignedRoles = input.allRoles.filter((r) => cleanIds.includes(r.id));
+  const hasAdminPowers = assignedRoles.some((r) =>
+    r.permissions.some((p) =>
+      p === 'administrator' || p === 'manageRoles' || p === 'manageServer' || p === 'manageChannels'
+    )
+  );
+  const nextLegacyRole: 'admin' | 'member' = hasAdminPowers ? 'admin' : 'member';
+  try {
+    await updateDoc(doc(db, 'servers', input.serverId, 'members', input.targetUid), {
+      roleIds: cleanIds,
+      ...(input.isTargetOwner ? {} : { role: nextLegacyRole }),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteServerChannel(serverId: string, channelId: string): Promise<void> {
+  const path = `servers/${serverId}/channels/${channelId}`;
+  try {
+    await deleteDoc(doc(db, 'servers', serverId, 'channels', channelId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function createServerEvent(input: {
+  serverId: string;
+  title: string;
+  description: string;
+  locationLabel: string;
+  startsAtLabel: string;
+  createdBy: string;
+}): Promise<void> {
+  const id = `evt-${Date.now()}`;
+  try {
+    await setDoc(doc(db, 'servers', input.serverId, 'events', id), {
+      id,
+      serverId: input.serverId,
+      title: input.title.trim(),
+      description: input.description.trim(),
+      locationLabel: input.locationLabel.trim(),
+      startsAtLabel: input.startsAtLabel.trim(),
+      createdBy: input.createdBy,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `servers/${input.serverId}/events/${id}`);
+  }
+}
+
+export async function updateJoinedServerPrefs(
+  uid: string,
+  serverId: string,
+  updates: {
+    unreadCount?: number;
+    muted?: boolean;
+    showAllChannels?: boolean;
+    hideMutedChannels?: boolean;
+    allowDms?: boolean;
+    allowMessageRequests?: boolean;
+    favoriteChannelIds?: string[];
+    pinnedChannelIds?: string[];
+    mutedChannelIds?: string[];
+    channelNotifications?: Record<string, 'all' | 'mentions' | 'muted'>;
+  }
+): Promise<void> {
+  const path = `users/${uid}/joinedServers/${serverId}`;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'joinedServers', serverId), {
+      ...updates,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateOrbitServerSettings(input: {
+  serverId: string;
+  ownerUid?: string;
+  name: string;
+  description: string;
+  isDiscoverable: boolean;
+  iconColor?: string;
+}): Promise<void> {
+  const path = `servers/${input.serverId}`;
+  const cleanName = input.name.trim().slice(0, 48);
+  const initials = buildServerInitials(cleanName);
+  const now = serverTimestamp();
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'servers', input.serverId), {
+      name: cleanName,
+      initials,
+      ...(input.iconColor ? { iconColor: input.iconColor } : {}),
+      description: input.description.trim().slice(0, 240),
+      isDiscoverable: input.isDiscoverable,
+      updatedAt: now,
+    });
+    if (input.ownerUid) {
+      batch.update(doc(db, 'users', input.ownerUid, 'joinedServers', input.serverId), {
+        name: cleanName,
+        initials,
+        ...(input.iconColor ? { iconColor: input.iconColor } : {}),
+        updatedAt: now,
+      });
+    }
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function leaveOrbitServer(uid: string, serverId: string): Promise<void> {
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'servers', serverId, 'members', uid));
+  batch.delete(doc(db, 'users', uid, 'joinedServers', serverId));
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `users/${uid}/joinedServers/${serverId}`);
+  }
+}
+
+export interface MessageAttachmentInput {
+  type: OrbitAttachmentType;
+  url: string;
+  name?: string;
+  durationSec?: number;
+  waveform?: number[];
+}
+
+export async function sendChannelMessage(input: {
+  serverId: string;
+  channelId: string;
+  profile: UserPublicProfile;
+  content: string;
+  replyTargetId?: string;
+  replyPreview?: string;
+  forwardedFrom?: string;
+  isSpoiler?: boolean;
+  attachment?: MessageAttachmentInput;
+}): Promise<void> {
+  const id = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const now = serverTimestamp();
+  const clean = input.content.trim().slice(0, 2000);
+  const mentions = extractMentions(clean);
+  const path = `servers/${input.serverId}/channels/${input.channelId}/messages/${id}`;
+  const payload: Record<string, unknown> = {
+    id,
+    serverId: input.serverId,
+    channelId: input.channelId,
+    authorUid: input.profile.uid,
+    authorName: input.profile.displayName,
+    authorUsername: input.profile.username,
+    authorAvatarId: input.profile.avatarId,
+    content: clean,
+    pinned: false,
+    isSpoiler: Boolean(input.isSpoiler),
+    reactions: {},
+    reactionUsers: {},
+    createdAt: now,
+    updatedAt: now,
+  };
+  if (input.attachment) {
+    payload.attachmentType = input.attachment.type;
+    payload.attachmentUrl = input.attachment.url.slice(0, 320000);
+    if (input.attachment.name) {
+      payload.attachmentName = input.attachment.name.trim().slice(0, 120);
+    }
+    if (typeof input.attachment.durationSec === 'number') {
+      payload.attachmentDurationSec = Math.max(0, Math.min(120, Math.round(input.attachment.durationSec)));
+    }
+    if (Array.isArray(input.attachment.waveform) && input.attachment.waveform.length > 0) {
+      payload.attachmentWaveform = input.attachment.waveform.slice(0, 48);
+    }
+  }
+  if (mentions.length > 0) {
+    payload.mentions = mentions;
+  }
+  if (input.replyTargetId) {
+    payload.replyTargetId = input.replyTargetId.slice(0, 128);
+  }
+  if (input.replyPreview) {
+    payload.replyPreview = input.replyPreview.slice(0, 180);
+  }
+  if (input.forwardedFrom) {
+    payload.forwardedFrom = input.forwardedFrom.slice(0, 120);
+  }
+  try {
+    await setDoc(doc(db, 'servers', input.serverId, 'channels', input.channelId, 'messages', id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function editChannelMessage(input: {
+  serverId: string;
+  channelId: string;
+  messageId: string;
+  content: string;
+}): Promise<void> {
+  const clean = input.content.trim().slice(0, 2000);
+  const mentions = extractMentions(clean);
+  const now = serverTimestamp();
+  const path = `servers/${input.serverId}/channels/${input.channelId}/messages/${input.messageId}`;
+  try {
+    await updateDoc(
+      doc(db, 'servers', input.serverId, 'channels', input.channelId, 'messages', input.messageId),
+      {
+        content: clean,
+        mentions,
+        editedAt: now,
+        updatedAt: now,
+      }
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function sendThreadMessage(input: {
+  serverId: string;
+  channelId: string;
+  messageId: string;
+  profile: UserPublicProfile;
+  content: string;
+}): Promise<void> {
+  const replyId = `thr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const clean = input.content.trim().slice(0, 2000);
+  const now = serverTimestamp();
+  const batch = writeBatch(db);
+  batch.set(
+    doc(
+      db,
+      'servers',
+      input.serverId,
+      'channels',
+      input.channelId,
+      'messages',
+      input.messageId,
+      'threads',
+      replyId
+    ),
+    {
+      id: replyId,
+      serverId: input.serverId,
+      channelId: input.channelId,
+      parentMessageId: input.messageId,
+      authorUid: input.profile.uid,
+      authorName: input.profile.displayName,
+      authorUsername: input.profile.username,
+      authorAvatarId: input.profile.avatarId,
+      content: clean,
+      createdAt: now,
+    }
+  );
+  batch.update(
+    doc(db, 'servers', input.serverId, 'channels', input.channelId, 'messages', input.messageId),
+    {
+      threadCount: increment(1),
+      lastThreadAt: now,
+      updatedAt: now,
+    }
+  );
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.WRITE,
+      `servers/${input.serverId}/channels/${input.channelId}/messages/${input.messageId}/threads/${replyId}`
+    );
+  }
+}
+
+export async function updateChannelMessageActions(input: {
+  serverId: string;
+  channelId: string;
+  messageId: string;
+  pinned?: boolean;
+  reactions?: Record<string, number>;
+  reactionUsers?: Record<string, string[]>;
+  threadClosed?: boolean;
+  threadParticipantUids?: string[];
+}): Promise<void> {
+  const path = `servers/${input.serverId}/channels/${input.channelId}/messages/${input.messageId}`;
+  try {
+    await updateDoc(
+      doc(db, 'servers', input.serverId, 'channels', input.channelId, 'messages', input.messageId),
+      {
+        ...(input.pinned !== undefined ? { pinned: input.pinned } : {}),
+        ...(input.reactions !== undefined ? { reactions: input.reactions } : {}),
+        ...(input.reactionUsers !== undefined ? { reactionUsers: input.reactionUsers } : {}),
+        ...(input.threadClosed !== undefined ? { threadClosed: input.threadClosed } : {}),
+        ...(input.threadParticipantUids !== undefined
+          ? { threadParticipantUids: input.threadParticipantUids.slice(0, 100) }
+          : {}),
+        updatedAt: serverTimestamp(),
+      }
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteChannelMessage(
+  serverId: string,
+  channelId: string,
+  messageId: string
+): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'servers', serverId, 'channels', channelId, 'messages', messageId));
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.DELETE,
+      `servers/${serverId}/channels/${channelId}/messages/${messageId}`
+    );
+  }
+}
+
+export async function updateVoiceMemberState(input: {
+  serverId: string;
+  uid: string;
+  voiceChannelId: string;
+  voiceMuted: boolean;
+  voiceDeafened: boolean;
+  isSpeaking?: boolean;
+}): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'servers', input.serverId, 'members', input.uid), {
+      voiceChannelId: input.voiceChannelId,
+      voiceMuted: input.voiceMuted,
+      voiceDeafened: input.voiceDeafened,
+      ...(input.isSpeaking !== undefined ? { isSpeaking: input.isSpeaking } : {}),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `servers/${input.serverId}/members/${input.uid}`);
+  }
+}
+
+export async function submitSafetyReport(input: {
+  reporter: UserPublicProfile;
+  targetType: SafetyReportTargetType;
+  targetId: string;
+  targetLabel: string;
+  serverId?: string;
+  channelId?: string;
+  category: SafetyReportCategory;
+  details: string;
+}): Promise<string> {
+  const id = `rep-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const path = `safetyReports/${id}`;
+  const payload: Record<string, unknown> = {
+    id,
+    reporterUid: input.reporter.uid,
+    reporterUsername: input.reporter.username,
+    targetType: input.targetType,
+    targetId: input.targetId.slice(0, 128),
+    targetLabel: input.targetLabel.trim().slice(0, 120) || 'Hedef',
+    category: input.category,
+    details: input.details.trim().slice(0, 600),
+    status: 'submitted',
+    createdAt: serverTimestamp(),
+  };
+  if (input.serverId) payload.serverId = input.serverId;
+  if (input.channelId) payload.channelId = input.channelId;
+
+  try {
+    await setDoc(doc(db, 'safetyReports', id), payload);
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function createOrGetDmThread(
+  self: UserPublicProfile,
+  peer: UserPublicProfile
+): Promise<string> {
+  const sorted = [self.uid, peer.uid].sort();
+  const threadId = `dm-${sorted[0].slice(0, 12)}-${sorted[1].slice(0, 12)}`;
+  const threadRef = doc(db, 'dmThreads', threadId);
+  try {
+    const snap = await getDoc(threadRef);
+    if (!snap.exists()) {
+      const now = serverTimestamp();
+      await setDoc(threadRef, {
+        id: threadId,
+        participantUids: sorted,
+        participantProfiles: {
+          [self.uid]: {
+            uid: self.uid,
+            username: self.username,
+            displayName: self.displayName,
+            avatarId: self.avatarId,
+            status: self.status,
+            bannerStyle: self.bannerStyle || 'nebula',
+            avatarFrame: self.avatarFrame || 'orbit_pulse',
+          },
+          [peer.uid]: {
+            uid: peer.uid,
+            username: peer.username,
+            displayName: peer.displayName,
+            avatarId: peer.avatarId,
+            status: peer.status,
+            bannerStyle: peer.bannerStyle || 'aurora',
+            avatarFrame: peer.avatarFrame || 'orbit_pulse',
+          },
+        },
+        lastMessage: 'Doğrudan sohbet başlatıldı.',
+        lastSenderUid: self.uid,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+    return threadId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `dmThreads/${threadId}`);
+  }
+}
+
+function buildAttachmentSummary(attachment?: MessageAttachmentInput): string {
+  if (!attachment) return '';
+  if (attachment.type === 'image') return '📷 Fotoğraf gönderdi';
+  if (attachment.type === 'gif') return `🎞️ GIF: ${attachment.name || 'Animasyon'}`;
+  const dur = formatAudioDuration(attachment.durationSec || 0);
+  return `🎙️ Sesli mesaj (${dur})`;
+}
+
+export async function sendDmMessage(input: {
+  threadId: string;
+  participantUids: string[];
+  profile: UserPublicProfile;
+  content: string;
+  forwardedFrom?: string;
+  isSpoiler?: boolean;
+  attachment?: MessageAttachmentInput;
+}): Promise<void> {
+  const msgId = `dmm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const clean = input.content.trim().slice(0, 2000);
+  const now = serverTimestamp();
+  const batch = writeBatch(db);
+  const payload: Record<string, unknown> = {
+    id: msgId,
+    threadId: input.threadId,
+    participantUids: input.participantUids,
+    authorUid: input.profile.uid,
+    authorName: input.profile.displayName,
+    authorAvatarId: input.profile.avatarId,
+    content: clean,
+    isSpoiler: Boolean(input.isSpoiler),
+    reactions: {},
+    reactionUsers: {},
+    createdAt: now,
+  };
+  if (input.forwardedFrom) {
+    payload.forwardedFrom = input.forwardedFrom.slice(0, 120);
+  }
+  if (input.attachment) {
+    payload.attachmentType = input.attachment.type;
+    payload.attachmentUrl = input.attachment.url.slice(0, 320000);
+    if (input.attachment.name) {
+      payload.attachmentName = input.attachment.name.trim().slice(0, 120);
+    }
+    if (typeof input.attachment.durationSec === 'number') {
+      payload.attachmentDurationSec = Math.max(0, Math.min(120, Math.round(input.attachment.durationSec)));
+    }
+    if (Array.isArray(input.attachment.waveform) && input.attachment.waveform.length > 0) {
+      payload.attachmentWaveform = input.attachment.waveform.slice(0, 48);
+    }
+  }
+  const threadPreview = clean || buildAttachmentSummary(input.attachment) || 'Mesaj gönderdi';
+  batch.set(doc(db, 'dmThreads', input.threadId, 'messages', msgId), payload);
+  batch.update(doc(db, 'dmThreads', input.threadId), {
+    lastMessage: threadPreview.slice(0, 200),
+    lastSenderUid: input.profile.uid,
+    updatedAt: now,
+  });
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `dmThreads/${input.threadId}`);
+  }
+}
+
+export async function updateDmMessageReactions(input: {
+  threadId: string;
+  messageId: string;
+  reactions: Record<string, number>;
+  reactionUsers?: Record<string, string[]>;
+}): Promise<void> {
+  const path = `dmThreads/${input.threadId}/messages/${input.messageId}`;
+  try {
+    await updateDoc(doc(db, 'dmThreads', input.threadId, 'messages', input.messageId), {
+      reactions: input.reactions,
+      ...(input.reactionUsers !== undefined ? { reactionUsers: input.reactionUsers } : {}),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function editDmMessage(input: {
+  threadId: string;
+  messageId: string;
+  content: string;
+}): Promise<void> {
+  const path = `dmThreads/${input.threadId}/messages/${input.messageId}`;
+  try {
+    await updateDoc(doc(db, 'dmThreads', input.threadId, 'messages', input.messageId), {
+      content: input.content.trim().slice(0, 2000),
+      editedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteDmMessage(threadId: string, messageId: string): Promise<void> {
+  const path = `dmThreads/${threadId}/messages/${messageId}`;
+  try {
+    await deleteDoc(doc(db, 'dmThreads', threadId, 'messages', messageId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function saveUserBookmark(input: {
+  ownerUid: string;
+  sourceType: 'channel' | 'dm';
+  serverId?: string;
+  channelId?: string;
+  channelName?: string;
+  threadId?: string;
+  messageId: string;
+  authorName: string;
+  contentPreview: string;
+}): Promise<void> {
+  const id = `bmk-${input.messageId.slice(0, 64)}`;
+  const path = `users/${input.ownerUid}/bookmarks/${id}`;
+  const payload: Record<string, unknown> = {
+    id,
+    ownerUid: input.ownerUid,
+    sourceType: input.sourceType,
+    messageId: input.messageId.slice(0, 128),
+    authorName: input.authorName.trim().slice(0, 32) || 'Üye',
+    contentPreview: input.contentPreview.trim().slice(0, 200) || 'Medya eki',
+    createdAt: serverTimestamp(),
+  };
+  if (input.serverId) payload.serverId = input.serverId;
+  if (input.channelId) payload.channelId = input.channelId;
+  if (input.channelName) payload.channelName = input.channelName.slice(0, 48);
+  if (input.threadId) payload.threadId = input.threadId;
+  try {
+    await setDoc(doc(db, 'users', input.ownerUid, 'bookmarks', id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteUserBookmark(ownerUid: string, bookmarkId: string): Promise<void> {
+  const path = `users/${ownerUid}/bookmarks/${bookmarkId}`;
+  try {
+    await deleteDoc(doc(db, 'users', ownerUid, 'bookmarks', bookmarkId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function createMessageReminder(input: {
+  ownerUid: string;
+  sourceType: 'channel' | 'dm';
+  serverId?: string;
+  channelId?: string;
+  channelName?: string;
+  threadId?: string;
+  messageId: string;
+  authorName: string;
+  contentPreview: string;
+  customNote?: string;
+  remindAtMs: number;
+}): Promise<void> {
+  const id = `rem-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+  const path = `users/${input.ownerUid}/reminders/${id}`;
+  const payload: Record<string, unknown> = {
+    id,
+    ownerUid: input.ownerUid,
+    sourceType: input.sourceType,
+    messageId: input.messageId.slice(0, 128),
+    authorName: input.authorName.trim().slice(0, 32) || 'Üye',
+    contentPreview: input.contentPreview.trim().slice(0, 200) || 'Medya eki',
+    remindAtMs: Math.round(input.remindAtMs),
+    completed: false,
+    createdAt: serverTimestamp(),
+  };
+  if (input.customNote && input.customNote.trim()) {
+    payload.customNote = input.customNote.trim().slice(0, 160);
+  }
+  if (input.serverId) payload.serverId = input.serverId;
+  if (input.channelId) payload.channelId = input.channelId;
+  if (input.channelName) payload.channelName = input.channelName.slice(0, 48);
+  if (input.threadId) payload.threadId = input.threadId;
+  try {
+    await setDoc(doc(db, 'users', input.ownerUid, 'reminders', id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function toggleMessageReminder(
+  ownerUid: string,
+  reminderId: string,
+  completed: boolean
+): Promise<void> {
+  const path = `users/${ownerUid}/reminders/${reminderId}`;
+  try {
+    await updateDoc(doc(db, 'users', ownerUid, 'reminders', reminderId), { completed });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteMessageReminder(ownerUid: string, reminderId: string): Promise<void> {
+  const path = `users/${ownerUid}/reminders/${reminderId}`;
+  try {
+    await deleteDoc(doc(db, 'users', ownerUid, 'reminders', reminderId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+

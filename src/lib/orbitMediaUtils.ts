@@ -1,0 +1,343 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+const MAX_IMAGE_DATA_URL_LENGTH = 240000;
+const MAX_VOICE_DATA_URL_LENGTH = 270000;
+const MAX_VOICE_SECONDS = 60;
+const WAVEFORM_BAR_COUNT = 28;
+
+function readFileAsDataUrl(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Dosya okunamadı.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function loadImageElement(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Görsel yüklenemedi.'));
+    img.src = src;
+  });
+}
+
+export async function compressImageFileToDataUrl(
+  file: File
+): Promise<{ dataUrl: string; fileName: string; isAnimatedGif: boolean }> {
+  const allowed = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+  if (!allowed.includes(file.type)) {
+    throw new Error('Desteklenen fotoğraf formatları: PNG, JPG, WEBP veya GIF.');
+  }
+  if (file.size > 12 * 1024 * 1024) {
+    throw new Error('Görsel boyutu 12 MB sınırını aşamaz.');
+  }
+
+  const rawDataUrl = await readFileAsDataUrl(file);
+  if (file.type === 'image/gif' && rawDataUrl.length <= MAX_IMAGE_DATA_URL_LENGTH) {
+    return {
+      dataUrl: rawDataUrl,
+      fileName: file.name || 'animasyon.gif',
+      isAnimatedGif: true,
+    };
+  }
+
+  const img = await loadImageElement(rawDataUrl);
+  const maxDimension = 1080;
+  let width = img.naturalWidth || 800;
+  let height = img.naturalHeight || 600;
+  if (width > maxDimension || height > maxDimension) {
+    const ratio = Math.min(maxDimension / width, maxDimension / height);
+    width = Math.max(1, Math.round(width * ratio));
+    height = Math.max(1, Math.round(height * ratio));
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Görsel işleme tuvali başlatılamadı.');
+  }
+  ctx.drawImage(img, 0, 0, width, height);
+
+  const mime = canvas.toDataURL('image/webp').startsWith('data:image/webp')
+    ? 'image/webp'
+    : 'image/jpeg';
+
+  let quality = 0.84;
+  let encoded = canvas.toDataURL(mime, quality);
+  while (encoded.length > MAX_IMAGE_DATA_URL_LENGTH && quality > 0.45) {
+    quality -= 0.1;
+    encoded = canvas.toDataURL(mime, quality);
+  }
+
+  if (encoded.length > MAX_IMAGE_DATA_URL_LENGTH) {
+    // Final downscale pass if very dense photo
+    const scale = 0.7;
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    encoded = canvas.toDataURL(mime, 0.72);
+  }
+
+  if (encoded.length > MAX_IMAGE_DATA_URL_LENGTH) {
+    throw new Error('Görsel sıkıştırıldıktan sonra bile boyut sınırını aşıyor.');
+  }
+
+  return {
+    dataUrl: encoded,
+    fileName: file.name || 'fotograf.webp',
+    isAnimatedGif: false,
+  };
+}
+
+export interface ExportedVoiceNote {
+  dataUrl: string;
+  durationSec: number;
+  waveform: number[];
+  fileName: string;
+}
+
+function normalizeWaveformSamples(samples: number[]): number[] {
+  if (samples.length === 0) {
+    return Array.from({ length: WAVEFORM_BAR_COUNT }, (_, idx) =>
+      Math.round(24 + ((idx * 17) % 45))
+    );
+  }
+  const result: number[] = [];
+  for (let i = 0; i < WAVEFORM_BAR_COUNT; i += 1) {
+    const startIdx = Math.floor((i / WAVEFORM_BAR_COUNT) * samples.length);
+    const endIdx = Math.max(
+      startIdx + 1,
+      Math.floor(((i + 1) / WAVEFORM_BAR_COUNT) * samples.length)
+    );
+    let sum = 0;
+    let count = 0;
+    for (let j = startIdx; j < endIdx && j < samples.length; j += 1) {
+      sum += samples[j];
+      count += 1;
+    }
+    const avg = count > 0 ? sum / count : 24;
+    result.push(Math.max(12, Math.min(100, Math.round(avg))));
+  }
+  return result;
+}
+
+export function useVoiceMessageRecorder() {
+  const [isRecording, setIsRecording] = useState(false);
+  const [durationSec, setDurationSec] = useState(0);
+  const [liveBars, setLiveBars] = useState<number[]>(() =>
+    Array.from({ length: WAVEFORM_BAR_COUNT }, () => 18)
+  );
+  const [error, setError] = useState<string | null>(null);
+
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const timerRef = useRef<number | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const samplesRef = useRef<number[]>([]);
+  const startedAtRef = useRef<number>(0);
+  const cancelledRef = useRef(false);
+  const resolveStopRef = useRef<((value: ExportedVoiceNote | null) => void) | null>(null);
+
+  const cleanupResources = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (timerRef.current !== null) {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      void audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    recorderRef.current = null;
+    setIsRecording(false);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      cancelledRef.current = true;
+      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+        try {
+          recorderRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+      cleanupResources();
+    };
+  }, [cleanupResources]);
+
+  const startRecording = useCallback(async () => {
+    setError(null);
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      setError('Tarayıcınız sesli mesaj kaydını desteklemiyor.');
+      return false;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      streamRef.current = stream;
+      cancelledRef.current = false;
+      chunksRef.current = [];
+      samplesRef.current = [];
+      setDurationSec(0);
+
+      const mimeCandidates = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/mp4',
+      ];
+      const supportedMime = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m));
+      const recorder = supportedMime
+        ? new MediaRecorder(stream, { mimeType: supportedMime, audioBitsPerSecond: 24000 })
+        : new MediaRecorder(stream);
+
+      recorderRef.current = recorder;
+
+      // Setup real-time analyser for visual waveform
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (AudioCtx) {
+        const audioCtx = new AudioCtx();
+        audioCtxRef.current = audioCtx;
+        const source = audioCtx.createMediaStreamSource(stream);
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 64;
+        source.connect(analyser);
+        const dataArray = new Uint8Array(analyser.frequencyBinCount);
+
+        const tickWave = () => {
+          analyser.getByteFrequencyData(dataArray);
+          let sum = 0;
+          for (let i = 0; i < dataArray.length; i += 1) {
+            sum += dataArray[i];
+          }
+          const avg = dataArray.length > 0 ? sum / dataArray.length : 0;
+          const level = Math.max(12, Math.min(100, Math.round((avg / 140) * 100)));
+          samplesRef.current.push(level);
+          setLiveBars((prev) => [...prev.slice(1), level]);
+          rafRef.current = requestAnimationFrame(tickWave);
+        };
+        rafRef.current = requestAnimationFrame(tickWave);
+      }
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          chunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        const elapsed = Math.max(
+          1,
+          Math.min(MAX_VOICE_SECONDS, Math.round((Date.now() - startedAtRef.current) / 1000))
+        );
+        const mimeType = recorder.mimeType || 'audio/webm';
+        const blob = new Blob(chunksRef.current, { type: mimeType });
+        const finalWave = normalizeWaveformSamples(samplesRef.current);
+        cleanupResources();
+
+        if (cancelledRef.current || blob.size === 0) {
+          resolveStopRef.current?.(null);
+          resolveStopRef.current = null;
+          return;
+        }
+
+        try {
+          const dataUrl = await readFileAsDataUrl(blob);
+          if (dataUrl.length > MAX_VOICE_DATA_URL_LENGTH) {
+            setError('Ses kaydı 60 saniye / boyut sınırını aştı. Daha kısa bir kayıt deneyin.');
+            resolveStopRef.current?.(null);
+          } else {
+            resolveStopRef.current?.({
+              dataUrl,
+              durationSec: elapsed,
+              waveform: finalWave,
+              fileName: `sesli-mesaj-${elapsed}sn.webm`,
+            });
+          }
+        } catch {
+          setError('Ses kaydı işlenemedi.');
+          resolveStopRef.current?.(null);
+        } finally {
+          resolveStopRef.current = null;
+        }
+      };
+
+      startedAtRef.current = Date.now();
+      recorder.start(250);
+      setIsRecording(true);
+
+      timerRef.current = window.setInterval(() => {
+        const secs = Math.floor((Date.now() - startedAtRef.current) / 1000);
+        setDurationSec(secs);
+        if (secs >= MAX_VOICE_SECONDS && recorderRef.current?.state === 'recording') {
+          recorderRef.current.stop();
+        }
+      }, 250);
+
+      return true;
+    } catch {
+      cleanupResources();
+      setError('Mikrofon izni alınamadı. Tarayıcı adres çubuğundan mikrofon izni verin.');
+      return false;
+    }
+  }, [cleanupResources]);
+
+  const cancelRecording = useCallback(() => {
+    cancelledRef.current = true;
+    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      recorderRef.current.stop();
+    } else {
+      cleanupResources();
+      resolveStopRef.current?.(null);
+      resolveStopRef.current = null;
+    }
+  }, [cleanupResources]);
+
+  const stopAndExport = useCallback((): Promise<ExportedVoiceNote | null> => {
+    return new Promise((resolve) => {
+      if (!recorderRef.current || recorderRef.current.state === 'inactive') {
+        cleanupResources();
+        resolve(null);
+        return;
+      }
+      cancelledRef.current = false;
+      resolveStopRef.current = resolve;
+      recorderRef.current.stop();
+    });
+  }, [cleanupResources]);
+
+  return {
+    isRecording,
+    durationSec,
+    maxSeconds: MAX_VOICE_SECONDS,
+    liveBars,
+    error,
+    clearError: () => setError(null),
+    startRecording,
+    cancelRecording,
+    stopAndExport,
+  };
+}

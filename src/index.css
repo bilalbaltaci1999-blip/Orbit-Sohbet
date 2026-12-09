@@ -1,0 +1,361 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-sans: "DM Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+/* ==========================================================================
+   KATMAN 1: HAM PALET (Bileşenler doğrudan --raw-* kullanmaz)
+   ========================================================================== */
+:root {
+  --raw-neutral-0: #FFFFFF;
+  --raw-neutral-50: #F8FAFC;
+  --raw-neutral-100: #F2F3F5;
+  --raw-neutral-150: #EBEDEF;
+  --raw-neutral-200: #E3E5E8;
+  --raw-neutral-300: #C2C7D0;
+  --raw-neutral-350: #A8B0BA;
+  --raw-neutral-400: #98A0AA;
+  --raw-neutral-450: #7C8087;
+  --raw-neutral-500: #4E5058;
+  --raw-neutral-600: #383A40;
+  --raw-neutral-650: #313338;
+  --raw-neutral-700: #2B2D31;
+  --raw-neutral-750: #232428;
+  --raw-neutral-800: #1E1F22;
+  --raw-neutral-825: #1A1C23;
+  --raw-neutral-850: #14151A;
+  --raw-neutral-875: #111216;
+  --raw-neutral-900: #0B0C0E;
+  --raw-neutral-950: #000000;
+
+  --raw-blurple-200: #C7D2FE;
+  --raw-blurple-300: #A5B4FC;
+  --raw-blurple-400: #818CF8;
+  --raw-blurple-500: #5865F2;
+  --raw-blurple-600: #4752C4;
+  --raw-blurple-700: #3C45A5;
+
+  --raw-green-400: #4ADE80;
+  --raw-green-500: #23A55A;
+  --raw-green-600: #15803D;
+  --raw-green-700: #166534;
+
+  --raw-amber-400: #FBBF24;
+  --raw-amber-500: #F59E0B;
+  --raw-amber-700: #B45309;
+  --raw-amber-800: #92400E;
+
+  --raw-red-400: #FB7185;
+  --raw-red-500: #DA373C;
+  --raw-red-600: #B91C1C;
+  --raw-red-700: #991B1B;
+
+  --raw-blue-400: #60A5FA;
+  --raw-blue-500: #38BDF8;
+  --raw-blue-700: #0369A1;
+
+  /* Tipografi, Boşluk (4px tabanlı), Köşe Yuvarlaklığı, Gölge, Z-Index ve Hareket Yer Tutucuları */
+  --orb-text-xs: 0.75rem;
+  --orb-text-sm: 0.875rem;
+  --orb-text-base: 1rem;
+  --orb-text-lg: 1.25rem;
+  --orb-text-xl: 1.5rem;
+  --orb-text-2xl: 2rem;
+
+  --orb-space-1: 4px;
+  --orb-space-2: 8px;
+  --orb-space-3: 12px;
+  --orb-space-4: 16px;
+  --orb-space-6: 24px;
+  --orb-space-8: 32px;
+  --orb-space-12: 48px;
+  --orb-space-16: 64px;
+
+  --orb-radius-sm: 6px;
+  --orb-radius-md: 8px;
+  --orb-radius-lg: 12px;
+  --orb-radius-xl: 16px;
+  --orb-radius-2xl: 24px;
+  --orb-radius-full: 9999px;
+
+  --orb-border-thin: 1px;
+  --orb-border-thick: 2px;
+
+  --orb-z-base: 0;
+  --orb-z-sticky: 10;
+  --orb-z-dropdown: 20;
+  --orb-z-drawer: 30;
+  --orb-z-modal: 40;
+  --orb-z-popover: 50;
+  --orb-z-toast: 60;
+  --orb-z-tooltip: 70;
+
+  /* Aşama 1.3 için rezerve hareket token'ları */
+  --orb-duration-instant: 80ms;
+  --orb-duration-fast: 140ms;
+  --orb-duration-normal: 200ms;
+  --orb-duration-slow: 320ms;
+  --orb-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --orb-ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
+  --orb-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+}
+
+/* ==========================================================================
+   KATMAN 2: ANLAMSAL TOKEN'LAR (Varsayılan Koyu Tema)
+   ========================================================================== */
+:root,
+html[data-orbit-theme="dark"] {
+  --orb-bg-primary: var(--raw-neutral-800);
+  --orb-bg-surface: var(--raw-neutral-700);
+  --orb-bg-elevated: var(--raw-neutral-650);
+  --orb-bg-rail: var(--raw-neutral-800);
+  --orb-bg-sidebar: var(--raw-neutral-700);
+  --orb-bg-dock: var(--raw-neutral-750);
+  --orb-bg-input: var(--raw-neutral-600);
+  --orb-bg-hover: rgba(255, 255, 255, 0.06);
+  --orb-bg-active: rgba(255, 255, 255, 0.12);
+  --orb-backdrop: rgba(0, 0, 0, 0.74);
+
+  /* Geriye dönük uyumluluk takma adları */
+  --orb-bg: var(--orb-bg-elevated);
+  --orb-rail: var(--orb-bg-rail);
+  --orb-sidebar: var(--orb-bg-sidebar);
+  --orb-dock: var(--orb-bg-dock);
+  --orb-panel: var(--orb-bg-surface);
+  --orb-surface: var(--orb-bg-dock);
+  --orb-input: var(--orb-bg-input);
+  --orb-hover: var(--orb-bg-hover);
+  --orb-active: var(--orb-bg-active);
+
+  --orb-border-subtle: rgba(255, 255, 255, 0.09);
+  --orb-border-strong: var(--raw-neutral-450);
+  --orb-border: var(--orb-border-subtle);
+  --orb-divider: rgba(255, 255, 255, 0.08);
+  --orb-focus-ring: var(--raw-blurple-400);
+
+  --orb-text-primary: var(--raw-neutral-100);
+  --orb-text-muted: var(--raw-neutral-350);
+  --orb-text-subtle: var(--raw-neutral-400);
+  --orb-text-on-accent: var(--raw-neutral-0);
+  --orb-text-on-danger: var(--raw-neutral-0);
+  --orb-text-on-success: var(--raw-neutral-0);
+  --orb-text: var(--orb-text-primary);
+
+  --orb-accent: var(--raw-blurple-600);
+  --orb-accent-hover: var(--raw-blurple-700);
+  --orb-accent-soft: rgba(88, 101, 242, 0.18);
+  --orb-accent-text: var(--raw-blurple-300);
+
+  --orb-success: var(--raw-green-600);
+  --orb-success-soft: rgba(35, 165, 90, 0.16);
+  --orb-success-text: var(--raw-green-400);
+
+  --orb-warning: var(--raw-amber-700);
+  --orb-warning-soft: rgba(245, 158, 11, 0.16);
+  --orb-warning-text: var(--raw-amber-400);
+
+  --orb-danger: var(--raw-red-600);
+  --orb-danger-hover: var(--raw-red-700);
+  --orb-danger-soft: rgba(218, 55, 60, 0.16);
+  --orb-danger-text: var(--raw-red-400);
+
+  --orb-info: var(--raw-blue-700);
+  --orb-info-soft: rgba(56, 189, 248, 0.16);
+  --orb-info-text: var(--raw-blue-400);
+
+  --orb-shadow-0: none;
+  --orb-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --orb-shadow-2: 0 6px 16px -4px rgba(0, 0, 0, 0.36);
+  --orb-shadow-3: 0 12px 28px -6px rgba(0, 0, 0, 0.46);
+  --orb-shadow-4: 0 24px 48px -12px rgba(0, 0, 0, 0.62);
+
+  color-scheme: dark;
+}
+
+/* OLED / Gece Tema Yuvası (Aşama 1.2 Tema Motoru için hazır) */
+html[data-orbit-theme="midnight"] {
+  --orb-bg-primary: var(--raw-neutral-900);
+  --orb-bg-surface: var(--raw-neutral-850);
+  --orb-bg-elevated: var(--raw-neutral-825);
+  --orb-bg-rail: var(--raw-neutral-950);
+  --orb-bg-sidebar: var(--raw-neutral-875);
+  --orb-bg-dock: var(--raw-neutral-900);
+  --orb-bg-input: var(--raw-neutral-825);
+  --orb-bg-hover: rgba(255, 255, 255, 0.05);
+  --orb-bg-active: rgba(88, 101, 242, 0.22);
+  --orb-backdrop: rgba(0, 0, 0, 0.82);
+
+  --orb-bg: var(--orb-bg-primary);
+  --orb-rail: var(--orb-bg-rail);
+  --orb-sidebar: var(--orb-bg-sidebar);
+  --orb-dock: var(--orb-bg-dock);
+  --orb-panel: var(--orb-bg-surface);
+  --orb-surface: var(--orb-bg-elevated);
+  --orb-input: var(--orb-bg-input);
+  --orb-hover: var(--orb-bg-hover);
+  --orb-active: var(--orb-bg-active);
+  color-scheme: dark;
+}
+
+/* Açık Tema Yuvası (Aşama 1.2 Tema Motoru için hazır) */
+html[data-orbit-theme="light"] {
+  --orb-bg-primary: var(--raw-neutral-0);
+  --orb-bg-surface: var(--raw-neutral-100);
+  --orb-bg-elevated: var(--raw-neutral-0);
+  --orb-bg-rail: var(--raw-neutral-200);
+  --orb-bg-sidebar: var(--raw-neutral-100);
+  --orb-bg-dock: var(--raw-neutral-150);
+  --orb-bg-input: var(--raw-neutral-150);
+  --orb-bg-hover: rgba(6, 6, 7, 0.05);
+  --orb-bg-active: rgba(71, 82, 196, 0.14);
+  --orb-backdrop: rgba(11, 12, 14, 0.48);
+
+  --orb-bg: var(--orb-bg-primary);
+  --orb-rail: var(--orb-bg-rail);
+  --orb-sidebar: var(--orb-bg-sidebar);
+  --orb-dock: var(--orb-bg-dock);
+  --orb-panel: var(--orb-bg-elevated);
+  --orb-surface: var(--orb-bg-surface);
+  --orb-input: var(--orb-bg-input);
+  --orb-hover: var(--orb-bg-hover);
+  --orb-active: var(--orb-bg-active);
+
+  --orb-border-subtle: rgba(6, 6, 7, 0.11);
+  --orb-border-strong: var(--raw-neutral-450);
+  --orb-border: var(--orb-border-subtle);
+  --orb-divider: rgba(6, 6, 7, 0.1);
+  --orb-focus-ring: var(--raw-blurple-600);
+
+  --orb-text-primary: var(--raw-neutral-900);
+  --orb-text-muted: var(--raw-neutral-500);
+  --orb-text-subtle: var(--raw-neutral-500);
+  --orb-text: var(--orb-text-primary);
+
+  --orb-accent-soft: rgba(71, 82, 196, 0.12);
+  --orb-accent-text: var(--raw-blurple-700);
+  --orb-success-text: var(--raw-green-700);
+  --orb-warning-text: var(--raw-amber-800);
+  --orb-danger-text: var(--raw-red-600);
+  --orb-info-text: var(--raw-blue-700);
+
+  --orb-shadow-0: none;
+  --orb-shadow-1: 0 1px 2px rgba(11, 12, 14, 0.06);
+  --orb-shadow-2: 0 6px 16px -4px rgba(11, 12, 14, 0.1);
+  --orb-shadow-3: 0 12px 28px -6px rgba(11, 12, 14, 0.14);
+  --orb-shadow-4: 0 24px 48px -12px rgba(11, 12, 14, 0.2);
+
+  color-scheme: light;
+}
+
+html[data-orbit-contrast="high"] {
+  --orb-border-subtle: rgba(255, 255, 255, 0.24);
+  --orb-divider: rgba(255, 255, 255, 0.22);
+  --orb-text-muted: var(--raw-neutral-300);
+}
+
+html[data-orbit-theme="light"][data-orbit-contrast="high"] {
+  --orb-border-subtle: rgba(6, 6, 7, 0.28);
+  --orb-divider: rgba(6, 6, 7, 0.24);
+  --orb-text-muted: var(--raw-neutral-700);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--orb-bg-primary);
+    color: var(--orb-text-primary);
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .orbit-scroll::-webkit-scrollbar,
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .orbit-scroll::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .orbit-scroll::-webkit-scrollbar-thumb,
+  ::-webkit-scrollbar-thumb {
+    background: rgba(168, 176, 186, 0.28);
+    border-radius: var(--orb-radius-full);
+  }
+  .orbit-scroll::-webkit-scrollbar-thumb:hover,
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(168, 176, 186, 0.46);
+  }
+}
+
+.orbit-panel {
+  background-color: var(--orb-bg-surface);
+  border: var(--orb-border-thin) solid var(--orb-border-subtle);
+  box-shadow: var(--orb-shadow-3);
+}
+
+.orbit-surface {
+  background-color: var(--orb-bg-dock);
+  border: var(--orb-border-thin) solid var(--orb-border-subtle);
+}
+
+.orbit-input {
+  background-color: var(--orb-bg-input);
+  border: var(--orb-border-thin) solid var(--orb-border-strong);
+  color: var(--orb-text-primary);
+}
+
+.orbit-dock {
+  background-color: var(--orb-bg-dock);
+  border-color: var(--orb-divider);
+}
+
+.orbit-bg {
+  background-color: var(--orb-bg-elevated);
+  color: var(--orb-text-primary);
+}
+
+.orbit-rail {
+  background-color: var(--orb-bg-rail);
+  border-color: var(--orb-divider);
+}
+
+.orbit-sidebar {
+  background-color: var(--orb-bg-sidebar);
+  border-color: var(--orb-divider);
+}
+
+.orbit-divider {
+  border-color: var(--orb-divider);
+}
+
+.orbit-text {
+  color: var(--orb-text-primary);
+}
+
+.orbit-muted {
+  color: var(--orb-text-muted);
+}
+
+:where(button, a, input, textarea, select, [role="slider"], [role="switch"], [role="tab"], [role="menuitem"]):focus-visible {
+  outline: var(--orb-border-thick) solid var(--orb-focus-ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

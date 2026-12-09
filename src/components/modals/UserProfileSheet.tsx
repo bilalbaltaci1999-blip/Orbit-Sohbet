@@ -1,0 +1,1854 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { doc, onSnapshot } from 'firebase/firestore';
+import {
+  ArrowUpRight,
+  Ban,
+  Calendar,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Compass,
+  Copy,
+  Crown,
+  Edit3,
+  EyeOff,
+  Flag,
+  Heart,
+  Layers,
+  LayoutGrid,
+  MessageCircle,
+  MoreHorizontal,
+  NotebookPen,
+  Pencil,
+  Phone,
+  Settings,
+  Shield,
+  ShieldCheck,
+  Smile,
+  Sparkles,
+  Store,
+  Tag,
+  Trash2,
+  Trophy,
+  UserCheck,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
+import {
+  Badge,
+  Button,
+  Card,
+  Dropdown,
+  Icon,
+  IconButton,
+  Input,
+  Modal,
+  ScrollArea,
+  Tabs,
+  Textarea,
+  type DropdownItem,
+} from '../../design-system';
+import { db } from '../../lib/firebase';
+import {
+  updateOrbitStatus,
+  updateUserEconomyOrCosmetic,
+  upsertPersonalNote,
+} from '../../lib/orbitFirestore';
+import {
+  ORBIT_BANNER_PRESETS,
+  ORBIT_STATUS_META,
+  type BetaCohortStats,
+  type JoinedServerRef,
+  type OrbitPresenceStatus,
+  type ServerMemberItem,
+  type ServerRoleItem,
+  type UserPersonalNote,
+  type UserPublicProfile,
+} from '../../lib/orbitTypes';
+import { formatOrbsBalance, resolveActiveCustomStatus } from '../../lib/orbitValidation';
+import {
+  OrbitAvatar,
+  OrbitBetaEmblem,
+  OrbitDisplayName,
+  OrbitNameplateBackdrop,
+  OrbitProfileEffectOverlay,
+} from '../OrbitBrand';
+import { OrbitBetaBadgeModal } from './OrbitBetaBadgeModal';
+
+const BANNER_GRADIENTS: Record<string, string> = Object.fromEntries(
+  ORBIT_BANNER_PRESETS.map((b) => [b.id, b.grad])
+);
+
+const WISHLIST_CATALOG: Record<string, { name: string; category: string; price: number }> = {
+  orbit_pulse: { name: 'Yörünge Nabzı Çerçeve', category: 'Çerçeve', price: 0 },
+  nova_gold: { name: 'Nova Altın Hale Çerçeve', category: 'Çerçeve', price: 650 },
+  azure_flame: { name: 'Mavi Alev Çerçeve', category: 'Çerçeve', price: 900 },
+  aurora_prism: { name: 'Aurora Prizması Çerçeve', category: 'Çerçeve', price: 1200 },
+  nebula: { name: 'Derin Nebula Afiş', category: 'Afiş', price: 0 },
+  azure: { name: 'Okyanus Ufku Afiş', category: 'Afiş', price: 450 },
+  aurora: { name: 'Kuzey Işıkları Afiş', category: 'Afiş', price: 700 },
+  gold: { name: 'Güneş Tutulması Afiş', category: 'Afiş', price: 850 },
+};
+
+const ACTIVITY_TAG_PRESETS = ['Sohbet', 'Kodlama', 'Oyun', 'Tasarım', 'Müzik', 'Sesli Oda'];
+const STATUS_EMOJI_CHOICES = ['🛠️', '🚀', '🎧', '🎮', '☕', '🌙', '⚡', '✨', '📚', '🪐'];
+
+type StatusExpiryChoice = 'never' | '30m' | '1h' | '4h' | 'today';
+
+function resolveExpiryTimestamp(choice: StatusExpiryChoice): number {
+  const now = Date.now();
+  switch (choice) {
+    case '30m':
+      return now + 30 * 60 * 1000;
+    case '1h':
+      return now + 60 * 60 * 1000;
+    case '4h':
+      return now + 4 * 60 * 60 * 1000;
+    case 'today': {
+      const end = new Date();
+      end.setHours(23, 59, 59, 999);
+      return end.getTime();
+    }
+    default:
+      return 0;
+  }
+}
+
+export function SetStatusModal({
+  open,
+  profile,
+  onClose,
+  onSaved,
+}: {
+  open: boolean;
+  profile: UserPublicProfile | null;
+  onClose: () => void;
+  onSaved?: (msg: string) => void;
+}) {
+  const [statusText, setStatusText] = useState('');
+  const [statusEmoji, setStatusEmoji] = useState('🛠️');
+  const [presence, setPresence] = useState<OrbitPresenceStatus>('online');
+  const [expiryChoice, setExpiryChoice] = useState<StatusExpiryChoice>('never');
+  const [showEmojiRow, setShowEmojiRow] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open || !profile) return;
+    const active = resolveActiveCustomStatus(profile);
+    setStatusText(active?.text || '');
+    setStatusEmoji(active?.emoji || '🛠️');
+    setPresence(profile.status || 'online');
+    setExpiryChoice('never');
+    setShowEmojiRow(false);
+    setSaving(false);
+  }, [open, profile]);
+
+  if (!open || !profile) return null;
+
+  const bannerGrad =
+    BANNER_GRADIENTS[profile.bannerStyle || 'nebula'] || BANNER_GRADIENTS.nebula;
+
+  const handleSave = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const cleanText = statusText.trim().slice(0, 64);
+      const cleanEmoji = cleanText ? statusEmoji.trim().slice(0, 16) : '';
+      const expiresAtMs = cleanText ? resolveExpiryTimestamp(expiryChoice) : 0;
+
+      await updateUserEconomyOrCosmetic(profile.uid, {
+        customStatus: cleanText,
+        customStatusEmoji: cleanEmoji,
+        customStatusExpiresAtMs: expiresAtMs,
+      });
+      if (presence !== profile.status) {
+        await updateOrbitStatus(profile.uid, presence);
+      }
+      onSaved?.(cleanText ? 'Özel durumun güncellendi.' : 'Çevrimiçi durumun güncellendi.');
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleClearStatus = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await updateUserEconomyOrCosmetic(profile.uid, {
+        customStatus: '',
+        customStatusEmoji: '',
+        customStatusExpiresAtMs: 0,
+      });
+      setStatusText('');
+      onSaved?.('Özel durum temizlendi.');
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const expiryLabels: Record<StatusExpiryChoice, string> = {
+    never: 'Temizleme',
+    '30m': '30 dakika',
+    '1h': '1 saat',
+    '4h': '4 saat',
+    today: 'Bugün',
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      size="md"
+      title="Durumunu ayarla"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            İptal
+          </Button>
+          <Button variant="primary" loading={saving} onClick={() => void handleSave()}>
+            Kaydet
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {/* Live Mini Preview Card */}
+        <Card padding="none" surface="dock" className="overflow-hidden border border-[var(--orb-border-subtle)]">
+          <div className={`h-20 bg-gradient-to-br ${bannerGrad} relative`}>
+            <OrbitProfileEffectOverlay effectId={profile.profileEffect} />
+          </div>
+          <div className="px-4 pb-4 relative">
+            <div className="-mt-9 flex items-end gap-3">
+              <div className="relative p-1 rounded-full bg-[var(--orb-bg-dock)] shrink-0">
+                <OrbitAvatar
+                  avatarId={profile.avatarId}
+                  displayName={profile.displayName}
+                  size="lg"
+                  frame={profile.avatarFrame || 'orbit_pulse'}
+                  decoration={profile.avatarDecoration}
+                />
+                <span
+                  className={`absolute bottom-1 right-1 w-3.5 h-3.5 rounded-full border-2 border-[var(--orb-bg-dock)] ${ORBIT_STATUS_META[presence].dotClass}`}
+                />
+              </div>
+
+              {/* Thought-bubble Preview */}
+              <div className="relative mb-1.5 min-w-0">
+                <span
+                  aria-hidden="true"
+                  className="absolute -left-2.5 bottom-3 w-2 h-2 rounded-full bg-[var(--orb-bg-elevated)] border border-[var(--orb-border-subtle)]"
+                />
+                <span
+                  aria-hidden="true"
+                  className="absolute -left-0.5 bottom-1.5 w-3 h-3 rounded-full bg-[var(--orb-bg-elevated)] border border-[var(--orb-border-subtle)]"
+                />
+                <div className="relative z-10 px-3 py-1.5 rounded-[var(--orb-radius-xl)] bg-[var(--orb-bg-elevated)] border border-[var(--orb-border-subtle)] shadow-[var(--orb-shadow-2)] inline-flex items-center gap-1.5 max-w-[220px]">
+                  {statusEmoji && <span className="text-sm shrink-0">{statusEmoji}</span>}
+                  <span className="text-xs font-medium text-[var(--orb-text-primary)] truncate">
+                    {statusText.trim() || 'Ne yaptığını paylaş...'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-2.5 space-y-0.5">
+              <p className="text-base font-bold text-[var(--orb-text-primary)] truncate">
+                <OrbitDisplayName name={profile.displayName} styleId={profile.displayNameStyle} />
+              </p>
+              <p className="text-xs font-mono text-[var(--orb-text-muted)] truncate">
+                @{profile.username}
+                {profile.pronouns ? ` · ${profile.pronouns}` : ''}
+              </p>
+            </div>
+          </div>
+        </Card>
+
+        {/* Presence Switcher */}
+        <div className="space-y-1.5">
+          <p className="text-xs font-semibold text-[var(--orb-text-muted)]">Çevrimiçi Durumu</p>
+          <div className="grid grid-cols-2 gap-1.5">
+            {(Object.keys(ORBIT_STATUS_META) as OrbitPresenceStatus[]).map((st) => {
+              const active = presence === st;
+              return (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setPresence(st)}
+                  className={`min-h-[38px] px-3 py-2 rounded-[var(--orb-radius-lg)] border text-left flex items-center gap-2 text-xs font-semibold cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-[var(--orb-accent-soft)] border-[var(--orb-accent)] text-[var(--orb-text-primary)]'
+                      : 'bg-[var(--orb-bg-dock)] border-[var(--orb-border-subtle)] text-[var(--orb-text-muted)] hover:bg-[var(--orb-bg-hover)]'
+                  }`}
+                >
+                  <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${ORBIT_STATUS_META[st].dotClass}`} />
+                  <span className="truncate">{ORBIT_STATUS_META[st].label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Custom Status Text & Emoji */}
+        <div className="space-y-2">
+          <p className="text-xs font-semibold text-[var(--orb-text-muted)]">Durum</p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowEmojiRow((v) => !v)}
+              aria-label="Durum emojisi seç"
+              className="w-11 h-11 rounded-[var(--orb-radius-lg)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-center text-lg shrink-0 cursor-pointer"
+            >
+              {statusEmoji || <Icon icon={Smile} size="sm" tone="muted" />}
+            </button>
+            <div className="flex-1 min-w-0">
+              <Input
+                value={statusText}
+                maxLength={64}
+                onChange={(e) => setStatusText(e.target.value)}
+                placeholder="Örn. StorexDev | Orbit"
+                aria-label="Özel durum metni"
+                rightElement={
+                  statusText ? (
+                    <button
+                      type="button"
+                      onClick={() => setStatusText('')}
+                      aria-label="Metni temizle"
+                      className="text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)] cursor-pointer"
+                    >
+                      <Icon icon={X} size="xs" />
+                    </button>
+                  ) : undefined
+                }
+              />
+            </div>
+          </div>
+
+          {showEmojiRow && (
+            <div className="p-2 rounded-[var(--orb-radius-lg)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] flex flex-wrap gap-1.5">
+              {STATUS_EMOJI_CHOICES.map((em) => (
+                <button
+                  key={em}
+                  type="button"
+                  onClick={() => {
+                    setStatusEmoji(em);
+                    setShowEmojiRow(false);
+                  }}
+                  className={`w-9 h-9 rounded-[var(--orb-radius-md)] text-base flex items-center justify-center cursor-pointer transition-colors ${
+                    statusEmoji === em
+                      ? 'bg-[var(--orb-accent-soft)] ring-1 ring-[var(--orb-accent)]'
+                      : 'hover:bg-[var(--orb-bg-hover)]'
+                  }`}
+                >
+                  {em}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Expiry Selector */}
+        <div className="space-y-1.5">
+          <p className="text-xs font-semibold text-[var(--orb-text-muted)]">Temizle</p>
+          <div className="flex flex-wrap gap-1.5">
+            {(['never', '30m', '1h', '4h', 'today'] as StatusExpiryChoice[]).map((opt) => (
+              <Button
+                key={opt}
+                type="button"
+                size="sm"
+                variant={expiryChoice === opt ? 'primary' : 'secondary'}
+                onClick={() => setExpiryChoice(opt)}
+              >
+                {expiryLabels[opt]}
+              </Button>
+            ))}
+          </div>
+        </div>
+
+        {(profile.customStatus || statusText) && (
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void handleClearStatus()}
+            className="w-full min-h-[44px] px-4 py-2.5 rounded-[var(--orb-radius-xl)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] hover:bg-[var(--orb-danger-soft)] flex items-center gap-2.5 text-sm font-semibold text-[var(--orb-danger-text)] cursor-pointer transition-colors"
+          >
+            <Icon icon={Trash2} size="sm" tone="danger" />
+            <span>Durumu sil</span>
+          </button>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+type ProfileTab = 'home' | 'board' | 'activity' | 'wishlist';
+
+function buildConnectionHref(platform: string, handle: string): string | null {
+  const trimmed = handle.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (platform === 'website' && /^[a-z0-9.-]+\.[a-z]{2,}/i.test(trimmed)) {
+    return `https://${trimmed}`;
+  }
+  if (platform === 'github' && /^[a-zA-Z0-9-]+$/.test(trimmed)) {
+    return `https://github.com/${trimmed}`;
+  }
+  return null;
+}
+
+export function UserProfileSheet({
+  open,
+  viewer,
+  targetUser,
+  mutualServersCount,
+  mutualServers = [],
+  memberRoles = [],
+  activeServerInviteCode,
+  serverMember = null,
+  activeServerName,
+  activeServerInitials,
+  activeServerIconColor,
+  canModerateMember = false,
+  developerMode = false,
+  onClose,
+  onStartDm,
+  onOpenShop,
+  onOpenWallet,
+  onSelectMutualServer,
+  onReportUser,
+  onEditProfile,
+  onOpenServerProfile,
+  onOpenModeration,
+  onOpenQuests,
+  onOpenSettings,
+  onOpenFriends,
+}: {
+  open: boolean;
+  viewer: UserPublicProfile;
+  targetUser: UserPublicProfile | null;
+  mutualServersCount: number;
+  mutualServers?: JoinedServerRef[];
+  memberRoles?: ServerRoleItem[];
+  activeServerInviteCode?: string;
+  serverMember?: ServerMemberItem | null;
+  activeServerName?: string;
+  activeServerInitials?: string;
+  activeServerIconColor?: string;
+  canModerateMember?: boolean;
+  developerMode?: boolean;
+  onClose: () => void;
+  onStartDm: (peer: UserPublicProfile) => void;
+  onOpenShop: () => void;
+  onOpenWallet?: () => void;
+  onSelectMutualServer?: (serverId: string) => void;
+  onReportUser?: (target: UserPublicProfile) => void;
+  onEditProfile?: (tab: 'main' | 'server') => void;
+  onOpenServerProfile?: () => void;
+  onOpenModeration?: (member: ServerMemberItem) => void;
+  onOpenQuests?: () => void;
+  onOpenSettings?: () => void;
+  onOpenFriends?: () => void;
+}) {
+  const [activeTab, setActiveTab] = useState<ProfileTab>('home');
+  const [profileScope, setProfileScope] = useState<'server' | 'main'>('server');
+  const [noteState, setNoteState] = useState<UserPersonalNote>({
+    ownerUid: viewer.uid,
+    targetUid: targetUser?.uid || '',
+    note: '',
+    ignored: false,
+    blocked: false,
+    isFriend: false,
+  });
+  const [noteDraft, setNoteDraft] = useState('');
+  const [editingBoard, setEditingBoard] = useState(false);
+  const [boardDraft, setBoardDraft] = useState('');
+  const [savingBoard, setSavingBoard] = useState(false);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [badgeModalOpen, setBadgeModalOpen] = useState(false);
+  const [statusModalOpen, setStatusModalOpen] = useState(false);
+  const [appsModalOpen, setAppsModalOpen] = useState(false);
+  const [beautifyDismissed, setBeautifyDismissed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(`orbit_hide_beautify_${viewer.uid}`) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [betaStats, setBetaStats] = useState<BetaCohortStats | null>(null);
+  const [confirmAction, setConfirmAction] = useState<'block' | 'ignore' | null>(null);
+
+  useEffect(() => {
+    try {
+      setBeautifyDismissed(window.localStorage.getItem(`orbit_hide_beautify_${viewer.uid}`) === '1');
+    } catch {
+      setBeautifyDismissed(false);
+    }
+  }, [viewer.uid]);
+
+  const hasServerOverrides = Boolean(
+    serverMember &&
+      (serverMember.nickname ||
+        serverMember.serverBio ||
+        serverMember.serverPronouns ||
+        serverMember.serverBannerStyle ||
+        serverMember.serverNameplate ||
+        serverMember.serverAvatarId ||
+        (serverMember.displayNameStyle && serverMember.displayNameStyle !== 'default'))
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    setActiveTab('home');
+    setProfileScope(hasServerOverrides ? 'server' : 'main');
+    setEditingBoard(false);
+    setConfirmAction(null);
+    setStatusModalOpen(false);
+    setAppsModalOpen(false);
+    setBoardDraft(targetUser?.boardNote || '');
+  }, [open, targetUser?.uid, targetUser?.boardNote, hasServerOverrides]);
+
+  useEffect(() => {
+    if (!open) return;
+    const unsub = onSnapshot(
+      doc(db, 'orbitStats', 'beta'),
+      (snap) => {
+        if (snap.exists()) setBetaStats(snap.data() as BetaCohortStats);
+      },
+      (err) => console.error('betaStats profile listener error:', err)
+    );
+    return () => unsub();
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || !targetUser || targetUser.uid === viewer.uid) return;
+    const unsub = onSnapshot(
+      doc(db, 'users', viewer.uid, 'notes', targetUser.uid),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as UserPersonalNote;
+          setNoteState(data);
+          setNoteDraft(data.note || '');
+        } else {
+          const empty: UserPersonalNote = {
+            ownerUid: viewer.uid,
+            targetUid: targetUser.uid,
+            note: '',
+            ignored: false,
+            blocked: false,
+            isFriend: false,
+          };
+          setNoteState(empty);
+          setNoteDraft('');
+        }
+      },
+      (err) => {
+        console.error('Personal note listener error:', err);
+      }
+    );
+    return () => unsub();
+  }, [open, targetUser, viewer.uid]);
+
+  const displayedMutualServers = useMemo(
+    () => (mutualServers.length > 0 ? mutualServers.slice(0, 6) : []),
+    [mutualServers]
+  );
+
+  if (!open || !targetUser) return null;
+
+  const isSelf = targetUser.uid === viewer.uid;
+  const showingServerProfile = Boolean(serverMember && profileScope === 'server');
+
+  const shownDisplayName =
+    (showingServerProfile && serverMember?.nickname) || targetUser.displayName;
+  const shownAvatarId =
+    (showingServerProfile && serverMember?.serverAvatarId) || targetUser.avatarId;
+  const shownBio =
+    (showingServerProfile && serverMember?.serverBio) || targetUser.bio;
+  const shownPronouns =
+    (showingServerProfile && serverMember?.serverPronouns) || targetUser.pronouns;
+  const shownBannerId =
+    (showingServerProfile && serverMember?.serverBannerStyle) || targetUser.bannerStyle || 'nebula';
+  const shownFrame =
+    (showingServerProfile && serverMember?.avatarFrame) || targetUser.avatarFrame || 'orbit_pulse';
+  const shownDecoration =
+    (showingServerProfile && serverMember?.avatarDecoration) || targetUser.avatarDecoration || 'none';
+  const shownNameplate =
+    (showingServerProfile && serverMember?.serverNameplate) || targetUser.nameplateStyle;
+  const shownDisplayNameStyle =
+    (showingServerProfile &&
+      serverMember?.displayNameStyle &&
+      serverMember.displayNameStyle !== 'default'
+      ? serverMember.displayNameStyle
+      : targetUser.displayNameStyle) || 'default';
+
+  const activeCustomStatus = resolveActiveCustomStatus(targetUser);
+  const bannerGrad = BANNER_GRADIENTS[shownBannerId] || BANNER_GRADIENTS.nebula;
+
+  const memberSince = targetUser.createdAt?.toDate
+    ? targetUser.createdAt.toDate().toLocaleDateString('tr-TR', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      })
+    : 'Beta 2026';
+
+  const serverJoinedSince = serverMember?.joinedAt?.toDate
+    ? serverMember.joinedAt.toDate().toLocaleDateString('tr-TR', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      })
+    : null;
+
+  const flashNotice = (msg: string) => {
+    setSavedNotice(msg);
+    window.setTimeout(() => setSavedNotice(null), 2200);
+  };
+
+  const saveRelation = async (patch: Partial<UserPersonalNote>, feedback?: string) => {
+    if (isSelf) return;
+    const next: UserPersonalNote = {
+      ...noteState,
+      ...patch,
+      ownerUid: viewer.uid,
+      targetUid: targetUser.uid,
+    };
+    setNoteState(next);
+    await upsertPersonalNote({
+      ownerUid: viewer.uid,
+      targetUid: targetUser.uid,
+      note: next.note,
+      ignored: next.ignored,
+      blocked: next.blocked,
+      isFriend: next.isFriend,
+    });
+    if (feedback) flashNotice(feedback);
+  };
+
+  const handleSaveBoardNote = async () => {
+    if (!isSelf || savingBoard) return;
+    setSavingBoard(true);
+    try {
+      await updateUserEconomyOrCosmetic(viewer.uid, {
+        boardNote: boardDraft.trim().slice(0, 200),
+      });
+      setEditingBoard(false);
+      flashNotice('Pano notun güncellendi.');
+    } finally {
+      setSavingBoard(false);
+    }
+  };
+
+  const handleToggleActivityTag = async (tag: string) => {
+    if (!isSelf) return;
+    const current = viewer.activityTags || [];
+    const next = current.includes(tag)
+      ? current.filter((t) => t !== tag)
+      : [...current, tag].slice(0, 6);
+    await updateUserEconomyOrCosmetic(viewer.uid, { activityTags: next });
+    flashNotice('Etkinlik etiketlerin güncellendi.');
+  };
+
+  const handleToggleWishlistItem = async (itemId: string) => {
+    if (!isSelf) return;
+    const current = viewer.wishlistIds || [];
+    const next = current.includes(itemId)
+      ? current.filter((id) => id !== itemId)
+      : [...current, itemId].slice(0, 12);
+    await updateUserEconomyOrCosmetic(viewer.uid, { wishlistIds: next });
+    flashNotice(current.includes(itemId) ? 'İstek listesinden çıkarıldı.' : 'İstek listesine eklendi.');
+  };
+
+  const dropdownItems: DropdownItem[] = [
+    ...(hasServerOverrides
+      ? ([
+          {
+            id: 'toggle-scope',
+            label:
+              profileScope === 'server'
+                ? 'Ana Profili Görüntüle'
+                : 'Sunucu Profilini Görüntüle',
+            icon: Layers,
+            onSelect: () =>
+              setProfileScope((prev) => (prev === 'server' ? 'main' : 'server')),
+          },
+        ] satisfies DropdownItem[])
+      : []),
+    {
+      id: 'apps',
+      label: 'Uygulamalar',
+      icon: LayoutGrid,
+      onSelect: () => setAppsModalOpen(true),
+    },
+    {
+      id: 'shop',
+      label: 'Bu Görünümü Satın Al',
+      icon: Sparkles,
+      onSelect: () => {
+        onClose();
+        onOpenShop();
+      },
+    },
+    ...(!isSelf && activeServerInviteCode
+      ? ([
+          {
+            id: 'invite-srv',
+            label: 'Sunucuya Davet Et',
+            icon: UserPlus,
+            onSelect: () => {
+              void navigator.clipboard?.writeText(
+                `https://orbit.chat/davet/${activeServerInviteCode}`
+              );
+              flashNotice(`Davet bağlantısı kopyalandı: ${activeServerInviteCode}`);
+            },
+          },
+        ] satisfies DropdownItem[])
+      : []),
+    {
+      id: 'copy',
+      label: 'Kullanıcı Bilgisini Kopyala',
+      icon: Copy,
+      onSelect: () => {
+        void navigator.clipboard?.writeText(
+          `https://orbit.chat/kullanici/${targetUser.username}`
+        );
+        flashNotice('Kullanıcı bilgisi panoya kopyalandı.');
+      },
+    },
+    ...(developerMode
+      ? ([
+          {
+            id: 'copy-uid',
+            label: 'Kullanıcı ID Kopyala (Geliştirici)',
+            icon: Copy,
+            onSelect: () => {
+              void navigator.clipboard?.writeText(targetUser.uid);
+              flashNotice('Kullanıcı ID panoya kopyalandı.');
+            },
+          },
+        ] satisfies DropdownItem[])
+      : []),
+    ...(!isSelf
+      ? ([
+          {
+            id: 'ignore',
+            label: noteState.ignored ? 'Yok Saymayı Kaldır' : 'Yok Say',
+            icon: EyeOff,
+            onSelect: () => {
+              if (noteState.ignored) {
+                void saveRelation({ ignored: false }, 'Yok sayma kaldırıldı.');
+              } else {
+                setConfirmAction('ignore');
+              }
+            },
+          },
+          {
+            id: 'block',
+            label: noteState.blocked ? 'Engeli Kaldır' : 'Engelle',
+            icon: Ban,
+            tone: 'danger',
+            onSelect: () => {
+              if (noteState.blocked) {
+                void saveRelation({ blocked: false }, 'Engel kaldırıldı.');
+              } else {
+                setConfirmAction('block');
+              }
+            },
+          },
+          {
+            id: 'report',
+            label: 'Kullanıcı Profilini Bildir',
+            icon: Flag,
+            tone: 'danger',
+            onSelect: () => {
+              if (onReportUser) {
+                onClose();
+                onReportUser(targetUser);
+              } else {
+                flashNotice('Güvenlik ekibine bildirim kaydı oluşturuldu.');
+              }
+            },
+          },
+        ] satisfies DropdownItem[])
+      : []),
+  ];
+
+  const resolvedMutualCount =
+    displayedMutualServers.length > 0 ? displayedMutualServers.length : mutualServersCount;
+  const wishlistItems = (targetUser.wishlistIds || []).filter((id) => Boolean(WISHLIST_CATALOG[id]));
+
+  const statusSwitchItems: DropdownItem[] = [
+    ...(Object.keys(ORBIT_STATUS_META) as OrbitPresenceStatus[]).map((st) => ({
+      id: `st-${st}`,
+      label: ORBIT_STATUS_META[st].label,
+      onSelect: () => {
+        void updateOrbitStatus(viewer.uid, st).then(() => {
+          flashNotice(`Durumun "${ORBIT_STATUS_META[st].label}" olarak ayarlandı.`);
+        });
+      },
+    })),
+    {
+      id: 'edit-custom-status',
+      label: 'Özel Durumu Düzenle...',
+      icon: Smile,
+      onSelect: () => setStatusModalOpen(true),
+    },
+  ];
+
+  return (
+    <Modal
+      open={Boolean(open && targetUser)}
+      onClose={onClose}
+      size="md"
+      closeOnEsc={!badgeModalOpen && !confirmAction && !statusModalOpen && !appsModalOpen}
+      bodyClassName="p-0 overflow-hidden flex-1 min-h-0 flex flex-col relative"
+    >
+      {/* Banner + Profile Effect */}
+      <div className={`h-28 bg-gradient-to-br ${bannerGrad} relative shrink-0 overflow-hidden`}>
+        <OrbitProfileEffectOverlay effectId={targetUser.profileEffect} />
+        <div
+          className="absolute inset-0 bg-gradient-to-t from-[var(--orb-backdrop)] to-transparent"
+          aria-hidden="true"
+        />
+        <div className="absolute top-3 right-3 flex items-center gap-2 z-20">
+          <Dropdown
+            align="end"
+            menuLabel="Profil seçenekleri"
+            items={dropdownItems}
+            trigger={({ buttonProps }) => (
+              <IconButton
+                icon={MoreHorizontal}
+                label="Profil seçenekleri"
+                size="sm"
+                tone="secondary"
+                className="rounded-full"
+                {...buttonProps}
+              />
+            )}
+          />
+          <IconButton
+            icon={X}
+            label="Profili kapat"
+            size="sm"
+            tone="secondary"
+            className="rounded-full"
+            onClick={onClose}
+          />
+        </div>
+      </div>
+
+      <ScrollArea className="px-5 pb-6 flex-1 min-h-0">
+        <div className={`space-y-4 ${isSelf ? 'pb-16' : ''}`}>
+          {/* Avatar & Thought-bubble Custom Status */}
+          <div className="-mt-10 relative z-10 flex items-end justify-between gap-2">
+            <div className="flex items-end gap-2 min-w-0">
+              <div className="relative p-1 rounded-full bg-[var(--orb-bg-surface)] shrink-0">
+                <OrbitAvatar
+                  avatarId={shownAvatarId}
+                  displayName={shownDisplayName}
+                  size="xl"
+                  frame={shownFrame}
+                  decoration={shownDecoration}
+                />
+                <span
+                  className={`absolute bottom-1.5 right-1.5 w-4 h-4 rounded-full border-2 border-[var(--orb-bg-surface)] ${
+                    ORBIT_STATUS_META[targetUser.status || 'online'].dotClass
+                  }`}
+                  aria-label={`Durum: ${ORBIT_STATUS_META[targetUser.status || 'online'].label}`}
+                />
+              </div>
+
+              {(activeCustomStatus || isSelf) && (
+                <div className="relative mb-1.5 min-w-0">
+                  <span
+                    aria-hidden="true"
+                    className="absolute -left-2.5 bottom-3 w-2 h-2 rounded-full bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)]"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="absolute -left-0.5 bottom-1.5 w-3 h-3 rounded-full bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)]"
+                  />
+                  {isSelf ? (
+                    <button
+                      type="button"
+                      onClick={() => setStatusModalOpen(true)}
+                      className="relative z-10 px-3 py-1.5 rounded-[var(--orb-radius-xl)] bg-[var(--orb-bg-dock)] hover:bg-[var(--orb-bg-hover)] border border-[var(--orb-border-subtle)] shadow-[var(--orb-shadow-2)] inline-flex items-center gap-1.5 max-w-[205px] cursor-pointer transition-colors"
+                    >
+                      {activeCustomStatus?.emoji ? (
+                        <span className="text-sm shrink-0">{activeCustomStatus.emoji}</span>
+                      ) : (
+                        <Icon icon={Smile} size="xs" tone="muted" />
+                      )}
+                      <span className="text-xs font-medium text-[var(--orb-text-primary)] truncate">
+                        {activeCustomStatus?.text || 'Durum ekle'}
+                      </span>
+                    </button>
+                  ) : (
+                    activeCustomStatus && (
+                      <div className="relative z-10 px-3 py-1.5 rounded-[var(--orb-radius-xl)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] shadow-[var(--orb-shadow-2)] inline-flex items-center gap-1.5 max-w-[205px]">
+                        {activeCustomStatus.emoji && (
+                          <span className="text-sm shrink-0">{activeCustomStatus.emoji}</span>
+                        )}
+                        <span className="text-xs font-medium text-[var(--orb-text-primary)] truncate">
+                          {activeCustomStatus.text}
+                        </span>
+                      </div>
+                    )
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Identity & Badges */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                {isSelf ? (
+                  <Dropdown
+                    align="start"
+                    menuLabel="Çevrimiçi durumu değiştir"
+                    items={statusSwitchItems}
+                    trigger={({ buttonProps }) => (
+                      <button
+                        type="button"
+                        {...buttonProps}
+                        className="inline-flex items-center gap-1 text-xl font-bold text-[var(--orb-text-primary)] hover:opacity-90 cursor-pointer"
+                      >
+                        <span className="truncate">
+                          <OrbitDisplayName name={shownDisplayName} styleId={shownDisplayNameStyle} />
+                        </span>
+                        <Icon icon={ChevronDown} size="sm" tone="muted" />
+                      </button>
+                    )}
+                  />
+                ) : (
+                  <h2 className="text-xl font-bold text-[var(--orb-text-primary)] truncate">
+                    <OrbitDisplayName name={shownDisplayName} styleId={shownDisplayNameStyle} />
+                  </h2>
+                )}
+                {targetUser.serverTagLabel && (
+                  <Badge tone="neutral" size="sm">
+                    {targetUser.serverTagLabel}
+                  </Badge>
+                )}
+                {targetUser.isNova && targetUser.showBadges !== false && (
+                  <Badge tone="accent">NOVA</Badge>
+                )}
+                {noteState.blocked && <Badge tone="danger">Engellendi</Badge>}
+                {noteState.ignored && !noteState.blocked && (
+                  <Badge tone="warning">Yok Sayıldı</Badge>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              <p className="text-xs font-mono text-[var(--orb-text-muted)]">
+                @{targetUser.username}
+                {shownPronouns ? ` • ${shownPronouns}` : ''}
+              </p>
+              {targetUser.showBadges !== false &&
+                (() => {
+                  const cohort = targetUser.betaCohort || 'open_beta';
+                  const total = Math.max(1, betaStats?.totalUsers || 1);
+                  const count =
+                    cohort === 'founding_beta'
+                      ? betaStats?.foundingBetaCount ?? 1
+                      : betaStats?.openBetaCount ?? 1;
+                  const pct = ((count / total) * 100).toFixed(0);
+                  return (
+                    <OrbitBetaEmblem
+                      cohort={cohort}
+                      rarityLabel={`${count} kişi · %${pct}`}
+                      onClick={() => setBadgeModalOpen(true)}
+                    />
+                  );
+                })()}
+              {targetUser.showBadges === false && isSelf && (
+                <Badge tone="neutral" size="sm">
+                  Rozetler gizli
+                </Badge>
+              )}
+            </div>
+
+            {!isSelf && (
+              <p className="text-xs text-[var(--orb-text-muted)] pt-0.5 inline-flex items-center gap-1.5">
+                <Icon icon={Compass} size="xs" tone="muted" />
+                <span>{resolvedMutualCount} Ortak Sunucu</span>
+              </p>
+            )}
+
+            {shownNameplate && shownNameplate !== 'none' && (
+              <div className="relative rounded-[var(--orb-radius-lg)] border border-[var(--orb-border-subtle)] overflow-hidden px-3 py-2 flex items-center justify-between gap-2 mt-1">
+                <OrbitNameplateBackdrop styleId={shownNameplate} />
+                <span className="relative z-10 text-xs font-semibold text-white">
+                  <OrbitDisplayName name={shownDisplayName} styleId={shownDisplayNameStyle} />
+                </span>
+                <span className="relative z-10 text-[10px] font-medium text-white/75">
+                  İsim Plakası
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Contextual Action Buttons */}
+          {isSelf ? (
+            serverMember ? (
+              <div className="space-y-2">
+                <Button
+                  variant="primary"
+                  size="md"
+                  fullWidth
+                  leftIcon={Pencil}
+                  onClick={() => {
+                    if (onEditProfile) {
+                      onClose();
+                      onEditProfile('main');
+                    } else {
+                      onClose();
+                      onOpenShop();
+                    }
+                  }}
+                >
+                  Ana Profili Düzenle
+                </Button>
+                <Button
+                  variant="primary"
+                  size="md"
+                  fullWidth
+                  leftIcon={Pencil}
+                  onClick={() => {
+                    onClose();
+                    if (onOpenServerProfile) {
+                      onOpenServerProfile();
+                    } else {
+                      onEditProfile?.('server');
+                    }
+                  }}
+                >
+                  Sunucu Başına Profilini Düzenle
+                </Button>
+              </div>
+            ) : (
+              <Button
+                variant="primary"
+                size="md"
+                fullWidth
+                leftIcon={Pencil}
+                onClick={() => {
+                  onClose();
+                  if (onEditProfile) {
+                    onEditProfile('main');
+                  } else {
+                    onOpenShop();
+                  }
+                }}
+              >
+                Profili Düzenle
+              </Button>
+            )
+          ) : (
+            <div className="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                size="md"
+                fullWidth
+                leftIcon={noteState.isFriend ? UserCheck : UserPlus}
+                onClick={() =>
+                  void saveRelation(
+                    { isFriend: !noteState.isFriend },
+                    noteState.isFriend ? 'Arkadaşlıktan çıkarıldı.' : 'Arkadaş olarak eklendi.'
+                  )
+                }
+              >
+                {noteState.isFriend ? 'Arkadaş' : 'Arkadaş Ekle'}
+              </Button>
+              <IconButton
+                icon={MessageCircle}
+                label="Mesaj Gönder"
+                tone="secondary"
+                size="md"
+                onClick={() => {
+                  onClose();
+                  onStartDm(targetUser);
+                }}
+              />
+              <IconButton
+                icon={Phone}
+                label="Sesli Arama"
+                tone="secondary"
+                size="md"
+                onClick={() => {
+                  onClose();
+                  onStartDm(targetUser);
+                }}
+              />
+            </div>
+          )}
+
+          {savedNotice && (
+            <div
+              role="status"
+              className="rounded-[var(--orb-radius-lg)] border border-[var(--orb-success)] bg-[var(--orb-success-soft)] px-3 py-2 text-xs text-[var(--orb-success-text)] flex items-center gap-2"
+            >
+              <Icon icon={Check} size="sm" tone="success" />
+              <span>{savedNotice}</span>
+            </div>
+          )}
+
+          {/* Profile Tabs */}
+          <Tabs
+            variant="underline"
+            ariaLabel="Profil sekmeleri"
+            value={activeTab}
+            onChange={(id) => setActiveTab(id as ProfileTab)}
+            className="space-y-0"
+            items={[
+              { id: 'home', label: 'Ana Sayfa' },
+              { id: 'activity', label: 'Etkinlik' },
+              {
+                id: 'wishlist',
+                label: 'İstek Listesi',
+                badge: wishlistItems.length > 0 ? wishlistItems.length : undefined,
+              },
+              { id: 'board', label: 'Pano' },
+            ]}
+          />
+
+          {activeTab === 'home' && (
+            <div className="space-y-4">
+              {isSelf && !beautifyDismissed && (
+                <Card
+                  surface="dock"
+                  padding="sm"
+                  elevation={0}
+                  className="border border-[var(--orb-accent)]/35 bg-gradient-to-br from-[var(--orb-accent-soft)] via-[var(--orb-bg-dock)] to-[var(--orb-bg-elevated)] space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-xs font-bold text-[var(--orb-text-primary)] flex items-center gap-1.5">
+                        <Icon icon={Sparkles} size="xs" tone="accent" />
+                        <span>Profilini güzelleştir</span>
+                      </p>
+                      <p className="text-[11px] text-[var(--orb-text-muted)] leading-relaxed">
+                        Orbit NOVA ve mağaza kozmetikleriyle afiş, çerçeve ve görünen ad stillerini öne çıkar.
+                      </p>
+                    </div>
+                    <IconButton
+                      icon={X}
+                      label="Öneriyi gizle"
+                      size="sm"
+                      tone="ghost"
+                      onClick={() => {
+                        setBeautifyDismissed(true);
+                        try {
+                          window.localStorage.setItem(`orbit_hide_beautify_${viewer.uid}`, '1');
+                        } catch {
+                          // ignore storage quota errors
+                        }
+                      }}
+                    />
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {onOpenWallet && (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        leftIcon={Crown}
+                        onClick={() => {
+                          onClose();
+                          onOpenWallet();
+                        }}
+                      >
+                        NOVA Al
+                      </Button>
+                    )}
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      leftIcon={Store}
+                      onClick={() => {
+                        onClose();
+                        onOpenShop();
+                      }}
+                    >
+                      Mağaza
+                    </Button>
+                  </div>
+                </Card>
+              )}
+
+              {isSelf && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenShop();
+                  }}
+                  className="w-full px-4 py-3 rounded-[var(--orb-radius-xl)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between gap-3 cursor-pointer transition-colors"
+                >
+                  <span className="text-sm font-semibold text-[var(--orb-text-primary)]">
+                    Orbs Bakiyesi
+                  </span>
+                  <span className="px-2.5 py-1 rounded-[var(--orb-radius-md)] bg-[var(--orb-bg-elevated)] border border-[var(--orb-border-subtle)] text-xs font-bold text-[var(--orb-text-primary)] inline-flex items-center gap-1.5 tabular-nums">
+                    <Icon icon={Sparkles} size="xs" tone="accent" />
+                    <span>{formatOrbsBalance(viewer.orbsBalance ?? 0)}</span>
+                  </span>
+                </button>
+              )}
+
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-[var(--orb-text-muted)]">Biyografi</p>
+                <p className="text-sm text-[var(--orb-text-primary)] leading-relaxed whitespace-pre-line">
+                  {shownBio || 'Henüz biyografi eklenmemiş.'}
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
+                  Şu Tarihten Beri Üye:
+                </p>
+                <div className="flex items-center gap-2.5 flex-wrap text-xs text-[var(--orb-text-primary)]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Icon icon={ShieldCheck} size="sm" tone="accent" />
+                    <span>{memberSince}</span>
+                  </span>
+                  {serverJoinedSince && activeServerName && (
+                    <>
+                      <span className="text-[var(--orb-text-muted)]">•</span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          className={`w-4 h-4 rounded-[4px] bg-gradient-to-br ${
+                            activeServerIconColor || 'from-indigo-600 to-violet-700'
+                          } text-[9px] font-bold text-white flex items-center justify-center shrink-0`}
+                        >
+                          {activeServerInitials || activeServerName[0]}
+                        </span>
+                        <span>{serverJoinedSince}</span>
+                      </span>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {isSelf && onOpenFriends && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenFriends();
+                  }}
+                  className="w-full px-4 py-3 rounded-[var(--orb-radius-xl)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between gap-3 cursor-pointer transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2.5 text-sm font-semibold text-[var(--orb-text-primary)]">
+                    <Icon icon={Users} size="sm" tone="muted" />
+                    <span>Arkadaşlar</span>
+                  </span>
+                  <Icon icon={ChevronRight} size="sm" tone="muted" />
+                </button>
+              )}
+
+              {!isSelf && canModerateMember && serverMember && onOpenModeration && (
+                <Card surface="dock" padding="sm" elevation={0} className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[var(--orb-text-primary)]">
+                      Moderatör Eylemleri
+                    </p>
+                    <p className="text-[11px] text-[var(--orb-text-muted)] truncate">
+                      Rol, atma ve sunucu moderasyonu
+                    </p>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={Shield}
+                    onClick={() => {
+                      onClose();
+                      onOpenModeration(serverMember);
+                    }}
+                  >
+                    Yönet
+                  </Button>
+                </Card>
+              )}
+
+              {displayedMutualServers.length > 0 && !isSelf && (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-[var(--orb-text-muted)] flex items-center gap-1.5">
+                    <Icon icon={Layers} size="xs" tone="muted" />
+                    <span>Ortak Sunucular ({displayedMutualServers.length})</span>
+                  </p>
+                  <div className="bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] rounded-[var(--orb-radius-xl)] divide-y divide-[var(--orb-divider)] overflow-hidden">
+                    {displayedMutualServers.map((srv) => {
+                      const srvJoinedLabel = srv.joinedAt?.toDate
+                        ? srv.joinedAt.toDate().toLocaleDateString('tr-TR', {
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric',
+                          })
+                        : null;
+                      return (
+                        <button
+                          key={srv.serverId}
+                          type="button"
+                          onClick={() => {
+                            if (onSelectMutualServer) {
+                              onSelectMutualServer(srv.serverId);
+                              onClose();
+                            }
+                          }}
+                          className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-[var(--orb-bg-hover)] text-left cursor-pointer transition-colors"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div
+                              className={`w-7 h-7 rounded-[var(--orb-radius-md)] bg-gradient-to-br ${srv.iconColor} flex items-center justify-center text-[11px] font-bold text-white shrink-0`}
+                            >
+                              {srv.initials}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-[var(--orb-text-primary)] truncate">
+                                {srv.name}
+                              </p>
+                              {srvJoinedLabel && (
+                                <p className="text-[10px] text-[var(--orb-text-muted)] inline-flex items-center gap-1">
+                                  <Icon icon={Calendar} size="xs" className="w-2.5 h-2.5" />
+                                  <span>{srvJoinedLabel}</span>
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                          {onSelectMutualServer && (
+                            <Icon icon={ArrowUpRight} size="sm" tone="muted" className="shrink-0" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {memberRoles.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-[var(--orb-text-muted)]">Roller</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {memberRoles.map((r) => (
+                      <span
+                        key={r.id}
+                        className="px-2.5 py-1 rounded-[var(--orb-radius-md)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] text-xs font-medium text-[var(--orb-text-primary)] inline-flex items-center gap-1.5"
+                      >
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: r.color }}
+                          aria-hidden="true"
+                        />
+                        <span>{r.name}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {targetUser.connections && targetUser.connections.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-[var(--orb-text-muted)]">Bağlantılar</p>
+                  <div className="bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] rounded-[var(--orb-radius-xl)] divide-y divide-[var(--orb-divider)] overflow-hidden">
+                    {targetUser.connections.map((conn) => {
+                      const href = buildConnectionHref(conn.platform, conn.handle);
+                      return href ? (
+                        <a
+                          key={conn.id}
+                          href={href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-[var(--orb-bg-hover)] transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-[var(--orb-text-primary)] inline-flex items-center gap-1.5">
+                              <span className="truncate">{conn.handle}</span>
+                              {conn.verified && <Icon icon={Check} size="sm" tone="success" />}
+                            </p>
+                            <p className="text-[11px] text-[var(--orb-text-muted)] uppercase">
+                              {conn.platform}
+                              {conn.followersLabel ? ` · ${conn.followersLabel}` : ''}
+                            </p>
+                          </div>
+                          <Icon icon={ArrowUpRight} size="md" tone="muted" />
+                        </a>
+                      ) : (
+                        <button
+                          key={conn.id}
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(conn.handle);
+                            flashNotice(`${conn.handle} kopyalandı.`);
+                          }}
+                          className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[var(--orb-bg-hover)] text-left cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-[var(--orb-text-primary)] inline-flex items-center gap-1.5">
+                              <span>{conn.handle}</span>
+                              {conn.verified && <Icon icon={Check} size="sm" tone="success" />}
+                            </p>
+                            <p className="text-[11px] text-[var(--orb-text-muted)] uppercase">
+                              {conn.platform}
+                              {conn.followersLabel ? ` · ${conn.followersLabel}` : ''}
+                            </p>
+                          </div>
+                          <Icon icon={Copy} size="sm" tone="muted" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {!isSelf && (
+                <Card surface="dock" padding="sm" elevation={0} className="space-y-2">
+                  <label
+                    htmlFor="private-user-note"
+                    className="text-xs font-medium text-[var(--orb-text-muted)] flex items-center justify-between"
+                  >
+                    <span>Not (sadece sana görünür)</span>
+                    <Icon icon={NotebookPen} size="sm" tone="muted" />
+                  </label>
+                  <input
+                    id="private-user-note"
+                    type="text"
+                    maxLength={300}
+                    value={noteDraft}
+                    onChange={(e) => setNoteDraft(e.target.value)}
+                    onBlur={() => {
+                      if (noteDraft !== noteState.note) {
+                        void saveRelation({ note: noteDraft }, 'Özel not kaydedildi.');
+                      }
+                    }}
+                    placeholder="Not ekle..."
+                    className="w-full bg-transparent text-xs text-[var(--orb-text-primary)] placeholder:text-[var(--orb-text-subtle)] focus:outline-none"
+                  />
+                </Card>
+              )}
+            </div>
+          )}
+
+          {activeTab === 'board' && (
+            <Card surface="dock" padding="md" elevation={0} className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-[var(--orb-text-muted)]">Pano Notu</p>
+                {isSelf && !editingBoard && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    leftIcon={Edit3}
+                    onClick={() => {
+                      setBoardDraft(targetUser.boardNote || '');
+                      setEditingBoard(true);
+                    }}
+                  >
+                    Düzenle
+                  </Button>
+                )}
+              </div>
+
+              {isSelf && editingBoard ? (
+                <div className="space-y-2.5">
+                  <Textarea
+                    rows={3}
+                    maxLength={200}
+                    value={boardDraft}
+                    onChange={(e) => setBoardDraft(e.target.value)}
+                    placeholder="Profil panona arkadaşlarının görebileceği bir not yaz..."
+                  />
+                  <div className="flex items-center justify-end gap-2">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setEditingBoard(false)}
+                    >
+                      Vazgeç
+                    </Button>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      loading={savingBoard}
+                      onClick={() => void handleSaveBoardNote()}
+                    >
+                      {savingBoard ? 'Kaydediliyor...' : 'Panoya Kaydet'}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-sm text-[var(--orb-text-primary)] leading-relaxed whitespace-pre-wrap">
+                  {targetUser.boardNote || 'Orbit Beta topluluklarında aktif.'}
+                </p>
+              )}
+            </Card>
+          )}
+
+          {activeTab === 'activity' && (
+            <div className="space-y-3">
+              <Card surface="dock" padding="md" elevation={0} className="space-y-2">
+                <p className="text-xs font-semibold text-[var(--orb-text-muted)]">Güncel Etkinlik</p>
+                <p className="text-sm text-[var(--orb-text-primary)]">
+                  {activeCustomStatus
+                    ? `${activeCustomStatus.emoji ? `${activeCustomStatus.emoji} ` : ''}${activeCustomStatus.text}`
+                    : 'Orbit Resmi Topluluğu kanallarında çevrimiçi.'}
+                </p>
+              </Card>
+
+              <Card surface="dock" padding="md" elevation={0} className="space-y-2.5">
+                <p className="text-xs font-semibold text-[var(--orb-text-muted)] flex items-center gap-1.5">
+                  <Icon icon={Tag} size="xs" tone="accent" />
+                  <span>Etkinlik Etiketleri</span>
+                </p>
+                {isSelf ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {ACTIVITY_TAG_PRESETS.map((tag) => {
+                      const active = Boolean(viewer.activityTags?.includes(tag));
+                      return (
+                        <Button
+                          key={tag}
+                          variant={active ? 'primary' : 'secondary'}
+                          size="sm"
+                          onClick={() => void handleToggleActivityTag(tag)}
+                        >
+                          {tag}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                ) : targetUser.activityTags && targetUser.activityTags.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {targetUser.activityTags.map((tag) => (
+                      <Badge key={tag} tone="accent" size="sm">
+                        {tag}
+                      </Badge>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-[var(--orb-text-muted)]">
+                    Henüz etkinlik etiketi seçilmemiş.
+                  </p>
+                )}
+              </Card>
+            </div>
+          )}
+
+          {activeTab === 'wishlist' && (
+            <Card surface="dock" padding="md" elevation={0} className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
+                  İstek Listesi &amp; Profil Kozmetikleri
+                </p>
+                <Badge tone="accent" size="sm">
+                  {shownFrame}
+                </Badge>
+              </div>
+
+              {wishlistItems.length === 0 ? (
+                <p className="text-xs text-[var(--orb-text-muted)] leading-relaxed">
+                  {isSelf
+                    ? 'İstek listen henüz boş. Aşağıdaki görünümleri ekleyebilir veya Orbit Mağazasından keşfedebilirsin.'
+                    : 'Bu kullanıcı henüz istek listesine kozmetik eklememiş.'}
+                </p>
+              ) : (
+                <div className="divide-y divide-[var(--orb-divider)] rounded-[var(--orb-radius-lg)] border border-[var(--orb-border-subtle)] bg-[var(--orb-bg-primary)] overflow-hidden">
+                  {wishlistItems.map((id) => {
+                    const item = WISHLIST_CATALOG[id];
+                    return (
+                      <div
+                        key={id}
+                        className="px-3 py-2.5 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-[var(--orb-text-primary)] truncate">
+                            {item.name}
+                          </p>
+                          <p className="text-[11px] text-[var(--orb-text-muted)]">
+                            {item.category} · {item.price === 0 ? 'Ücretsiz' : `${item.price} ORBS`}
+                          </p>
+                        </div>
+                        {isSelf && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => void handleToggleWishlistItem(id)}
+                            className="text-[var(--orb-danger-text)]"
+                          >
+                            Kaldır
+                          </Button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {isSelf && (
+                <div className="space-y-1.5 pt-1">
+                  <p className="text-[11px] text-[var(--orb-text-muted)]">Hızlı İstek Listesi Ekle</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {Object.entries(WISHLIST_CATALOG)
+                      .filter(([, v]) => v.price > 0)
+                      .map(([id, item]) => {
+                        const inList = Boolean(viewer.wishlistIds?.includes(id));
+                        return (
+                          <Button
+                            key={id}
+                            variant={inList ? 'primary' : 'secondary'}
+                            size="sm"
+                            leftIcon={Heart}
+                            onClick={() => void handleToggleWishlistItem(id)}
+                          >
+                            {item.name.split(' ')[0]} {item.name.split(' ')[1]}
+                          </Button>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
+
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  onClose();
+                  onOpenShop();
+                }}
+                className="px-0 text-[var(--orb-accent-text)]"
+              >
+                Orbit Mağazasında tüm görünümleri gör →
+              </Button>
+            </Card>
+          )}
+        </div>
+      </ScrollArea>
+
+      {/* Own Profile Bottom Floating Dock */}
+      {isSelf && (
+        <div className="pointer-events-none absolute bottom-3 inset-x-4 z-20 flex justify-center">
+          <div className="pointer-events-auto inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[var(--orb-radius-2xl)] bg-[var(--orb-bg-elevated)] border border-[var(--orb-border-subtle)] shadow-[var(--orb-shadow-3)]">
+            {onOpenQuests && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenQuests();
+                }}
+                className="px-3 py-1.5 rounded-[var(--orb-radius-lg)] hover:bg-[var(--orb-bg-hover)] flex flex-col items-center gap-0.5 text-[11px] font-medium text-[var(--orb-text-primary)] cursor-pointer"
+              >
+                <Icon icon={Trophy} size="sm" tone="warning" />
+                <span>Görevler</span>
+              </button>
+            )}
+            {onOpenWallet && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenWallet();
+                }}
+                className="px-3 py-1.5 rounded-[var(--orb-radius-lg)] hover:bg-[var(--orb-bg-hover)] flex flex-col items-center gap-0.5 text-[11px] font-medium text-[var(--orb-text-primary)] cursor-pointer"
+              >
+                <Icon icon={Crown} size="sm" tone="accent" />
+                <span>NOVA</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenShop();
+              }}
+              className="px-3 py-1.5 rounded-[var(--orb-radius-lg)] hover:bg-[var(--orb-bg-hover)] flex flex-col items-center gap-0.5 text-[11px] font-medium text-[var(--orb-text-primary)] cursor-pointer"
+            >
+              <Icon icon={Store} size="sm" tone="accent" />
+              <span>Mağaza</span>
+            </button>
+            {onOpenSettings && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenSettings();
+                }}
+                className="px-3 py-1.5 rounded-[var(--orb-radius-lg)] hover:bg-[var(--orb-bg-hover)] flex flex-col items-center gap-0.5 text-[11px] font-medium text-[var(--orb-text-primary)] cursor-pointer"
+              >
+                <Icon icon={Settings} size="sm" tone="muted" />
+                <span>Ayarlar</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Block / Ignore Confirmation Dialog */}
+      <Modal
+        open={Boolean(confirmAction)}
+        onClose={() => setConfirmAction(null)}
+        title={confirmAction === 'block' ? 'Kullanıcıyı Engelle' : 'Kullanıcıyı Yok Say'}
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConfirmAction(null)}>
+              Vazgeç
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                if (confirmAction === 'block') {
+                  void saveRelation({ blocked: true }, 'Kullanıcı engellendi.');
+                } else if (confirmAction === 'ignore') {
+                  void saveRelation({ ignored: true }, 'Kullanıcı sessize alındı (Yok Say).');
+                }
+                setConfirmAction(null);
+              }}
+            >
+              {confirmAction === 'block' ? 'Evet, Engelle' : 'Evet, Yok Say'}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-xs text-[var(--orb-text-muted)] leading-relaxed">
+          <strong className="text-[var(--orb-text-primary)]">{targetUser.displayName}</strong>{' '}
+          {confirmAction === 'block'
+            ? 'adlı kullanıcıyı engellemek istediğine emin misin? Engellenen kullanıcıların mesajları sohbet akışında gizlenir ve DM başlatmaları engellenir.'
+            : 'adlı kullanıcıyı yok saymak istediğine emin misin? Bu kullanıcının mesajları varsayılan olarak daraltılır.'}
+        </p>
+      </Modal>
+
+      <OrbitBetaBadgeModal
+        open={badgeModalOpen}
+        cohort={targetUser.betaCohort || 'open_beta'}
+        holderName={targetUser.displayName}
+        onClose={() => setBadgeModalOpen(false)}
+      />
+
+      <SetStatusModal
+        open={statusModalOpen}
+        profile={viewer}
+        onClose={() => setStatusModalOpen(false)}
+        onSaved={(msg) => flashNotice(msg)}
+      />
+
+      {/* Uygulamalar Modal */}
+      <Modal
+        open={appsModalOpen}
+        onClose={() => setAppsModalOpen(false)}
+        size="sm"
+        title="Uygulamalar ve Bağlı Entegrasyonlar"
+        footer={
+          <Button variant="secondary" onClick={() => setAppsModalOpen(false)}>
+            Kapat
+          </Button>
+        }
+      >
+        <div className="space-y-3">
+          <Card surface="dock" padding="sm" elevation={0} className="space-y-2">
+            <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
+              Profil Kartı Paylaşım Özeti
+            </p>
+            <p className="text-xs text-[var(--orb-text-primary)]">
+              <strong className="font-semibold">{shownDisplayName}</strong> (@{targetUser.username}) ·{' '}
+              {resolvedMutualCount} ortak sunucu
+            </p>
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={Copy}
+              onClick={() => {
+                const summaryText = `${shownDisplayName} (@${targetUser.username})${
+                  shownBio ? ` — ${shownBio}` : ''
+                } | https://orbit.chat/kullanici/${targetUser.username}`;
+                void navigator.clipboard?.writeText(summaryText);
+                flashNotice('Profil kartı özeti panoya kopyalandı.');
+              }}
+            >
+              Profil Kartı Özetini Kopyala
+            </Button>
+          </Card>
+
+          <div className="space-y-1.5">
+            <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
+              Bağlı Uygulamalar ve Hesaplar ({targetUser.connections?.length || 0})
+            </p>
+            {targetUser.connections && targetUser.connections.length > 0 ? (
+              <div className="rounded-[var(--orb-radius-lg)] border border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)] divide-y divide-[var(--orb-divider)] overflow-hidden">
+                {targetUser.connections.map((conn) => {
+                  const href = buildConnectionHref(conn.platform, conn.handle);
+                  return (
+                    <div
+                      key={conn.id}
+                      className="px-3 py-2.5 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-[var(--orb-text-primary)] truncate">
+                          {conn.handle}
+                        </p>
+                        <p className="text-[11px] text-[var(--orb-text-muted)] uppercase">
+                          {conn.platform}
+                          {conn.verified ? ' · Doğrulandı' : ''}
+                        </p>
+                      </div>
+                      {href ? (
+                        <a
+                          href={href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-xs font-semibold text-[var(--orb-accent-text)] inline-flex items-center gap-1 hover:underline shrink-0"
+                        >
+                          <span>Aç</span>
+                          <Icon icon={ArrowUpRight} size="xs" />
+                        </a>
+                      ) : (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(conn.handle);
+                            flashNotice(`${conn.handle} kopyalandı.`);
+                          }}
+                        >
+                          Kopyala
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-xs text-[var(--orb-text-muted)]">
+                Bu profile bağlı uygulama bulunmuyor.
+              </p>
+            )}
+          </div>
+
+          {displayedMutualServers.length > 0 && !isSelf && (
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
+                Ortak Sunucu Kısayolları
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {displayedMutualServers.map((srv) => (
+                  <Button
+                    key={srv.serverId}
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setAppsModalOpen(false);
+                      onSelectMutualServer?.(srv.serverId);
+                      onClose();
+                    }}
+                  >
+                    {srv.name}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </Modal>
+    </Modal>
+  );
+}
