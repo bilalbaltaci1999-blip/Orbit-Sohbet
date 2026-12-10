@@ -516,6 +516,7 @@
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128 },
         "threadId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "participantUids": { "type": "array" },
         "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "authorName": { "type": "string", "minLength": 1, "maxLength": 32 },
         "authorAvatarId": { "type": "string", "enum": ["eclipse", "horizon", "acoustics", "monogram"] },
@@ -532,7 +533,7 @@
         "editedAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["id", "threadId", "authorUid", "authorName", "authorAvatarId", "content", "isSpoiler", "reactions", "createdAt"]
+      "required": ["id", "threadId", "participantUids", "authorUid", "authorName", "authorAvatarId", "content", "isSpoiler", "reactions", "createdAt"]
     },
     "BetaCohortStats": {
       "title": "BetaCohortStats",

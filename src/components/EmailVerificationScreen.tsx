@@ -75,7 +75,22 @@ export function EmailVerificationScreen() {
       if (res.ok) {
         setCooldown(res.retryAfterSec || 60);
         setFeedback({ type: 'info', text: res.message });
-      } else if (res.code === 'smtp_not_configured' || res.code === 'send_failed') {
+      } else if (res.code === 'smtp_not_configured') {
+        setShowLinkFallback(true);
+        void sendEmailVerification(user)
+          .then(() => {
+            setFeedback({
+              type: 'info',
+              text: 'Doğrulama bağlantısı e-posta adresine gönderildi. Bağlantıya tıkladıktan sonra aşağıdan kontrol edebilirsin.',
+            });
+          })
+          .catch(() => {
+            setFeedback({
+              type: 'info',
+              text: 'Aşağıdaki "Firebase Doğrulama Bağlantısı Gönder" butonunu kullanarak hesabını doğrulayabilirsin.',
+            });
+          });
+      } else if (res.code === 'send_failed') {
         setShowLinkFallback(true);
         setFeedback({ type: 'error', text: res.message });
       } else if (res.code === 'rate_limited' && res.retryAfterSec) {
@@ -164,9 +179,21 @@ export function EmailVerificationScreen() {
       if (result.ok) {
         setCooldown(result.retryAfterSec || 60);
         setFeedback({ type: 'info', text: result.message });
+      } else if (result.code === 'smtp_not_configured') {
+        setShowLinkFallback(true);
+        try {
+          await sendEmailVerification(user);
+          setFeedback({
+            type: 'info',
+            text: 'Doğrulama bağlantısı e-posta adresine gönderildi. Bağlantıya tıkladıktan sonra aşağıdan kontrol edebilirsin.',
+          });
+        } catch (err) {
+          const translated = translateFirebaseAuthError(err);
+          setFeedback({ type: 'error', text: translated.message });
+        }
       } else {
         if (result.retryAfterSec) setCooldown(result.retryAfterSec);
-        if (result.code === 'smtp_not_configured' || result.code === 'send_failed') {
+        if (result.code === 'send_failed') {
           setShowLinkFallback(true);
         }
         setFeedback({ type: 'error', text: result.message });

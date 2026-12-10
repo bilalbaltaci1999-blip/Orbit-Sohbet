@@ -1197,49 +1197,49 @@ export function OrbitMyAccountView({
             )}
           </div>
 
-          <div className="p-4 space-y-2.5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-0.5 min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <p className="text-sm font-medium text-[var(--orb-text-primary)] inline-flex items-center gap-2">
-                    <Icon icon={Mail} size="sm" tone="accent" />
-                    <span>SMTP E-posta Servisi</span>
+          {smtpStatus?.configured && (
+            <div className="p-4 space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <p className="text-sm font-medium text-[var(--orb-text-primary)] inline-flex items-center gap-2">
+                      <Icon icon={Mail} size="sm" tone="accent" />
+                      <span>SMTP E-posta Servisi</span>
+                    </p>
+                    <Badge tone="success" size="sm">
+                      Aktif
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-[var(--orb-text-muted)]">
+                    {`${smtpStatus.fromName} · Port ${smtpStatus.port || 587}${smtpStatus.secure ? ' (TLS)' : ''} üzerinden bildirim ve davet gönderimi hazır.`}
                   </p>
-                  <Badge tone={smtpStatus?.configured ? 'success' : 'warning'} size="sm">
-                    {smtpStatus?.configured ? 'Aktif' : 'Anahtar Bekleniyor'}
-                  </Badge>
                 </div>
-                <p className="text-xs text-[var(--orb-text-muted)]">
-                  {smtpStatus?.configured
-                    ? `${smtpStatus.fromName} · Port ${smtpStatus.port || 587}${smtpStatus.secure ? ' (TLS)' : ''} üzerinden bildirim ve davet gönderimi hazır.`
-                    : `Sunucu .env / Secrets içine ${smtpStatus?.missingKeys.join(', ') || 'SMTP_HOST, SMTP_USER, SMTP_PASS'} anahtarları girildiğinde otomatik aktifleşir.`}
-                </p>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={Send}
+                  loading={smtpTestBusy}
+                  disabled={smtpTestBusy}
+                  onClick={() => void handleSendSmtpTest()}
+                  className="shrink-0"
+                >
+                  {smtpTestBusy ? 'Gönderiliyor...' : 'Test Gönder'}
+                </Button>
               </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                leftIcon={Send}
-                loading={smtpTestBusy}
-                disabled={!smtpStatus?.configured || smtpTestBusy}
-                onClick={() => void handleSendSmtpTest()}
-                className="shrink-0"
-              >
-                {smtpTestBusy ? 'Gönderiliyor...' : 'Test Gönder'}
-              </Button>
+              {smtpTestNotice && (
+                <p
+                  role="status"
+                  className={`text-xs ${
+                    smtpTestNotice.type === 'success'
+                      ? 'text-[var(--orb-success-text)]'
+                      : 'text-[var(--orb-danger-text)]'
+                  }`}
+                >
+                  {smtpTestNotice.text}
+                </p>
+              )}
             </div>
-            {smtpTestNotice && (
-              <p
-                role="status"
-                className={`text-xs ${
-                  smtpTestNotice.type === 'success'
-                    ? 'text-[var(--orb-success-text)]'
-                    : 'text-[var(--orb-danger-text)]'
-                }`}
-              >
-                {smtpTestNotice.text}
-              </p>
-            )}
-          </div>
+          )}
         </Card>
       </div>
 

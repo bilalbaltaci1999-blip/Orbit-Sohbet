@@ -8,6 +8,13 @@ import fs from 'fs';
 import nodemailer from 'nodemailer';
 import path from 'path';
 import {
+  foldTurkishText,
+  getTurkishGifFallbackQuery,
+  normalizeKlipyApiResponse,
+  sanitizeKlipySearchQuery,
+  type KlipyGifItem,
+} from './src/lib/orbitKlipy.ts';
+import {
   buildEmailVerificationCodeContent,
   buildServerInviteEmailContent,
   buildSmtpTestEmailContent,
@@ -89,6 +96,7 @@ function resolveCombinedEnv(): Record<string, string | undefined> {
     SMTP_FROM_EMAIL: process.env.SMTP_FROM_EMAIL || fileEnv.SMTP_FROM_EMAIL,
     SMTP_FROM: process.env.SMTP_FROM || fileEnv.SMTP_FROM,
     EMAIL_FROM: process.env.EMAIL_FROM || fileEnv.EMAIL_FROM,
+    KLIPY_API_KEY: process.env.KLIPY_API_KEY || fileEnv.KLIPY_API_KEY,
   };
 }
 
@@ -190,6 +198,129 @@ function translateSmtpTransportError(err: unknown, fallback: string): string {
     return 'Gönderici veya alıcı e-posta adresi SMTP sunucusu tarafından reddedildi. SMTP_FROM_EMAIL ayarını kontrol edin.';
   }
   return fallback;
+}
+
+const KLIPY_API_ORIGIN = 'https://api.klipy.com';
+const KLIPY_TRENDING_TTL_MS = 60 * 1000;
+const KLIPY_SEARCH_TTL_MS = 30 * 1000;
+const KLIPY_CACHE_MAX_ENTRIES = 120;
+
+interface KlipyCachedResult {
+  expiresAt: number;
+  items: KlipyGifItem[];
+  page: number;
+  hasNext: boolean;
+}
+
+const klipyResponseCache = new Map<string, KlipyCachedResult>();
+
+function setKlipyCache(key: string, value: Omit<KlipyCachedResult, 'expiresAt'>, ttlMs: number): void {
+  if (klipyResponseCache.size >= KLIPY_CACHE_MAX_ENTRIES) {
+    const oldestKey = klipyResponseCache.keys().next().value;
+    if (oldestKey) klipyResponseCache.delete(oldestKey);
+  }
+  klipyResponseCache.set(key, {
+    ...value,
+    expiresAt: Date.now() + ttlMs,
+  });
+}
+
+function getKlipyCache(key: string): KlipyCachedResult | null {
+  const entry = klipyResponseCache.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    klipyResponseCache.delete(key);
+    return null;
+  }
+  return entry;
+}
+
+function computeKlipyCustomerId(uid: string): string {
+  return crypto
+    .createHmac('sha256', OTP_HMAC_SECRET)
+    .update(`klipy:${uid}`)
+    .digest('hex')
+    .slice(0, 24);
+}
+
+type KlipyUpstreamResult =
+  | { ok: true; items: KlipyGifItem[]; page: number; hasNext: boolean }
+  | {
+      ok: false;
+      status: number;
+      code: 'rate_limited' | 'upstream_error';
+      message: string;
+    };
+
+async function fetchFromKlipyUpstream(
+  endpointPath: 'gifs/trending' | 'gifs/search',
+  apiKey: string,
+  params: Record<string, string>,
+  fallbackPage: number
+): Promise<KlipyUpstreamResult> {
+  const url = new URL(`/api/v1/${encodeURIComponent(apiKey)}/${endpointPath}`, KLIPY_API_ORIGIN);
+  for (const [key, val] of Object.entries(params)) {
+    url.searchParams.set(key, val);
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7500);
+
+  try {
+    const upstreamRes = await fetch(url.toString(), {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+
+    if (upstreamRes.status === 429) {
+      return {
+        ok: false,
+        status: 429,
+        code: 'rate_limited',
+        message: 'Klipy GIF servisi kısa süreli istek sınırına ulaştı. Biraz sonra tekrar deneyin.',
+      };
+    }
+
+    if (upstreamRes.status === 401 || upstreamRes.status === 403) {
+      return {
+        ok: false,
+        status: 502,
+        code: 'upstream_error',
+        message: 'Klipy GIF API anahtarı sunucu tarafından kabul edilmedi. Lütfen yapılandırmayı kontrol edin.',
+      };
+    }
+
+    if (!upstreamRes.ok) {
+      return {
+        ok: false,
+        status: 502,
+        code: 'upstream_error',
+        message: 'Klipy GIF servisinden şu anda yanıt alınamadı. Lütfen tekrar deneyin.',
+      };
+    }
+
+    const json = (await upstreamRes.json().catch(() => null)) as unknown;
+    const normalized = normalizeKlipyApiResponse(json, fallbackPage);
+    return {
+      ok: true,
+      items: normalized.items,
+      page: normalized.page,
+      hasNext: normalized.hasNext,
+    };
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    return {
+      ok: false,
+      status: 502,
+      code: 'upstream_error',
+      message: isAbort
+        ? 'Klipy GIF servisi zaman aşımına uğradı. Tekrar deneyebilirsiniz.'
+        : 'Klipy GIF servisine bağlanırken bir ağ hatası oluştu.',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function startServer() {
@@ -527,8 +658,7 @@ async function startServer() {
         res.status(503).json({
           ok: false,
           code: 'smtp_not_configured',
-          message:
-            'SMTP henüz aktif değil. Sunucu ortam değişkenlerine SMTP_HOST, SMTP_USER ve SMTP_PASS eklediğinizde otomatik devreye girer.',
+          message: 'E-posta servisi şu anda aktif değil.',
         });
         return;
       }
@@ -658,6 +788,269 @@ async function startServer() {
           ),
         });
       }
+    }
+  );
+
+  app.get(
+    '/api/gifs/trending',
+    requireFirebaseAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.firebaseUser;
+      if (!user?.uid) {
+        res.status(401).json({
+          ok: false,
+          configured: false,
+          code: 'unauthorized',
+          message: 'Oturum doğrulanamadı.',
+          items: [],
+          page: 1,
+          hasNext: false,
+        });
+        return;
+      }
+
+      if (!checkRateLimit(`gifs-trending:${user.uid}`, 60, 60 * 1000)) {
+        res.status(429).json({
+          ok: false,
+          configured: true,
+          code: 'rate_limited',
+          message: 'Çok sık GIF isteği gönderildi. Birkaç saniye bekleyip tekrar deneyin.',
+          items: [],
+          page: 1,
+          hasNext: false,
+        });
+        return;
+      }
+
+      const rawPage = Number(req.query.page);
+      const rawPerPage = Number(req.query.per_page);
+      const page = Number.isFinite(rawPage) ? Math.max(1, Math.min(20, Math.round(rawPage))) : 1;
+      const perPage = Number.isFinite(rawPerPage)
+        ? Math.max(8, Math.min(30, Math.round(rawPerPage)))
+        : 24;
+      const forceRefresh = req.query.refresh === '1';
+
+      const env = resolveCombinedEnv();
+      const apiKey = cleanEnvString(env.KLIPY_API_KEY);
+      if (!apiKey) {
+        res.status(503).json({
+          ok: false,
+          configured: false,
+          code: 'klipy_not_configured',
+          message: 'Canlı GIF servisi şu anda devre dışı; dahili Orbit GIF koleksiyonu kullanılabilir.',
+          items: [],
+          page,
+          hasNext: false,
+        });
+        return;
+      }
+
+      const cacheKey = `trending:${page}:${perPage}`;
+      if (!forceRefresh) {
+        const cached = getKlipyCache(cacheKey);
+        if (cached) {
+          res.json({
+            ok: true,
+            configured: true,
+            items: cached.items,
+            page: cached.page,
+            hasNext: cached.hasNext,
+          });
+          return;
+        }
+      }
+
+      const upstream = await fetchFromKlipyUpstream(
+        'gifs/trending',
+        apiKey,
+        {
+          page: String(page),
+          per_page: String(perPage),
+          locale: 'tr_TR',
+          content_filter: 'medium',
+          customer_id: computeKlipyCustomerId(user.uid),
+        },
+        page
+      );
+
+      if (!upstream.ok) {
+        res.status(upstream.status).json({
+          ok: false,
+          configured: true,
+          code: upstream.code,
+          message: upstream.message,
+          items: [],
+          page,
+          hasNext: false,
+        });
+        return;
+      }
+
+      if (upstream.items.length > 0) {
+        setKlipyCache(
+          cacheKey,
+          { items: upstream.items, page: upstream.page, hasNext: upstream.hasNext },
+          KLIPY_TRENDING_TTL_MS
+        );
+      }
+
+      res.json({
+        ok: true,
+        configured: true,
+        items: upstream.items,
+        page: upstream.page,
+        hasNext: upstream.hasNext,
+      });
+    }
+  );
+
+  app.get(
+    '/api/gifs/search',
+    requireFirebaseAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.firebaseUser;
+      if (!user?.uid) {
+        res.status(401).json({
+          ok: false,
+          configured: false,
+          code: 'unauthorized',
+          message: 'Oturum doğrulanamadı.',
+          items: [],
+          page: 1,
+          hasNext: false,
+        });
+        return;
+      }
+
+      if (!checkRateLimit(`gifs-search:${user.uid}`, 60, 60 * 1000)) {
+        res.status(429).json({
+          ok: false,
+          configured: true,
+          code: 'rate_limited',
+          message: 'Çok sık GIF araması yapıldı. Kısa bir süre sonra tekrar deneyin.',
+          items: [],
+          page: 1,
+          hasNext: false,
+        });
+        return;
+      }
+
+      const rawQ = typeof req.query.q === 'string' ? req.query.q : '';
+      const cleanQuery = sanitizeKlipySearchQuery(rawQ);
+      if (!cleanQuery) {
+        res.status(400).json({
+          ok: false,
+          configured: true,
+          code: 'validation_error',
+          message: 'GIF aramak için en az bir kelime yazmalısın.',
+          items: [],
+          page: 1,
+          hasNext: false,
+        });
+        return;
+      }
+
+      const rawPage = Number(req.query.page);
+      const rawPerPage = Number(req.query.per_page);
+      const page = Number.isFinite(rawPage) ? Math.max(1, Math.min(20, Math.round(rawPage))) : 1;
+      const perPage = Number.isFinite(rawPerPage)
+        ? Math.max(8, Math.min(30, Math.round(rawPerPage)))
+        : 24;
+
+      const env = resolveCombinedEnv();
+      const apiKey = cleanEnvString(env.KLIPY_API_KEY);
+      if (!apiKey) {
+        res.status(503).json({
+          ok: false,
+          configured: false,
+          code: 'klipy_not_configured',
+          message: 'Canlı GIF servisi şu anda devre dışı; dahili Orbit GIF koleksiyonu kullanılabilir.',
+          items: [],
+          page,
+          hasNext: false,
+        });
+        return;
+      }
+
+      const cacheKey = `search:${foldTurkishText(cleanQuery)}:${page}:${perPage}`;
+      const cached = getKlipyCache(cacheKey);
+      if (cached) {
+        res.json({
+          ok: true,
+          configured: true,
+          items: cached.items,
+          page: cached.page,
+          hasNext: cached.hasNext,
+        });
+        return;
+      }
+
+      const customerId = computeKlipyCustomerId(user.uid);
+      let upstream = await fetchFromKlipyUpstream(
+        'gifs/search',
+        apiKey,
+        {
+          q: cleanQuery,
+          page: String(page),
+          per_page: String(perPage),
+          locale: 'tr_TR',
+          content_filter: 'medium',
+          customer_id: customerId,
+        },
+        page
+      );
+
+      if (!upstream.ok) {
+        res.status(upstream.status).json({
+          ok: false,
+          configured: true,
+          code: upstream.code,
+          message: upstream.message,
+          items: [],
+          page,
+          hasNext: false,
+        });
+        return;
+      }
+
+      // If Klipy yields zero items for a Turkish colloquial term, retry once with mapped universal search term
+      if (upstream.items.length === 0) {
+        const fallbackTerm = getTurkishGifFallbackQuery(cleanQuery);
+        if (fallbackTerm && foldTurkishText(fallbackTerm) !== foldTurkishText(cleanQuery)) {
+          const fallbackUpstream = await fetchFromKlipyUpstream(
+            'gifs/search',
+            apiKey,
+            {
+              q: fallbackTerm,
+              page: String(page),
+              per_page: String(perPage),
+              locale: 'tr_TR',
+              content_filter: 'medium',
+              customer_id: customerId,
+            },
+            page
+          );
+          if (fallbackUpstream.ok && fallbackUpstream.items.length > 0) {
+            upstream = fallbackUpstream;
+          }
+        }
+      }
+
+      if (upstream.items.length > 0) {
+        setKlipyCache(
+          cacheKey,
+          { items: upstream.items, page: upstream.page, hasNext: upstream.hasNext },
+          KLIPY_SEARCH_TTL_MS
+        );
+      }
+
+      res.json({
+        ok: true,
+        configured: true,
+        items: upstream.items,
+        page: upstream.page,
+        hasNext: upstream.hasNext,
+      });
     }
   );
 

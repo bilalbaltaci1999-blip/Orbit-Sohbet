@@ -1,10 +1,15 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Download,
   ExternalLink,
+  Film,
+  Flame,
   Link2,
+  Loader2,
   Pause,
   Play,
+  RefreshCw,
   Search,
   Volume2,
   X,
@@ -21,15 +26,24 @@ import {
 import {
   findGifPresetByUrl,
   GIF_CATEGORIES,
+  GIF_CATEGORY_KLIPY_QUERIES,
   isGifProtocolUrl,
   ORBIT_GIF_CATALOG,
   searchOrbitGifs,
   type GifCategoryId,
   type OrbitGifPreset,
 } from '../lib/orbitGifCatalog';
-import { formatAudioDuration, validateAttachmentPayload } from '../lib/orbitValidation';
-import { ORBIT_STICKERS } from '../lib/orbitStickers';
+import type { KlipyGifItem } from '../lib/orbitKlipy';
+import { fetchKlipySearchGifs, fetchKlipyTrendingGifs } from '../lib/orbitKlipyClient';
+import {
+  loadRecentStickers,
+  recordRecentSticker,
+  searchOrbitStickers,
+  STICKER_CATEGORIES,
+  type StickerCategoryId,
+} from '../lib/orbitStickers';
 import type { ServerEmojiItem } from '../lib/orbitTypes';
+import { formatAudioDuration, validateAttachmentPayload } from '../lib/orbitValidation';
 import { OrbitFoxMascot } from './OrbitFoxMascot';
 import { OrbitSearchEmptyState } from './OrbitStateViews';
 
@@ -48,24 +62,82 @@ export function OrbitAnimatedGif({
 }) {
   const shouldReduceMotion = useReducedMotion();
   const preset = findGifPresetByUrl(url);
+  const [imgLoaded, setImgLoaded] = useState(false);
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgLoaded(false);
+    setImgError(false);
+  }, [url]);
 
   if (!preset && !isGifProtocolUrl(url)) {
     return (
       <div
         onClick={onClick}
-        className={`relative overflow-hidden rounded-[var(--orb-radius-lg)] border border-[var(--orb-border-subtle)] bg-[var(--orb-bg-primary)] ${
-          compact ? 'h-24 w-full' : 'max-w-[300px]'
-        } ${onClick ? 'cursor-pointer' : ''}`}
+        role={onClick ? 'button' : undefined}
+        tabIndex={onClick ? 0 : undefined}
+        onKeyDown={
+          onClick
+            ? (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onClick();
+                }
+              }
+            : undefined
+        }
+        title={name || 'Paylaşılan GIF'}
+        className={`group relative overflow-hidden rounded-[var(--orb-radius-lg)] border border-[var(--orb-border-subtle)] bg-[var(--orb-bg-primary)] ${
+          compact ? 'h-24 sm:h-28 w-full' : 'w-full max-w-[280px] sm:max-w-[320px] min-h-[120px]'
+        } ${onClick ? 'cursor-pointer hover:border-[var(--orb-accent)] transition-colors' : ''}`}
       >
-        <img
-          src={url}
-          alt={name || 'Paylaşılan GIF'}
-          referrerPolicy="no-referrer"
-          className={`w-full ${compact ? 'h-24 object-cover' : 'max-h-[240px] object-cover'}`}
-        />
+        {!imgLoaded && !imgError && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-[var(--orb-bg-dock)] animate-pulse flex items-center justify-center"
+          >
+            <Icon icon={Film} size="sm" tone="muted" />
+          </div>
+        )}
+
+        {imgError ? (
+          <div
+            className={`w-full flex flex-col items-center justify-center gap-1.5 px-3 text-center bg-[var(--orb-bg-dock)] ${
+              compact ? 'h-24 sm:h-28' : 'h-36'
+            }`}
+          >
+            <Icon icon={Film} size="sm" tone="muted" />
+            <span className="text-[11px] font-medium text-[var(--orb-text-muted)] line-clamp-2">
+              {name || 'GIF yüklenemedi'}
+            </span>
+          </div>
+        ) : (
+          <img
+            src={url}
+            alt={name || 'Paylaşılan GIF'}
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onLoad={() => setImgLoaded(true)}
+            onError={() => {
+              setImgError(true);
+              setImgLoaded(true);
+            }}
+            className={`w-full transition-opacity duration-200 ${
+              imgLoaded ? 'opacity-100' : 'opacity-0'
+            } ${compact ? 'h-24 sm:h-28 object-cover' : 'max-h-[260px] object-cover'}`}
+          />
+        )}
+
         <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-[var(--orb-radius-sm)] bg-[var(--orb-backdrop)] text-[10px] font-bold tracking-wider text-white">
           GIF
         </span>
+
+        {compact && name && !imgError && (
+          <span className="pointer-events-none absolute inset-x-0 bottom-0 px-2 py-1 pt-4 bg-gradient-to-t from-black/75 via-black/35 to-transparent text-[10px] font-medium text-white truncate opacity-0 group-hover:opacity-100 transition-opacity text-right">
+            {name}
+          </span>
+        )}
       </div>
     );
   }
@@ -92,7 +164,7 @@ export function OrbitAnimatedGif({
         backgroundImage: `linear-gradient(135deg, ${item.accentFrom}, ${item.accentTo})`,
       }}
       className={`relative overflow-hidden rounded-[var(--orb-radius-lg)] border border-[var(--orb-border-subtle)] select-none shadow-[var(--orb-shadow-2)] ${
-        compact ? 'h-24 w-full p-2.5' : 'w-full max-w-[280px] h-40 p-3.5'
+        compact ? 'h-24 sm:h-28 w-full p-2.5' : 'w-full max-w-[280px] h-40 p-3.5'
       } ${onClick ? 'cursor-pointer hover:brightness-110 transition-[filter]' : ''}`}
     >
       <motion.div
@@ -202,9 +274,7 @@ export function OrbitAnimatedGif({
         </div>
 
         <div className="min-w-0">
-          <p className={`${compact ? 'text-xs' : 'text-xs'} font-bold text-white truncate`}>
-            {name || item.title}
-          </p>
+          <p className="text-xs font-bold text-white truncate">{name || item.title}</p>
           {!compact && <p className="text-[11px] text-white/80 truncate">{item.subtitle}</p>}
         </div>
       </div>
@@ -398,12 +468,156 @@ export function OrbitMediaPicker({
   onClose: () => void;
 }) {
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedGifQuery, setDebouncedGifQuery] = useState('');
   const [emojiCategory, setEmojiCategory] = useState<EmojiCategoryId | 'server'>('all');
-  const [gifCategory, setGifCategory] = useState<GifCategoryId>('all');
+  const [stickerCategory, setStickerCategory] = useState<StickerCategoryId>('all');
+  const [gifCategory, setGifCategory] = useState<GifCategoryId>('trending');
   const [recentEmojis, setRecentEmojis] = useState<string[]>(() => loadRecentEmojis());
+  const [recentStickers, setRecentStickers] = useState<string[]>(() => loadRecentStickers());
   const [customGifOpen, setCustomGifOpen] = useState(false);
   const [customGifUrl, setCustomGifUrl] = useState('');
   const [customGifError, setCustomGifError] = useState<string | null>(null);
+
+  // Live Klipy GIF state
+  const [klipyItems, setKlipyItems] = useState<KlipyGifItem[]>([]);
+  const [klipyPage, setKlipyPage] = useState(1);
+  const [klipyHasNext, setKlipyHasNext] = useState(false);
+  const [klipyLoading, setKlipyLoading] = useState(false);
+  const [klipyLoadingMore, setKlipyLoadingMore] = useState(false);
+  const [klipyError, setKlipyError] = useState<string | null>(null);
+  const [klipyRefreshTick, setKlipyRefreshTick] = useState(0);
+  const klipyForceRefreshRef = useRef(false);
+
+  // Debounce search query for Klipy API requests
+  useEffect(() => {
+    if (mode !== 'gif') {
+      setDebouncedGifQuery('');
+      return;
+    }
+    const clean = searchQuery.trim();
+    if (!clean) {
+      setDebouncedGifQuery('');
+      return;
+    }
+    const timer = setTimeout(() => {
+      setDebouncedGifQuery(clean);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [mode, searchQuery]);
+
+  const loadKlipyFeed = useCallback(
+    async (opts: {
+      page: number;
+      append: boolean;
+      signal: AbortSignal;
+      forceRefresh?: boolean;
+    }) => {
+      if (opts.append) {
+        setKlipyLoadingMore(true);
+      } else {
+        setKlipyLoading(true);
+        setKlipyError(null);
+      }
+
+      try {
+        const trimmedQuery = debouncedGifQuery.trim();
+        const categoryQuery =
+          !trimmedQuery && gifCategory !== 'trending' && gifCategory !== 'all'
+            ? GIF_CATEGORY_KLIPY_QUERIES[gifCategory] || gifCategory
+            : '';
+        const effectiveQuery = trimmedQuery || categoryQuery;
+
+        const res = effectiveQuery
+          ? await fetchKlipySearchGifs(effectiveQuery, {
+              page: opts.page,
+              perPage: 24,
+              signal: opts.signal,
+            })
+          : await fetchKlipyTrendingGifs({
+              page: opts.page,
+              perPage: 24,
+              signal: opts.signal,
+              refresh: opts.forceRefresh,
+            });
+
+        if (opts.signal.aborted) return;
+
+        if (!res.ok) {
+          if (!opts.append) {
+            setKlipyItems([]);
+            setKlipyHasNext(false);
+          }
+          if (res.code === 'klipy_not_configured') {
+            setKlipyError(null);
+          } else {
+            setKlipyError(
+              res.message ||
+                'Canlı Klipy GIF akışı şu anda yüklenemedi. Aşağıdaki Orbit GIF koleksiyonunu kullanabilirsin.'
+            );
+          }
+          return;
+        }
+
+        setKlipyError(null);
+        setKlipyPage(res.page);
+        setKlipyHasNext(res.hasNext);
+        setKlipyItems((prev) => {
+          if (!opts.append) return res.items;
+          const seen = new Set(prev.map((item) => item.id));
+          const merged = [...prev];
+          for (const item of res.items) {
+            if (!seen.has(item.id)) {
+              seen.add(item.id);
+              merged.push(item);
+            }
+          }
+          return merged;
+        });
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (!opts.append) {
+          setKlipyItems([]);
+          setKlipyHasNext(false);
+        }
+        setKlipyError('GIF akışı yüklenirken beklenmeyen bir hata oluştu.');
+      } finally {
+        if (!opts.signal.aborted) {
+          setKlipyLoading(false);
+          setKlipyLoadingMore(false);
+        }
+      }
+    },
+    [debouncedGifQuery, gifCategory]
+  );
+
+  useEffect(() => {
+    if (mode !== 'gif') return;
+    const controller = new AbortController();
+    const forceRefresh = klipyForceRefreshRef.current;
+    klipyForceRefreshRef.current = false;
+    void loadKlipyFeed({
+      page: 1,
+      append: false,
+      signal: controller.signal,
+      forceRefresh,
+    });
+    return () => controller.abort();
+  }, [mode, debouncedGifQuery, gifCategory, klipyRefreshTick, loadKlipyFeed]);
+
+  const handleLoadMoreKlipy = () => {
+    if (klipyLoading || klipyLoadingMore || !klipyHasNext) return;
+    const controller = new AbortController();
+    void loadKlipyFeed({
+      page: klipyPage + 1,
+      append: true,
+      signal: controller.signal,
+    });
+  };
+
+  const handleRefreshKlipy = () => {
+    klipyForceRefreshRef.current = true;
+    setKlipyRefreshTick((t) => t + 1);
+  };
 
   const filteredServerEmojis = useMemo(() => {
     if (!allowCustomTokens || serverEmojis.length === 0) return [];
@@ -420,18 +634,12 @@ export function OrbitMediaPicker({
     [searchQuery, emojiCategory, recentEmojis]
   );
 
-  const stickers = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return ORBIT_STICKERS;
-    return ORBIT_STICKERS.filter(
-      (s) =>
-        s.label.toLowerCase().includes(q) ||
-        s.caption.toLowerCase().includes(q) ||
-        s.keywords.some((k) => k.includes(q))
-    );
-  }, [searchQuery]);
+  const stickers = useMemo(
+    () => searchOrbitStickers(searchQuery, stickerCategory, recentStickers),
+    [searchQuery, stickerCategory, recentStickers]
+  );
 
-  const gifs = useMemo(
+  const fallbackOrbitGifs = useMemo(
     () => searchOrbitGifs(searchQuery, gifCategory),
     [searchQuery, gifCategory]
   );
@@ -440,6 +648,16 @@ export function OrbitMediaPicker({
     const updated = recordRecentEmoji(emoji);
     setRecentEmojis(updated);
     onSelectEmoji(emoji);
+  };
+
+  const handlePickSticker = (stickerId: string, token: string, label: string) => {
+    const updated = recordRecentSticker(stickerId);
+    setRecentStickers(updated);
+    if (onSelectSticker) {
+      onSelectSticker(token, label);
+    } else {
+      onSelectEmoji(token);
+    }
   };
 
   const handleApplyCustomGif = (e: React.FormEvent) => {
@@ -457,13 +675,17 @@ export function OrbitMediaPicker({
     setCustomGifOpen(false);
   };
 
+  const hasLiveKlipyItems = klipyItems.length > 0;
+  const shouldShowFallbackPresets =
+    mode === 'gif' && !klipyLoading && (Boolean(klipyError) || !hasLiveKlipyItems);
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 8, scale: 0.98 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: 6, scale: 0.98 }}
       transition={{ duration: 0.16, ease: EASE_OUT }}
-      className="bg-[var(--orb-bg-surface)] rounded-[var(--orb-radius-xl)] border border-[var(--orb-border-strong)] shadow-[var(--orb-shadow-4)] w-full sm:w-[390px] overflow-hidden z-[var(--orb-z-popover)]"
+      className="bg-[var(--orb-bg-surface)] rounded-[var(--orb-radius-xl)] border border-[var(--orb-border-strong)] shadow-[var(--orb-shadow-4)] w-full sm:w-[400px] overflow-hidden z-[var(--orb-z-popover)]"
     >
       <div className="px-3 pt-3 pb-2 border-b border-[var(--orb-divider)] flex items-center justify-between gap-2">
         <div className="flex items-center gap-1 overflow-x-auto">
@@ -517,8 +739,8 @@ export function OrbitMediaPicker({
             mode === 'emoji'
               ? 'Emoji ara (kalp, gülme, uzay, ateş...)'
               : mode === 'sticker'
-                ? 'Tilki çıkartması ara (mutlu, üzgün, şaşkın...)'
-                : 'GIF ara (kutlama, gg, roket, kahve...)'
+                ? 'Tilki çıkartması ara (mutlu, uyku, şaşkın...)'
+                : 'Türkçe GIF ara (günaydın, kutlama, kahve, kedi...)'
           }
           rightElement={
             searchQuery ? (
@@ -574,34 +796,73 @@ export function OrbitMediaPicker({
             ))}
           </div>
         ) : mode === 'sticker' ? (
-          <p className="text-[11px] font-medium text-[var(--orb-text-muted)] px-0.5">
-            Orbit Tilki Çıkartma Paketi · Sohbette göndermek için dokun
-          </p>
+          <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+            {recentStickers.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setStickerCategory('recent')}
+                className={`px-2.5 py-1 rounded-[var(--orb-radius-sm)] text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  stickerCategory === 'recent'
+                    ? 'bg-[var(--orb-bg-active)] text-[var(--orb-text-primary)]'
+                    : 'text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)]'
+                }`}
+              >
+                Son
+              </button>
+            )}
+            {STICKER_CATEGORIES.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setStickerCategory(cat.id)}
+                className={`px-2.5 py-1 rounded-[var(--orb-radius-sm)] text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  stickerCategory === cat.id
+                    ? 'bg-[var(--orb-bg-active)] text-[var(--orb-text-primary)]'
+                    : 'text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)]'
+                }`}
+              >
+                {cat.label}
+              </button>
+            ))}
+          </div>
         ) : (
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-1.5">
             <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
               {GIF_CATEGORIES.map((cat) => (
                 <button
                   key={cat.id}
                   type="button"
                   onClick={() => setGifCategory(cat.id)}
-                  className={`px-2.5 py-1 rounded-[var(--orb-radius-sm)] text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  className={`px-2.5 py-1 rounded-[var(--orb-radius-sm)] text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors inline-flex items-center gap-1 ${
                     gifCategory === cat.id
                       ? 'bg-[var(--orb-bg-active)] text-[var(--orb-text-primary)]'
                       : 'text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)]'
                   }`}
                 >
-                  {cat.label}
+                  {cat.id === 'trending' && (
+                    <Icon icon={Flame} size="xs" tone={gifCategory === 'trending' ? 'warning' : 'muted'} />
+                  )}
+                  <span>{cat.label}</span>
                 </button>
               ))}
             </div>
-            <IconButton
-              icon={Link2}
-              tone="secondary"
-              size="sm"
-              label="Harici https:// GIF bağlantısı yapıştır"
-              onClick={() => setCustomGifOpen((v) => !v)}
-            />
+            <div className="flex items-center gap-1 shrink-0">
+              <IconButton
+                icon={RefreshCw}
+                tone="ghost"
+                size="sm"
+                label="GIF akışını yenile"
+                onClick={handleRefreshKlipy}
+                className={klipyLoading ? '[&_svg]:animate-spin' : ''}
+              />
+              <IconButton
+                icon={Link2}
+                tone={customGifOpen ? 'primary' : 'secondary'}
+                size="sm"
+                label="Harici https:// GIF bağlantısı yapıştır"
+                onClick={() => setCustomGifOpen((v) => !v)}
+              />
+            </div>
           </div>
         )}
 
@@ -626,7 +887,7 @@ export function OrbitMediaPicker({
         )}
       </div>
 
-      <div className="px-3 pb-3 max-h-64 overflow-y-auto orbit-scroll">
+      <div className="px-3 pb-3 max-h-72 overflow-y-auto orbit-scroll">
         {mode === 'emoji' ? (
           emojis.length === 0 && filteredServerEmojis.length === 0 ? (
             <OrbitSearchEmptyState
@@ -694,43 +955,132 @@ export function OrbitMediaPicker({
                 <button
                   key={st.id}
                   type="button"
-                  onClick={() => {
-                    if (onSelectSticker) {
-                      onSelectSticker(st.token, st.label);
-                    } else {
-                      onSelectEmoji(st.token);
-                    }
-                  }}
+                  onClick={() => handlePickSticker(st.id, st.token, st.label)}
                   className={`rounded-[var(--orb-radius-lg)] border border-[var(--orb-border-subtle)] bg-gradient-to-br ${st.accentBg} hover:border-[var(--orb-accent)] p-2.5 flex flex-col items-center gap-1 transition-all active:scale-95 cursor-pointer`}
                 >
                   <OrbitFoxMascot pose={st.pose} size="md" />
-                  <span className="text-xs font-bold text-[var(--orb-text-primary)] leading-tight">
+                  <span className="text-xs font-bold text-[var(--orb-text-primary)] leading-tight text-center">
                     {st.label}
                   </span>
-                  <span className="text-[10px] text-[var(--orb-text-muted)]">
+                  <span className="text-[10px] text-[var(--orb-text-muted)] text-center">
                     {st.caption}
                   </span>
                 </button>
               ))}
             </div>
           )
-        ) : gifs.length === 0 ? (
-          <OrbitSearchEmptyState
-            compact
-            query={searchQuery}
-            onClear={searchQuery ? () => setSearchQuery('') : undefined}
-          />
         ) : (
-          <div className="grid grid-cols-2 gap-2">
-            {gifs.map((preset) => (
-              <OrbitAnimatedGif
-                key={preset.id}
-                url={preset.url}
-                name={preset.title}
+          <div className="space-y-2.5">
+            {klipyLoading && (
+              <div className="space-y-2" role="status" aria-live="polite">
+                <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--orb-text-muted)] px-0.5">
+                  <Icon icon={Loader2} size="xs" tone="accent" className="animate-spin" />
+                  <span>
+                    {debouncedGifQuery
+                      ? `"${debouncedGifQuery}" için GIF'ler aranıyor...`
+                      : 'Trend GIF\'ler yükleniyor...'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2" aria-hidden="true">
+                  {Array.from({ length: 6 }).map((_, idx) => (
+                    <div
+                      key={idx}
+                      className="h-24 sm:h-28 rounded-[var(--orb-radius-lg)] border border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)] animate-pulse"
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {!klipyLoading && klipyError && (
+              <div
+                role="status"
+                className="rounded-[var(--orb-radius-lg)] border border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)] px-3 py-2 flex items-start justify-between gap-2"
+              >
+                <div className="flex items-start gap-2 min-w-0">
+                  <Icon icon={AlertCircle} size="xs" tone="warning" className="mt-0.5 shrink-0" />
+                  <p className="text-[11px] text-[var(--orb-text-muted)] leading-snug">
+                    {klipyError}
+                  </p>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleRefreshKlipy}
+                  className="shrink-0 text-[11px]"
+                >
+                  Tekrar Dene
+                </Button>
+              </div>
+            )}
+
+            {!klipyLoading && hasLiveKlipyItems && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between px-0.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
+                    {debouncedGifQuery
+                      ? `Klipy Sonuçları · "${debouncedGifQuery}"`
+                      : gifCategory === 'trending'
+                        ? 'Klipy · Trend GIF\'ler'
+                        : `Klipy · ${GIF_CATEGORIES.find((c) => c.id === gifCategory)?.label || 'GIF'}`}
+                  </span>
+                  <span className="text-[10px] font-semibold text-[var(--orb-text-subtle)]">
+                    KLIPY
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {klipyItems.map((item) => (
+                    <OrbitAnimatedGif
+                      key={item.id}
+                      url={item.previewUrl}
+                      name={item.title}
+                      compact
+                      onClick={() => onSelectGif?.({ url: item.gifUrl, name: item.title })}
+                    />
+                  ))}
+                </div>
+                {klipyHasNext && (
+                  <div className="pt-1 flex justify-center">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      loading={klipyLoadingMore}
+                      onClick={handleLoadMoreKlipy}
+                      fullWidth
+                    >
+                      Daha Fazla GIF Yükle
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {shouldShowFallbackPresets && fallbackOrbitGifs.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)] px-0.5">
+                  {gifCategory === 'trending' ? 'Orbit Popüler GIF\'ler' : 'Orbit GIF Koleksiyonu'}
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {fallbackOrbitGifs.map((preset) => (
+                    <OrbitAnimatedGif
+                      key={preset.id}
+                      url={preset.url}
+                      name={preset.title}
+                      compact
+                      onClick={() => onSelectGif?.({ url: preset.url, name: preset.title })}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {!klipyLoading && !hasLiveKlipyItems && fallbackOrbitGifs.length === 0 && (
+              <OrbitSearchEmptyState
                 compact
-                onClick={() => onSelectGif?.({ url: preset.url, name: preset.title })}
+                query={searchQuery}
+                onClear={searchQuery ? () => setSearchQuery('') : undefined}
               />
-            ))}
+            )}
           </div>
         )}
       </div>

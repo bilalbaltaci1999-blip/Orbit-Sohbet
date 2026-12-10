@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { Button } from '../design-system';
 import type { OrbitAppIconId } from '../lib/orbitTypes';
 import { APP_ICON_META } from './OrbitBrand';
 import { OrbitFoxMascot } from './OrbitFoxMascot';
@@ -26,14 +25,14 @@ export function OpeningSplash({
     if (completedRef.current) return;
     completedRef.current = true;
     setVisible(false);
-    window.setTimeout(() => onComplete(), shouldReduceMotion ? 160 : 260);
+    window.setTimeout(() => onComplete(), shouldReduceMotion ? 120 : 180);
   };
 
   useEffect(() => {
-    const minMs = shouldReduceMotion ? 260 : 720;
+    const minMs = shouldReduceMotion ? 160 : 420;
     const minTimer = window.setTimeout(() => setMinElapsed(true), minMs);
     // Safety cap so slow network checks never leave the splash stuck indefinitely
-    const maxCapTimer = window.setTimeout(() => triggerClose(), 4200);
+    const maxCapTimer = window.setTimeout(() => triggerClose(), 2200);
     return () => {
       window.clearTimeout(minTimer);
       window.clearTimeout(maxCapTimer);
@@ -52,34 +51,33 @@ export function OpeningSplash({
         <motion.div
           key="orbit-splash"
           initial={{ opacity: 1 }}
-          exit={{ opacity: 0, scale: 0.985 }}
-          transition={{ duration: 0.24, ease: EASE_OUT }}
-          onClick={triggerClose}
-          className="fixed inset-0 z-[var(--orb-z-tooltip)] bg-[var(--orb-bg-primary)] flex flex-col items-center justify-center p-6 select-none cursor-pointer overflow-hidden"
+          exit={{ opacity: 0, scale: 0.99 }}
+          transition={{ duration: 0.18, ease: EASE_OUT }}
+          className="fixed inset-0 z-[var(--orb-z-tooltip)] bg-[var(--orb-bg-primary)] flex flex-col items-center justify-center p-6 select-none overflow-hidden"
           role="status"
           aria-label="Yörüngeye giriliyor…"
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.8 }}
+            initial={{ opacity: 0, scale: 0.85 }}
             animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.65, ease: EASE_OUT }}
+            transition={{ duration: 0.42, ease: EASE_OUT }}
             aria-hidden="true"
-            className="absolute inset-0 pointer-events-none bg-[radial-gradient(circle_at_50%_48%,var(--orb-accent-soft)_0%,transparent_62%)]"
+            className="absolute inset-0 pointer-events-none bg-[radial-gradient(circle_at_50%_48%,var(--orb-accent-soft)_0%,transparent_60%)]"
           />
 
-          <div className="relative flex items-center justify-center w-48 h-48">
+          <div className="relative flex items-center justify-center w-44 h-44">
             <motion.svg
               viewBox="0 0 180 180"
               fill="none"
               aria-hidden="true"
-              className="w-48 h-48"
-              initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, rotate: -22, scale: 0.88 }}
+              className="w-44 h-44"
+              initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, rotate: -18, scale: 0.9 }}
               animate={
                 shouldReduceMotion
                   ? { opacity: 1 }
                   : { opacity: 1, rotate: 0, scale: 1 }
               }
-              transition={{ duration: 0.64, ease: EASE_OUT }}
+              transition={{ duration: 0.44, ease: EASE_OUT }}
             >
               <ellipse
                 cx="90"
@@ -106,13 +104,13 @@ export function OpeningSplash({
               initial={
                 shouldReduceMotion
                   ? { opacity: 0 }
-                  : { opacity: 0, scale: 0.8, y: 10 }
+                  : { opacity: 0, scale: 0.86, y: 8 }
               }
               animate={{ opacity: 1, scale: 1, y: 0 }}
               transition={
                 shouldReduceMotion
-                  ? { duration: 0.2 }
-                  : { type: 'spring', stiffness: 300, damping: 24, delay: 0.06 }
+                  ? { duration: 0.16 }
+                  : { type: 'spring', stiffness: 360, damping: 26, delay: 0.04 }
               }
               className="absolute flex items-center justify-center"
             >
@@ -121,10 +119,10 @@ export function OpeningSplash({
           </div>
 
           <motion.div
-            initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 8 }}
+            initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.36, delay: shouldReduceMotion ? 0 : 0.14, ease: EASE_OUT }}
-            className="mt-1 text-center space-y-3 relative z-10"
+            transition={{ duration: 0.28, delay: shouldReduceMotion ? 0 : 0.08, ease: EASE_OUT }}
+            className="mt-1 text-center space-y-2.5 relative z-10"
           >
             <div className="space-y-1">
               <h1 className="text-2xl font-bold tracking-tight text-[var(--orb-text-primary)] font-display">
@@ -141,19 +139,13 @@ export function OpeningSplash({
                 animate={{ x: ready && minElapsed ? '0%' : ['-60%', '60%'] }}
                 transition={
                   ready && minElapsed
-                    ? { duration: 0.25, ease: EASE_OUT }
-                    : { duration: 1.2, repeat: Infinity, repeatType: 'reverse', ease: 'easeInOut' }
+                    ? { duration: 0.18, ease: EASE_OUT }
+                    : { duration: 1.0, repeat: Infinity, repeatType: 'reverse', ease: 'easeInOut' }
                 }
                 className="h-full w-2/3 rounded-full bg-[var(--orb-accent)]"
               />
             </div>
           </motion.div>
-
-          <div className="fixed bottom-6 right-6" onClick={(e) => e.stopPropagation()}>
-            <Button variant="ghost" size="sm" onClick={triggerClose}>
-              Geç
-            </Button>
-          </div>
         </motion.div>
       )}
     </AnimatePresence>

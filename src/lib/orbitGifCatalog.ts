@@ -1,11 +1,21 @@
-export type GifCategoryId = 'all' | 'reaction' | 'celebrate' | 'gaming' | 'space' | 'vibe';
+import { foldTurkishText, getTurkishGifFallbackQuery } from './orbitKlipy';
+
+export type GifCategoryId =
+  | 'trending'
+  | 'all'
+  | 'reaction'
+  | 'celebrate'
+  | 'gaming'
+  | 'space'
+  | 'vibe';
 
 export interface OrbitGifPreset {
   id: string;
   url: string;
   title: string;
   subtitle: string;
-  category: Exclude<GifCategoryId, 'all'>;
+  category: Exclude<GifCategoryId, 'all' | 'trending'>;
+  trending?: boolean;
   tags: string[];
   accentFrom: string;
   accentTo: string;
@@ -15,13 +25,22 @@ export interface OrbitGifPreset {
 }
 
 export const GIF_CATEGORIES: { id: GifCategoryId; label: string }[] = [
-  { id: 'all', label: 'Tümü' },
+  { id: 'trending', label: 'Trend' },
   { id: 'reaction', label: 'Tepki' },
   { id: 'celebrate', label: 'Kutlama' },
   { id: 'gaming', label: 'Oyun' },
   { id: 'space', label: 'Uzay' },
   { id: 'vibe', label: 'Mood' },
+  { id: 'all', label: 'Tümü' },
 ];
+
+export const GIF_CATEGORY_KLIPY_QUERIES: Partial<Record<GifCategoryId, string>> = {
+  reaction: 'tepki',
+  celebrate: 'kutlama',
+  gaming: 'oyun',
+  space: 'uzay',
+  vibe: 'kahve müzik',
+};
 
 export const ORBIT_GIF_CATALOG: OrbitGifPreset[] = [
   {
@@ -30,6 +49,7 @@ export const ORBIT_GIF_CATALOG: OrbitGifPreset[] = [
     title: 'Konfeti Kutlaması',
     subtitle: 'Parti Modu',
     category: 'celebrate',
+    trending: true,
     tags: ['kutlama', 'parti', 'konfeti', 'tebrik', 'party', 'celebrate'],
     accentFrom: '#6366F1',
     accentTo: '#EC4899',
@@ -43,6 +63,7 @@ export const ORBIT_GIF_CATALOG: OrbitGifPreset[] = [
     title: 'GG WP Zafer',
     subtitle: 'Maç Bitti',
     category: 'gaming',
+    trending: true,
     tags: ['oyun', 'gg', 'zafer', 'kazandık', 'win', 'gaming'],
     accentFrom: '#F59E0B',
     accentTo: '#EF4444',
@@ -56,6 +77,7 @@ export const ORBIT_GIF_CATALOG: OrbitGifPreset[] = [
     title: 'Yörüngeye Fırlatma',
     subtitle: 'Tam Gaz',
     category: 'space',
+    trending: true,
     tags: ['roket', 'hız', 'uzay', 'yayın', 'rocket', 'launch'],
     accentFrom: '#3B82F6',
     accentTo: '#06B6D4',
@@ -69,6 +91,7 @@ export const ORBIT_GIF_CATALOG: OrbitGifPreset[] = [
     title: 'Alev Aldı',
     subtitle: 'Efsane An',
     category: 'reaction',
+    trending: true,
     tags: ['ateş', 'efsane', 'hype', 'harika', 'fire', 'lit'],
     accentFrom: '#F97316',
     accentTo: '#DC2626',
@@ -82,7 +105,8 @@ export const ORBIT_GIF_CATALOG: OrbitGifPreset[] = [
     title: 'Selam Yörünge',
     subtitle: 'Hoş Geldin',
     category: 'reaction',
-    tags: ['merhaba', 'selam', 'hoşgeldin', 'hi', 'wave', 'hello'],
+    trending: true,
+    tags: ['merhaba', 'selam', 'günaydın', 'hoşgeldin', 'hi', 'wave', 'hello'],
     accentFrom: '#4F46E5',
     accentTo: '#8B5CF6',
     motif: 'wave',
@@ -95,7 +119,8 @@ export const ORBIT_GIF_CATALOG: OrbitGifPreset[] = [
     title: 'Kalpten Teşekkür',
     subtitle: 'Sevgi & Destek',
     category: 'reaction',
-    tags: ['kalp', 'teşekkür', 'sevgi', 'love', 'heart', 'thanks'],
+    trending: true,
+    tags: ['kalp', 'teşekkür', 'sağol', 'eyvallah', 'sevgi', 'love', 'heart', 'thanks'],
     accentFrom: '#EC4899',
     accentTo: '#F43F5E',
     motif: 'heart',
@@ -351,17 +376,32 @@ export function searchOrbitGifs(
   query: string,
   category: GifCategoryId = 'all'
 ): OrbitGifPreset[] {
-  const clean = query.trim().toLowerCase();
+  const folded = foldTurkishText(query);
+  const fallback = folded ? getTurkishGifFallbackQuery(query) : null;
+  const fallbackTerms = fallback ? foldTurkishText(fallback).split(' ').filter(Boolean) : [];
+
   const pool =
     category === 'all'
       ? ORBIT_GIF_CATALOG
-      : ORBIT_GIF_CATALOG.filter((item) => item.category === category);
-  if (!clean) return pool;
-  return pool.filter(
-    (item) =>
-      item.title.toLowerCase().includes(clean) ||
-      item.subtitle.toLowerCase().includes(clean) ||
-      item.badgeText.toLowerCase().includes(clean) ||
-      item.tags.some((t) => t.toLowerCase().includes(clean))
-  );
+      : category === 'trending'
+        ? ORBIT_GIF_CATALOG.filter((item) => item.trending)
+        : ORBIT_GIF_CATALOG.filter((item) => item.category === category);
+
+  if (!folded) return pool;
+
+  return pool.filter((item) => {
+    const fields = [
+      foldTurkishText(item.title),
+      foldTurkishText(item.subtitle),
+      foldTurkishText(item.badgeText),
+      ...item.tags.map((t) => foldTurkishText(t)),
+    ];
+    if (fields.some((f) => f.includes(folded))) {
+      return true;
+    }
+    if (fallbackTerms.length > 0) {
+      return fallbackTerms.some((term) => fields.some((f) => f.includes(term)));
+    }
+    return false;
+  });
 }

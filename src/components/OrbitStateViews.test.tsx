@@ -13,11 +13,12 @@ import {
 } from './OrbitStateViews';
 
 describe('Orbit state views & mascot screens', () => {
-  it('renders opening splash with Turkish copy and fox mascot', () => {
+  it('renders opening splash with Turkish copy and fox mascot without skip button', () => {
     const onComplete = vi.fn();
     render(<OpeningSplash ready={false} onComplete={onComplete} />);
+    expect(screen.getByText('Orbit')).toBeInTheDocument();
     expect(screen.getByText('Yörüngeye giriliyor…')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Geç' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Geç' })).not.toBeInTheDocument();
   });
 
   it('renders empty chat / search / welcome / notification / DND / celebration / 404 / maintenance views', () => {

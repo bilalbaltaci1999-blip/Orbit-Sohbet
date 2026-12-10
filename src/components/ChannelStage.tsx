@@ -629,7 +629,15 @@ function MessageRow({
             )}
 
             {msg.attachmentUrl && msg.attachmentType === 'gif' && (
-              <OrbitAnimatedGif url={msg.attachmentUrl} name={msg.attachmentName} />
+              <OrbitAnimatedGif
+                url={msg.attachmentUrl}
+                name={msg.attachmentName}
+                onClick={
+                  msg.attachmentUrl.startsWith('gif://')
+                    ? undefined
+                    : () => onOpenImageLightbox(msg.attachmentUrl!, msg.attachmentName || 'Paylaşılan GIF')
+                }
+              />
             )}
 
             {msg.attachmentUrl && msg.attachmentType === 'voice' && (
@@ -1324,7 +1332,7 @@ export function ChannelStage({
 
   const handleSendGifImmediate = async (gif: { url: string; name: string }) => {
     if (isSendingRef.current) return;
-    if (!dmThread && !canSendMessages) return;
+    if (!dmThread && (!canSendMessages || remainingSlowmodeSec > 0)) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       onToast?.('Bağlantı koptu, taslak mesajın korundu.');
       return;
@@ -2946,6 +2954,18 @@ export function ChannelStage({
                     </button>
                   </>
                 )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlusMenuOpen(false);
+                    setReactionTargetMsg(null);
+                    setPickerMode('sticker');
+                  }}
+                  className="w-full min-h-[44px] sm:min-h-[36px] px-3 py-2 rounded-[var(--orb-radius-md)] text-left text-xs font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center gap-2 cursor-pointer"
+                >
+                  <Icon icon={SmilePlus} size="xs" tone="accent" />
+                  <span>Tilki Çıkartması Gönder</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {

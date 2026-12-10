@@ -1178,83 +1178,79 @@ export function ServerSettingsModal({
               </div>
             )}
 
-            <div className="space-y-2 rounded-[var(--orb-radius-xl)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] p-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-[var(--orb-text-primary)] inline-flex items-center gap-1.5">
-                  <Icon icon={Mail} size="xs" tone="accent" />
-                  <span>E-posta ile Davet Gönder</span>
-                </span>
-                <span className="text-[11px] text-[var(--orb-text-muted)]">
-                  {smtpStatus?.configured ? 'SMTP Aktif' : 'SMTP Bekleniyor'}
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Input
-                  id="srv-invite-email"
-                  type="email"
-                  size="sm"
-                  value={inviteEmail}
-                  disabled={!smtpStatus?.configured || inviteBusy}
-                  onChange={(e) => setInviteEmail(e.target.value)}
-                  placeholder={
-                    smtpStatus?.configured
-                      ? 'arkadas@ornek.com'
-                      : 'Sunucu SMTP anahtarları tanımlandığında aktif olur'
-                  }
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  leftIcon={Send}
-                  loading={inviteBusy}
-                  disabled={!smtpStatus?.configured || inviteBusy}
-                  onClick={() => {
-                    const emailErr = validateEmail(inviteEmail);
-                    if (emailErr) {
-                      setInviteNotice({ type: 'error', text: emailErr });
-                      return;
-                    }
-                    if (!auth.currentUser) {
-                      setInviteNotice({
-                        type: 'error',
-                        text: 'Davet göndermek için aktif oturum gereklidir.',
+            {smtpStatus?.configured && (
+              <div className="space-y-2 rounded-[var(--orb-radius-xl)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[var(--orb-text-primary)] inline-flex items-center gap-1.5">
+                    <Icon icon={Mail} size="xs" tone="accent" />
+                    <span>E-posta ile Davet Gönder</span>
+                  </span>
+                  <span className="text-[11px] text-[var(--orb-text-muted)]">SMTP Aktif</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="srv-invite-email"
+                    type="email"
+                    size="sm"
+                    value={inviteEmail}
+                    disabled={inviteBusy}
+                    onChange={(e) => setInviteEmail(e.target.value)}
+                    placeholder="arkadas@ornek.com"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    leftIcon={Send}
+                    loading={inviteBusy}
+                    disabled={inviteBusy}
+                    onClick={() => {
+                      const emailErr = validateEmail(inviteEmail);
+                      if (emailErr) {
+                        setInviteNotice({ type: 'error', text: emailErr });
+                        return;
+                      }
+                      if (!auth.currentUser) {
+                        setInviteNotice({
+                          type: 'error',
+                          text: 'Davet göndermek için aktif oturum gereklidir.',
+                        });
+                        return;
+                      }
+                      setInviteNotice(null);
+                      setInviteBusy(true);
+                      void sendSmtpServerInvite(auth.currentUser, {
+                        recipientEmail: inviteEmail.trim(),
+                        serverName: server.name,
+                        inviteCode: server.inviteCode,
+                        inviterName: profile.displayName,
+                      }).then((res) => {
+                        setInviteNotice({
+                          type: res.ok ? 'success' : 'error',
+                          text: res.message,
+                        });
+                        if (res.ok) setInviteEmail('');
+                        setInviteBusy(false);
                       });
-                      return;
-                    }
-                    setInviteNotice(null);
-                    setInviteBusy(true);
-                    void sendSmtpServerInvite(auth.currentUser, {
-                      recipientEmail: inviteEmail.trim(),
-                      serverName: server.name,
-                      inviteCode: server.inviteCode,
-                      inviterName: profile.displayName,
-                    }).then((res) => {
-                      setInviteNotice({
-                        type: res.ok ? 'success' : 'error',
-                        text: res.message,
-                      });
-                      if (res.ok) setInviteEmail('');
-                      setInviteBusy(false);
-                    });
-                  }}
-                >
-                  Gönder
-                </Button>
+                    }}
+                  >
+                    Gönder
+                  </Button>
+                </div>
+                {inviteNotice && (
+                  <p
+                    role="status"
+                    className={`text-xs ${
+                      inviteNotice.type === 'success'
+                        ? 'text-[var(--orb-success-text)]'
+                        : 'text-[var(--orb-danger-text)]'
+                    }`}
+                  >
+                    {inviteNotice.text}
+                  </p>
+                )}
               </div>
-              {inviteNotice && (
-                <p
-                  role="status"
-                  className={`text-xs ${
-                    inviteNotice.type === 'success'
-                      ? 'text-[var(--orb-success-text)]'
-                      : 'text-[var(--orb-danger-text)]'
-                  }`}
-                >
-                  {inviteNotice.text}
-                </p>
-              )}
-            </div>
+            )}
 
             {onOpenRoleManager && (
               <button
