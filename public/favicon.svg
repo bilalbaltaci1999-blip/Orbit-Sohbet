@@ -1,20 +1,40 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <defs>
-    <linearGradient id="bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#312E81"/>
-      <stop offset="55%" stop-color="#1E1B4B"/>
-      <stop offset="100%" stop-color="#0F172A"/>
+    <linearGradient id="foxNight" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#271464"/>
+      <stop offset="55%" stop-color="#361E83"/>
+      <stop offset="100%" stop-color="#3F2494"/>
     </linearGradient>
-    <linearGradient id="prism" x1="16" y1="12" x2="48" y2="52" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#A5B4FC"/>
-      <stop offset="50%" stop-color="#6366F1"/>
-      <stop offset="100%" stop-color="#38BDF8"/>
+    <linearGradient id="foxFur" x1="14" y1="12" x2="50" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F5863C"/>
+      <stop offset="100%" stop-color="#EE742F"/>
     </linearGradient>
   </defs>
-  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bg)"/>
-  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" stroke="#818CF8" stroke-opacity="0.34" stroke-width="1.5"/>
-  <path d="M32 11L50 26L44 48L32 54L20 48L14 26L32 11Z" fill="url(#prism)" fill-opacity="0.22" stroke="url(#prism)" stroke-width="2.4" stroke-linejoin="round"/>
-  <path d="M32 18L43 28L32 45L21 28L32 18Z" fill="#EEF2FF"/>
-  <path d="M32 18L43 28L32 32V18Z" fill="#C7D2FE"/>
-  <path d="M32 32L43 28L32 45V32Z" fill="#818CF8"/>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#foxNight)"/>
+  <!-- Starry sky accents -->
+  <circle cx="15" cy="9" r="0.8" fill="#C4B5FD" opacity="0.75"/>
+  <circle cx="29" cy="11" r="1.1" fill="#DDD6FE" opacity="0.8"/>
+  <circle cx="27" cy="13" r="0.7" fill="#C4B5FD" opacity="0.7"/>
+  <circle cx="53" cy="24" r="0.8" fill="#DDD6FE" opacity="0.75"/>
+  <circle cx="9" cy="40" r="0.9" fill="#DDD6FE" opacity="0.75"/>
+  <!-- Fox Ears & Face Silhouette -->
+  <path d="M12 10C12 8.2 14 7.4 15.6 8.5L26.5 17.5C30 16.7 34 16.7 37.5 17.5L48.4 8.5C50 7.4 52 8.2 52 10L53.5 29L58 37L32 55.5L6 37L10.5 29L12 10Z" fill="url(#foxFur)"/>
+  <!-- Inner Ears -->
+  <path d="M14.5 14L23.5 21.5L15 24.5L14.5 14Z" fill="#FCE5D2"/>
+  <path d="M49.5 14L40.5 21.5L49 24.5L49.5 14Z" fill="#FCE5D2"/>
+  <!-- Cream Cheeks & Muzzle -->
+  <path d="M6 37C12 34.5 23 36.5 32 45C41 36.5 52 34.5 58 37L46 49C40.5 54 36 56.5 32 56.5C28 56.5 23.5 54 18 49L6 37Z" fill="#FFF9F0"/>
+  <!-- Rosy Blush -->
+  <ellipse cx="17.5" cy="40" rx="3.2" ry="1.6" fill="#F6B8C8"/>
+  <ellipse cx="46.5" cy="40" rx="3.2" ry="1.6" fill="#F6B8C8"/>
+  <!-- Sparkly Dark Eyes -->
+  <circle cx="22.5" cy="31" r="4.1" fill="#140D3B"/>
+  <circle cx="41.5" cy="31" r="4.1" fill="#140D3B"/>
+  <circle cx="23.8" cy="29.4" r="1.4" fill="#FFFFFF"/>
+  <circle cx="42.8" cy="29.4" r="1.4" fill="#FFFFFF"/>
+  <circle cx="21" cy="32.4" r="0.65" fill="#FFFFFF"/>
+  <circle cx="40" cy="32.4" r="0.65" fill="#FFFFFF"/>
+  <!-- Nose & Smile -->
+  <path d="M27.8 47.2C27.8 46.2 36.2 46.2 36.2 47.2C36.2 49.4 33.6 51.4 32 51.4C30.4 51.4 27.8 49.4 27.8 47.2Z" fill="#140D3B"/>
+  <path d="M29 52.4C30.2 53.7 31.6 53.5 32 52.2C32.4 53.5 33.8 53.7 35 52.4" stroke="#140D3B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

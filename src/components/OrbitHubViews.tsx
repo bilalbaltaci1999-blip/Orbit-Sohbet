@@ -21,7 +21,6 @@ import {
   Search,
   Send,
   ShoppingBag,
-  Sparkles,
   Target,
   Trash2,
   Trophy,
@@ -530,7 +529,7 @@ export function OrbitHubViews({
               )}
 
               <div className="space-y-3">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
+                <h3 className="text-sm font-semibold text-[var(--orb-text-primary)]">
                   Avatar Çerçeveleri
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -585,7 +584,7 @@ export function OrbitHubViews({
               </div>
 
               <div className="space-y-3">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
+                <h3 className="text-sm font-semibold text-[var(--orb-text-primary)]">
                   Profil Afişleri
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -630,18 +629,14 @@ export function OrbitHubViews({
           {mode === 'wallet' && (
             <div className="space-y-6">
               <Card
-                padding="lg"
+                padding="none"
                 surface="surface"
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 relative overflow-hidden"
+                className="flex flex-col sm:flex-row sm:items-stretch justify-between overflow-hidden divide-y sm:divide-y-0 sm:divide-x divide-[var(--orb-divider)]"
               >
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -right-12 -top-12 w-64 h-64 rounded-full bg-[radial-gradient(circle,var(--orb-accent-soft)_0%,transparent_70%)] opacity-45"
-                />
-                <div className="space-y-2 relative z-10">
+                <div className="p-6 flex-1 space-y-2 flex flex-col justify-center">
                   <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--orb-warning-text)]">
                     <Icon icon={Wallet} size="sm" tone="warning" />
-                    ORBS CÜZDANI
+                    ORBS Cüzdanı
                   </span>
                   <p className="text-3xl font-bold text-[var(--orb-text-primary)] tabular-nums">
                     {formatOrbsBalance(currentOrbs)} ORBS
@@ -650,7 +645,7 @@ export function OrbitHubViews({
                     Beta boyunca görevlerden ve topluluk etkinliklerinden kazanılır.
                   </p>
                 </div>
-                <Card padding="md" surface="dock" className="relative z-10 space-y-2 max-w-xs">
+                <div className="p-6 sm:w-80 bg-[var(--orb-bg-dock)]/60 space-y-2.5 flex flex-col justify-center">
                   <div className="flex items-center gap-2 text-[var(--orb-accent-text)] font-bold text-sm">
                     <Icon icon={Crown} size="sm" tone="warning" />
                     <span>Orbit NOVA</span>
@@ -667,7 +662,7 @@ export function OrbitHubViews({
                   >
                     {profile.isNova ? 'NOVA Üyeliğin Aktif ✓' : '1.000 ORBS ile NOVA Aç'}
                   </Button>
-                </Card>
+                </div>
               </Card>
               {shopNotice && (
                 <div className="rounded-[var(--orb-radius-md)] border border-[var(--orb-border-subtle)] bg-[var(--orb-accent-soft)] p-3 text-xs text-[var(--orb-accent-text)]">
@@ -679,12 +674,8 @@ export function OrbitHubViews({
 
           {mode === 'beta' && (
             <div className="space-y-7">
-              <Card padding="lg" surface="surface" className="space-y-5 relative overflow-hidden">
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -top-12 -right-12 w-64 h-64 rounded-full bg-[radial-gradient(circle,var(--orb-accent-soft)_0%,transparent_70%)] opacity-45"
-                />
-                <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+              <Card padding="lg" surface="surface" className="space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
                   <div className="flex items-center gap-4">
                     <OrbitAvatar
                       avatarId={profile.avatarId}
@@ -729,7 +720,6 @@ export function OrbitHubViews({
                     <div className="flex items-center gap-2 text-xs font-bold text-[var(--orb-text-primary)]">
                       <Icon icon={Award} size="sm" tone="warning" />
                       <span>Rozet Nadirliği &amp; Sahipler</span>
-                      <Icon icon={Sparkles} size="xs" tone="accent" />
                     </div>
                     <p className="text-xs text-[var(--orb-text-muted)] tabular-nums">
                       {betaStats?.foundingBetaCount ?? 1} Kurucu · {betaStats?.openBetaCount ?? 0} Açık

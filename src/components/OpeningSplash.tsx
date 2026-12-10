@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { OrbitAppIconId } from '../lib/orbitTypes';
-import { APP_ICON_META } from './OrbitBrand';
-import { OrbitFoxMascot } from './OrbitFoxMascot';
+import { OrbitAppIconBadge } from './OrbitBrand';
 
 const EASE_OUT = [0.16, 1, 0.3, 1] as const;
 
@@ -19,7 +18,6 @@ export function OpeningSplash({
   const [minElapsed, setMinElapsed] = useState(false);
   const completedRef = useRef(false);
   const shouldReduceMotion = useReducedMotion();
-  const meta = APP_ICON_META[iconVariant] || APP_ICON_META.aurora_limited;
 
   const triggerClose = () => {
     if (completedRef.current) return;
@@ -57,46 +55,26 @@ export function OpeningSplash({
           role="status"
           aria-label="Yörüngeye giriliyor…"
         >
-          <motion.div
-            initial={{ opacity: 0, scale: 0.85 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.42, ease: EASE_OUT }}
-            aria-hidden="true"
-            className="absolute inset-0 pointer-events-none bg-[radial-gradient(circle_at_50%_48%,var(--orb-accent-soft)_0%,transparent_60%)]"
-          />
-
-          <div className="relative flex items-center justify-center w-44 h-44">
-            <motion.div
-              aria-hidden="true"
-              initial={shouldReduceMotion ? { opacity: 0.7 } : { opacity: 0, scale: 0.85, rotate: 45 }}
-              animate={
-                shouldReduceMotion
-                  ? { opacity: 0.7 }
-                  : { opacity: 0.8, scale: 1, rotate: 45 }
-              }
-              transition={{ duration: 0.44, ease: EASE_OUT }}
-              className="w-28 h-28 rounded-[var(--orb-radius-2xl)] border border-[var(--orb-border-subtle)] shadow-[var(--orb-shadow-3)]"
-              style={{
-                background: meta.bgStyle,
-                opacity: 0.22,
-              }}
-            />
-
+          <div className="relative flex items-center justify-center mb-5">
             <motion.div
               initial={
                 shouldReduceMotion
                   ? { opacity: 0 }
-                  : { opacity: 0, scale: 0.86, y: 8 }
+                  : { opacity: 0, scale: 0.9, y: 6 }
               }
               animate={{ opacity: 1, scale: 1, y: 0 }}
               transition={
                 shouldReduceMotion
                   ? { duration: 0.16 }
-                  : { type: 'spring', stiffness: 360, damping: 26, delay: 0.04 }
+                  : { type: 'spring', stiffness: 360, damping: 28 }
               }
-              className="absolute flex items-center justify-center"
+              className="flex items-center justify-center"
             >
-              <OrbitFoxMascot pose="blink" size="lg" />
+              <OrbitAppIconBadge
+                variant={iconVariant}
+                sizeClass="w-24 h-24"
+                roundedClass="rounded-[var(--orb-radius-2xl)]"
+              />
             </motion.div>
           </div>
 

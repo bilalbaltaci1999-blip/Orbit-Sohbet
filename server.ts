@@ -37,7 +37,7 @@ const FIREBASE_CONFIG_PATH = path.resolve(process.cwd(), 'firebase-applet-config
 
 const rateLimitStore = new Map<string, number[]>();
 
-const OTP_HMAC_SECRET = process.env.OTP_HMAC_SECRET || crypto.randomBytes(32).toString('hex');
+const RUNTIME_OTP_FALLBACK = crypto.randomBytes(32).toString('hex');
 const OTP_TTL_MS = 10 * 60 * 1000;
 const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
 const OTP_MAX_ATTEMPTS = 5;
@@ -51,26 +51,6 @@ interface EmailOtpRecord {
 }
 
 const emailVerificationOtpStore = new Map<string, EmailOtpRecord>();
-
-function computeEmailOtpHash(uid: string, email: string, code: string): Buffer {
-  return crypto
-    .createHmac('sha256', OTP_HMAC_SECRET)
-    .update(`${uid}:${email.toLowerCase()}:${code}`)
-    .digest();
-}
-
-function checkRateLimit(bucketKey: string, maxRequests: number, windowMs: number): boolean {
-  const now = Date.now();
-  const existing = rateLimitStore.get(bucketKey) || [];
-  const valid = existing.filter((ts) => now - ts < windowMs);
-  if (valid.length >= maxRequests) {
-    rateLimitStore.set(bucketKey, valid);
-    return false;
-  }
-  valid.push(now);
-  rateLimitStore.set(bucketKey, valid);
-  return true;
-}
 
 function readLocalDotEnvFallback(): Record<string, string> {
   try {
@@ -87,6 +67,23 @@ function resolveCombinedEnv(): Record<string, string | undefined> {
   return {
     ...fileEnv,
     ...process.env,
+    PORT: process.env.PORT || fileEnv.PORT,
+    FIREBASE_PROJECT_ID: process.env.FIREBASE_PROJECT_ID || fileEnv.FIREBASE_PROJECT_ID,
+    VITE_FIREBASE_PROJECT_ID:
+      process.env.VITE_FIREBASE_PROJECT_ID || fileEnv.VITE_FIREBASE_PROJECT_ID,
+    VITE_FIREBASE_API_KEY: process.env.VITE_FIREBASE_API_KEY || fileEnv.VITE_FIREBASE_API_KEY,
+    VITE_FIREBASE_AUTH_DOMAIN:
+      process.env.VITE_FIREBASE_AUTH_DOMAIN || fileEnv.VITE_FIREBASE_AUTH_DOMAIN,
+    VITE_FIREBASE_STORAGE_BUCKET:
+      process.env.VITE_FIREBASE_STORAGE_BUCKET || fileEnv.VITE_FIREBASE_STORAGE_BUCKET,
+    VITE_FIREBASE_MESSAGING_SENDER_ID:
+      process.env.VITE_FIREBASE_MESSAGING_SENDER_ID || fileEnv.VITE_FIREBASE_MESSAGING_SENDER_ID,
+    VITE_FIREBASE_APP_ID: process.env.VITE_FIREBASE_APP_ID || fileEnv.VITE_FIREBASE_APP_ID,
+    VITE_FIREBASE_FIRESTORE_DATABASE_ID:
+      process.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID || fileEnv.VITE_FIREBASE_FIRESTORE_DATABASE_ID,
+    VITE_ORBIT_MAINTENANCE: process.env.VITE_ORBIT_MAINTENANCE || fileEnv.VITE_ORBIT_MAINTENANCE,
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY || fileEnv.GEMINI_API_KEY,
+    OTP_HMAC_SECRET: process.env.OTP_HMAC_SECRET || fileEnv.OTP_HMAC_SECRET,
     SMTP_HOST: process.env.SMTP_HOST || fileEnv.SMTP_HOST,
     SMTP_PORT: process.env.SMTP_PORT || fileEnv.SMTP_PORT,
     SMTP_SECURE: process.env.SMTP_SECURE || fileEnv.SMTP_SECURE,
@@ -98,6 +95,30 @@ function resolveCombinedEnv(): Record<string, string | undefined> {
     EMAIL_FROM: process.env.EMAIL_FROM || fileEnv.EMAIL_FROM,
     KLIPY_API_KEY: process.env.KLIPY_API_KEY || fileEnv.KLIPY_API_KEY,
   };
+}
+
+function getOtpHmacSecret(): string {
+  return cleanEnvString(resolveCombinedEnv().OTP_HMAC_SECRET) || RUNTIME_OTP_FALLBACK;
+}
+
+function computeEmailOtpHash(uid: string, email: string, code: string): Buffer {
+  return crypto
+    .createHmac('sha256', getOtpHmacSecret())
+    .update(`${uid}:${email.toLowerCase()}:${code}`)
+    .digest();
+}
+
+function checkRateLimit(bucketKey: string, maxRequests: number, windowMs: number): boolean {
+  const now = Date.now();
+  const existing = rateLimitStore.get(bucketKey) || [];
+  const valid = existing.filter((ts) => now - ts < windowMs);
+  if (valid.length >= maxRequests) {
+    rateLimitStore.set(bucketKey, valid);
+    return false;
+  }
+  valid.push(now);
+  rateLimitStore.set(bucketKey, valid);
+  return true;
 }
 
 function resolveDefaultFirebaseProjectId(): string {
@@ -237,7 +258,7 @@ function getKlipyCache(key: string): KlipyCachedResult | null {
 
 function computeKlipyCustomerId(uid: string): string {
   return crypto
-    .createHmac('sha256', OTP_HMAC_SECRET)
+    .createHmac('sha256', getOtpHmacSecret())
     .update(`klipy:${uid}`)
     .digest('hex')
     .slice(0, 24);

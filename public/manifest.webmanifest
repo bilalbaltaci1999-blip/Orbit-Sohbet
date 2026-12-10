@@ -2,17 +2,23 @@
   "id": "/",
   "name": "Orbit",
   "short_name": "Orbit",
-  "description": "Orbit ile arkadaşlarınla iletişim kur, topluluklara katıl ve kendi topluluğunu oluştur. Sohbet, paylaşım ve topluluk deneyimini tek bir platformda keşfet.",
+  "description": "Toplulukların yeni yörüngesi. Sesli odalar, anlık kanallar ve rol tabanlı sunucu yönetimiyle hızlı, güvenli ve düzenli bir sohbet deneyimi.",
   "lang": "tr",
   "dir": "ltr",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "theme_color": "#4752C4",
+  "theme_color": "#361E83",
   "background_color": "#1E1F22",
   "categories": ["social", "communication"],
   "icons": [
+    {
+      "src": "/assets/aistudio/IMG_1953_524fd786.jpeg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    },
     {
       "src": "/pwa-192x192.png",
       "sizes": "192x192",

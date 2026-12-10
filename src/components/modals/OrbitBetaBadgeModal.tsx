@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
-import { Award, CheckCircle2, Crown, ShieldCheck, Sparkles, Users, X } from 'lucide-react';
+import { Award, BadgeCheck, CheckCircle2, Crown, ShieldCheck, Users, X } from 'lucide-react';
 import {
   AnimatePresence,
   motion,
@@ -184,7 +184,7 @@ export function OrbitBetaBadgeModal({
                     : 'text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)]'
                 }`}
               >
-                <Icon icon={Sparkles} size="xs" />
+                <Icon icon={BadgeCheck} size="xs" />
                 <span>Açık Beta</span>
               </button>
             </div>

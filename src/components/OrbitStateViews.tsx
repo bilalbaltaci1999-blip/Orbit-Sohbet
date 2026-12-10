@@ -9,7 +9,7 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Sparkles,
+  Trophy,
   Wrench,
 } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
@@ -308,8 +308,8 @@ export function OrbitCelebrationOverlay({
             <div className="flex items-center gap-3 relative z-10">
               <OrbitFoxMascot pose="celebrate" size="md" />
               <div className="min-w-0 flex-1 space-y-0.5">
-                <div className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[var(--orb-accent-text)]">
-                  <Icon icon={Sparkles} size="xs" tone="accent" />
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--orb-accent-text)]">
+                  <Icon icon={Trophy} size="xs" tone="accent" />
                   <span>Başarım Açıldı</span>
                 </div>
                 <p className="text-sm font-bold text-[var(--orb-text-primary)] leading-snug">

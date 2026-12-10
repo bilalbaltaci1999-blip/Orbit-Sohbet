@@ -1,7 +1,7 @@
 export const ORBIT_CANONICAL_ORIGIN = 'https://orbitsohbet.com';
-export const ORBIT_HOME_TITLE = 'Orbit – Yeni Nesil Sosyal İletişim ve Topluluk Platformu';
+export const ORBIT_HOME_TITLE = 'Orbit — Topluluk ve İletişim Platformu';
 export const ORBIT_HOME_DESCRIPTION =
-  'Orbit ile arkadaşlarınla iletişim kur, topluluklara katıl ve kendi topluluğunu oluştur. Sohbet, paylaşım ve topluluk deneyimini tek bir platformda keşfet.';
+  'Toplulukların yeni yörüngesi. Sesli odalar, anlık kanallar ve rol tabanlı sunucu yönetimiyle hızlı, güvenli ve düzenli bir sohbet deneyimi.';
 
 export type OrbitRobotsDirective = 'index, follow' | 'noindex, nofollow';
 

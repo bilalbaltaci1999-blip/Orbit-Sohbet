@@ -372,24 +372,15 @@ export function OrbitDefaultFoxAvatar({
 
   return (
     <span
-      className={`${boxSize} rounded-full inline-flex items-center justify-center overflow-hidden bg-gradient-to-br from-indigo-600/35 via-orange-500/25 to-slate-900/90 border border-[var(--orb-border-subtle)] shrink-0 ${className}`}
+      className={`${boxSize} rounded-full inline-flex items-center justify-center overflow-hidden bg-[#2D196E] border border-[var(--orb-border-subtle)] shrink-0 ${className}`}
       aria-hidden="true"
     >
-      <svg viewBox="0 0 64 64" fill="none" className="w-full h-full">
-        <path d="M16 29L13 11L28 21Z" fill="#F97316" />
-        <path d="M48 29L51 11L36 21Z" fill="#F97316" />
-        <path d="M17 26L15 15L25 22Z" fill="#1E1B4B" />
-        <path d="M47 26L49 15L39 22Z" fill="#1E1B4B" />
-        <circle cx="32" cy="37" r="18" fill="#F97316" />
-        <path d="M14 38C17 48 25 55 32 55C29 47 22 40 14 38Z" fill="#FFF7ED" />
-        <path d="M50 38C47 48 39 55 32 55C35 47 42 40 50 38Z" fill="#FFF7ED" />
-        <circle cx="25" cy="35" r="2.7" fill="#0F172A" />
-        <circle cx="39" cy="35" r="2.7" fill="#0F172A" />
-        <circle cx="25.8" cy="34" r="1" fill="#FFFFFF" />
-        <circle cx="39.8" cy="34" r="1" fill="#FFFFFF" />
-        <path d="M29.5 42C29.5 40.5 34.5 40.5 34.5 42C34.5 43.5 32.8 45 32 45C31.2 45 29.5 43.5 29.5 42Z" fill="#0F172A" />
-        <path d="M28 47.5C30 49.5 34 49.5 36 47.5" stroke="#0F172A" strokeWidth="1.7" strokeLinecap="round" />
-      </svg>
+      <img
+        src="/assets/aistudio/IMG_1953_524fd786.jpeg"
+        alt=""
+        referrerPolicy="no-referrer"
+        className="w-full h-full object-cover"
+      />
     </span>
   );
 }

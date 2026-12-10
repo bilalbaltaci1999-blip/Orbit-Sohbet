@@ -65,6 +65,8 @@ export const APP_ICON_META: Record<
   },
 };
 
+export const ORBIT_LOGO_SRC = '/assets/aistudio/IMG_1953_524fd786.jpeg';
+
 export function OrbitAppIconBadge({
   variant = 'aurora_limited',
   sizeClass = 'w-8 h-8',
@@ -75,28 +77,25 @@ export function OrbitAppIconBadge({
   roundedClass?: string;
 }) {
   const meta = APP_ICON_META[variant] || APP_ICON_META.aurora_limited;
+  const isCustomTint = variant !== 'aurora_limited' && variant !== 'mavimor';
   return (
     <div
       className={`${sizeClass} ${roundedClass} flex items-center justify-center shrink-0 relative overflow-hidden border border-[var(--orb-border-subtle)] shadow-[var(--orb-shadow-2)]`}
       style={{ background: meta.bgStyle }}
     >
-      <svg viewBox="0 0 36 36" fill="none" className="w-full h-full p-1.5" aria-hidden="true">
-        <path
-          d="M18 4L30 12.5L26 27.5L18 32L10 27.5L6 12.5L18 4Z"
-          stroke={meta.strokeColor}
-          strokeWidth="2"
-          strokeLinejoin="round"
+      <img
+        src={ORBIT_LOGO_SRC}
+        alt="Orbit"
+        referrerPolicy="no-referrer"
+        className="w-full h-full object-cover select-none"
+      />
+      {isCustomTint && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 mix-blend-soft-light opacity-55"
+          style={{ background: meta.bgStyle }}
         />
-        <path
-          d="M18 9L25.5 16L18 26.5L10.5 16L18 9Z"
-          fill={meta.ringColor}
-          fillOpacity="0.28"
-          stroke={meta.ringColor}
-          strokeWidth="1.4"
-          strokeLinejoin="round"
-        />
-        <path d="M18 9V26.5M10.5 16H25.5" stroke={meta.dotColor} strokeWidth="1.3" strokeOpacity="0.85" />
-      </svg>
+      )}
     </div>
   );
 }
@@ -120,7 +119,7 @@ export function OrbitWordmark({
         <OrbitAppIconBadge variant={iconVariant} sizeClass={iconSize} />
       </motion.div>
       <span className={`${textSize} font-bold tracking-tight text-[var(--orb-text-primary)] font-display`}>
-        Topluluk
+        Orbit
       </span>
     </div>
   );
