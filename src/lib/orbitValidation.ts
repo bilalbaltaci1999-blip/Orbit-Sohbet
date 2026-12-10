@@ -23,6 +23,9 @@ export const ORBIT_LIMITS = {
   FEEDBACK_DETAILS_MAX: 600,
   SERVER_NAME_MIN: 2,
   SERVER_NAME_MAX: 48,
+  SERVER_TAG_MIN: 2,
+  SERVER_TAG_MAX: 5,
+  SERVER_TAG_PATTERN: /^[A-ZÇĞİÖŞÜ0-9]{2,5}$/,
   CHANNEL_NAME_MIN: 1,
   CHANNEL_NAME_MAX: 48,
   CHANNEL_TOPIC_MAX: 1024,
@@ -853,4 +856,33 @@ export function validateProfileImageDataOrUrl(value: string, maxChars = 180000):
   }
   return null;
 }
+
+export function normalizeServerTagInput(raw: string): string {
+  return raw
+    .toUpperCase()
+    .replace(/[^A-ZÇĞİÖŞÜ0-9]/g, '')
+    .slice(0, ORBIT_LIMITS.SERVER_TAG_MAX);
+}
+
+export function validateServerTag(tag: string): string | null {
+  const clean = normalizeServerTagInput(tag);
+  if (!clean) return null;
+  if (clean.length < ORBIT_LIMITS.SERVER_TAG_MIN || clean.length > ORBIT_LIMITS.SERVER_TAG_MAX) {
+    return `Sunucu etiketi ${ORBIT_LIMITS.SERVER_TAG_MIN} ile ${ORBIT_LIMITS.SERVER_TAG_MAX} karakter arasında olmalıdır.`;
+  }
+  if (!ORBIT_LIMITS.SERVER_TAG_PATTERN.test(clean)) {
+    return 'Sunucu etiketi yalnızca harf ve rakamdan oluşmalıdır.';
+  }
+  return null;
+}
+
+export function buildServerTagFromName(serverName: string, fallback = 'ORBIT'): string {
+  const normalized = normalizeServerTagInput(serverName);
+  if (normalized.length >= ORBIT_LIMITS.SERVER_TAG_MIN) {
+    return normalized;
+  }
+  const normalizedFallback = normalizeServerTagInput(fallback);
+  return normalizedFallback || 'ORBIT';
+}
+
 

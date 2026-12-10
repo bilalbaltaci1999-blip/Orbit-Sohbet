@@ -36,7 +36,11 @@ import {
 } from './orbitTypes';
 import { extractMentions } from './orbitMarkdown';
 import { DEFAULT_EVERYONE_PERMISSIONS } from './orbitPermissions';
-import { formatAudioDuration, isInviteUsable } from './orbitValidation';
+import {
+  formatAudioDuration,
+  isInviteUsable,
+  normalizeServerTagInput,
+} from './orbitValidation';
 
 export async function checkUsernameAvailable(username: string): Promise<boolean> {
   const path = `usernames/${username}`;
@@ -275,7 +279,9 @@ export async function updateOrbitProfile(input: UpdateOrbitProfileInput): Promis
   if (input.profileEffect !== undefined) payload.profileEffect = input.profileEffect.slice(0, 32);
   if (input.avatarDecoration !== undefined) payload.avatarDecoration = input.avatarDecoration.slice(0, 32);
   if (input.serverTagServerId !== undefined) payload.serverTagServerId = input.serverTagServerId.slice(0, 128);
-  if (input.serverTagLabel !== undefined) payload.serverTagLabel = input.serverTagLabel.trim().slice(0, 12);
+  if (input.serverTagLabel !== undefined) {
+    payload.serverTagLabel = normalizeServerTagInput(input.serverTagLabel).slice(0, 5);
+  }
   if (input.customStatus !== undefined) payload.customStatus = input.customStatus.trim().slice(0, 64);
   if (input.customStatusEmoji !== undefined) payload.customStatusEmoji = input.customStatusEmoji.trim().slice(0, 16);
   if (input.customStatusExpiresAtMs !== undefined) {
@@ -358,9 +364,13 @@ export async function updateUserEconomyOrCosmetic(
   }
 ): Promise<void> {
   const path = `users/${uid}`;
+  const sanitized = { ...updates };
+  if (sanitized.serverTagLabel !== undefined) {
+    sanitized.serverTagLabel = normalizeServerTagInput(sanitized.serverTagLabel).slice(0, 5);
+  }
   try {
     await updateDoc(doc(db, 'users', uid), {
-      ...updates,
+      ...sanitized,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

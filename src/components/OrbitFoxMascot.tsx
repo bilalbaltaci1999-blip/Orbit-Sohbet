@@ -372,14 +372,19 @@ export function OrbitDefaultFoxAvatar({
 
   return (
     <span
-      className={`${boxSize} rounded-full inline-flex items-center justify-center overflow-hidden bg-[#2D196E] border border-[var(--orb-border-subtle)] shrink-0 ${className}`}
+      className={`${boxSize} rounded-full inline-flex items-center justify-center overflow-hidden border border-[var(--orb-border-subtle)] shrink-0 ${className}`}
+      style={{ background: 'linear-gradient(180deg, #27126A 0%, #361E83 100%)' }}
       aria-hidden="true"
     >
       <img
         src="/assets/aistudio/IMG_1953_524fd786.jpeg"
         alt=""
         referrerPolicy="no-referrer"
-        className="w-full h-full object-cover"
+        className="w-full h-full object-contain p-[6%]"
+        style={{
+          WebkitMaskImage: 'radial-gradient(circle, #000 66%, transparent 98%)',
+          maskImage: 'radial-gradient(circle, #000 66%, transparent 98%)',
+        }}
       />
     </span>
   );

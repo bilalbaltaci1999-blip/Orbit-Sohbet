@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildServerTagFromName,
   convertEmoticons,
   evaluateBetaInviteCode,
   extractInviteCodeFromInput,
   formatOrbsBalance,
   normalizeChannelNameInput,
+  normalizeServerTagInput,
   normalizeUsernameInput,
   sanitizeDisplayNameStyle,
   toggleMessageReaction,
@@ -14,6 +16,7 @@ import {
   validateReminderNote,
   validateSafetyReport,
   validateServerName,
+  validateServerTag,
   validateUsername,
 } from './orbitValidation';
 import {
@@ -715,3 +718,15 @@ test('sanitizeDisplayNameStyle and validateReminderNote enforce safe bounds', ()
   assert.equal(validateReminderNote(''), null);
   assert.notEqual(validateReminderNote('x'.repeat(161)), null);
 });
+
+test('Server tag helpers enforce max 5 alphanumeric characters and build 5-char defaults', () => {
+  assert.equal(normalizeServerTagInput('orb-26!abc'), 'ORB26');
+  assert.equal(normalizeServerTagInput('dev2026'), 'DEV20');
+  assert.equal(buildServerTagFromName('Orbit Resmi Topluluğu', 'OR'), 'ORBIT');
+  assert.equal(buildServerTagFromName('Test Squadron', 'TS'), 'TESTS');
+  assert.equal(validateServerTag('DEV26'), null);
+  assert.equal(validateServerTag('ORBIT'), null);
+  assert.equal(validateServerTag(''), null);
+  assert.notEqual(validateServerTag('A'), null);
+});
+

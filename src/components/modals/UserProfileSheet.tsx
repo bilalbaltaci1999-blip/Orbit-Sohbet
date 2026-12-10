@@ -7,6 +7,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Coins,
   Compass,
   Copy,
   Crown,
@@ -25,7 +26,6 @@ import {
   Shield,
   ShieldCheck,
   Smile,
-  Sparkles,
   Store,
   Tag,
   Trash2,
@@ -700,7 +700,7 @@ export function UserProfileSheet({
     {
       id: 'shop',
       label: 'Bu Görünümü Satın Al',
-      icon: Sparkles,
+      icon: Store,
       onSelect: () => {
         onClose();
         onOpenShop();
@@ -820,54 +820,56 @@ export function UserProfileSheet({
       closeOnEsc={!badgeModalOpen && !confirmAction && !statusModalOpen && !appsModalOpen}
       bodyClassName="p-0 overflow-hidden flex-1 min-h-0 flex flex-col relative"
     >
-      {/* Banner + Profile Effect */}
-      <div className={`h-28 bg-gradient-to-br ${bannerGrad} relative shrink-0 overflow-hidden`}>
-        {shownCustomBannerUrl && (
-          <img
-            src={shownCustomBannerUrl}
-            alt={`${shownDisplayName} profil afişi`}
-            referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-cover"
-          />
-        )}
-        <OrbitProfileEffectOverlay effectId={targetUser.profileEffect} />
-        <div
-          className="absolute inset-0 bg-gradient-to-t from-[var(--orb-backdrop)] to-transparent"
-          aria-hidden="true"
+      {/* Floating Top-Right Actions (Always Accessible) */}
+      <div className="absolute top-3 right-3 flex items-center gap-2 z-30">
+        <Dropdown
+          align="end"
+          menuLabel="Profil seçenekleri"
+          items={dropdownItems}
+          trigger={({ buttonProps }) => (
+            <IconButton
+              icon={MoreHorizontal}
+              label="Profil seçenekleri"
+              size="sm"
+              tone="secondary"
+              className="rounded-full"
+              {...buttonProps}
+            />
+          )}
         />
-        <div className="absolute top-3 right-3 flex items-center gap-2 z-20">
-          <Dropdown
-            align="end"
-            menuLabel="Profil seçenekleri"
-            items={dropdownItems}
-            trigger={({ buttonProps }) => (
-              <IconButton
-                icon={MoreHorizontal}
-                label="Profil seçenekleri"
-                size="sm"
-                tone="secondary"
-                className="rounded-full"
-                {...buttonProps}
-              />
-            )}
-          />
-          <IconButton
-            icon={X}
-            label="Profili kapat"
-            size="sm"
-            tone="secondary"
-            className="rounded-full"
-            onClick={onClose}
-          />
-        </div>
+        <IconButton
+          icon={X}
+          label="Profili kapat"
+          size="sm"
+          tone="secondary"
+          className="rounded-full"
+          onClick={onClose}
+        />
       </div>
 
-      <ScrollArea className="px-5 pb-6 flex-1 min-h-0">
-        <div className={`space-y-4 ${isSelf ? 'pb-16' : ''}`}>
+      <ScrollArea className="flex-1 min-h-0">
+        {/* Banner + Profile Effect (inside ScrollArea so overlapping avatar is never clipped) */}
+        <div className={`h-28 bg-gradient-to-br ${bannerGrad} relative overflow-hidden`}>
+          {shownCustomBannerUrl && (
+            <img
+              src={shownCustomBannerUrl}
+              alt={`${shownDisplayName} profil afişi`}
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 w-full h-full object-cover"
+            />
+          )}
+          <OrbitProfileEffectOverlay effectId={targetUser.profileEffect} />
+          <div
+            className="absolute inset-0 bg-gradient-to-t from-[var(--orb-backdrop)] to-transparent"
+            aria-hidden="true"
+          />
+        </div>
+
+        <div className="px-5 pb-6 space-y-4">
           {/* Avatar & Thought-bubble Custom Status */}
-          <div className="-mt-10 relative z-10 flex items-end justify-between gap-2">
+          <div className="-mt-11 relative z-10 flex items-end justify-between gap-2">
             <div className="flex items-end gap-2 min-w-0">
-              <div className="relative p-1 rounded-full bg-[var(--orb-bg-surface)] shrink-0">
+              <div className="relative p-1 rounded-full bg-[var(--orb-bg-surface)] shrink-0 shadow-[var(--orb-shadow-2)]">
                 <OrbitAvatar
                   avatarId={shownAvatarId}
                   customUrl={shownCustomAvatarUrl}
@@ -954,9 +956,25 @@ export function UserProfileSheet({
                   </h2>
                 )}
                 {targetUser.serverTagLabel && (
-                  <Badge tone="neutral" size="sm">
-                    {targetUser.serverTagLabel}
-                  </Badge>
+                  isSelf && onEditProfile ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onEditProfile('main');
+                      }}
+                      title="Sunucu etiketini düzenle"
+                      className="cursor-pointer"
+                    >
+                      <Badge tone="neutral" size="sm" className="font-mono tracking-wider uppercase hover:border-[var(--orb-accent)]">
+                        {targetUser.serverTagLabel}
+                      </Badge>
+                    </button>
+                  ) : (
+                    <Badge tone="neutral" size="sm" className="font-mono tracking-wider uppercase">
+                      {targetUser.serverTagLabel}
+                    </Badge>
+                  )
                 )}
                 {targetUser.isNova && targetUser.showBadges !== false && (
                   <Badge tone="accent">NOVA</Badge>
@@ -1153,7 +1171,7 @@ export function UserProfileSheet({
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 space-y-0.5">
                       <p className="text-xs font-bold text-[var(--orb-text-primary)] flex items-center gap-1.5">
-                        <Icon icon={Sparkles} size="xs" tone="accent" />
+                        <Icon icon={Crown} size="xs" tone="accent" />
                         <span>Profilini güzelleştir</span>
                       </p>
                       <p className="text-[11px] text-[var(--orb-text-muted)] leading-relaxed">
@@ -1217,7 +1235,7 @@ export function UserProfileSheet({
                     Orbs Bakiyesi
                   </span>
                   <span className="px-2.5 py-1 rounded-[var(--orb-radius-md)] bg-[var(--orb-bg-elevated)] border border-[var(--orb-border-subtle)] text-xs font-bold text-[var(--orb-text-primary)] inline-flex items-center gap-1.5 tabular-nums">
-                    <Icon icon={Sparkles} size="xs" tone="accent" />
+                    <Icon icon={Coins} size="xs" tone="warning" />
                     <span>{formatOrbsBalance(viewer.orbsBalance ?? 0)}</span>
                   </span>
                 </button>
@@ -1658,10 +1676,10 @@ export function UserProfileSheet({
         </div>
       </ScrollArea>
 
-      {/* Own Profile Bottom Floating Dock */}
+      {/* Own Profile Bottom Dock */}
       {isSelf && (
-        <div className="pointer-events-none absolute bottom-3 inset-x-4 z-20 flex justify-center">
-          <div className="pointer-events-auto inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[var(--orb-radius-2xl)] bg-[var(--orb-bg-elevated)] border border-[var(--orb-border-subtle)] shadow-[var(--orb-shadow-3)]">
+        <div className="shrink-0 border-t border-[var(--orb-divider)] bg-[var(--orb-bg-surface)] px-3 py-2 flex justify-center">
+          <div className="inline-flex items-center gap-1 px-2 py-1 rounded-[var(--orb-radius-xl)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)]">
             {onOpenQuests && (
               <button
                 type="button"

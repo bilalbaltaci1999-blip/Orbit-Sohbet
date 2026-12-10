@@ -87,12 +87,15 @@ import {
   type UserConnectionItem,
 } from '../lib/orbitTypes';
 import {
+  buildServerTagFromName,
+  normalizeServerTagInput,
   normalizeUsernameInput,
   ORBIT_LIMITS,
   resolveActiveCustomStatus,
   sanitizeDisplayNameStyle,
   validateDisplayName,
   validateNickname,
+  validateServerTag,
   validateUsername,
 } from '../lib/orbitValidation';
 import { useVoiceAudio } from '../lib/useVoiceAudio';
@@ -203,6 +206,8 @@ export function SettingsModal({
   const [serverTagServerId, setServerTagServerId] = useState(profile?.serverTagServerId || '');
   const [serverTagLabel, setServerTagLabel] = useState(profile?.serverTagLabel || '');
   const [tagModalOpen, setTagModalOpen] = useState(false);
+  const [tagDraft, setTagDraft] = useState('');
+  const [tagDraftError, setTagDraftError] = useState<string | null>(null);
   const [showBadges, setShowBadges] = useState(profile?.showBadges !== false);
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
@@ -470,6 +475,12 @@ export function SettingsModal({
       setProfileNotice(uErr);
       return;
     }
+    const cleanServerTag = normalizeServerTagInput(serverTagLabel);
+    const tErr = validateServerTag(cleanServerTag);
+    if (tErr) {
+      setProfileNotice(tErr);
+      return;
+    }
     setProfileSaving(true);
     try {
       if (username !== profile.username) {
@@ -498,7 +509,7 @@ export function SettingsModal({
         profileEffect,
         nameplateStyle,
         serverTagServerId,
-        serverTagLabel,
+        serverTagLabel: cleanServerTag,
       });
       await updateUserEconomyOrCosmetic(profile.uid, { showBadges });
       await syncUserAvatarToJoinedServers(
@@ -1194,7 +1205,7 @@ export function SettingsModal({
                                   />
                                 </p>
                                 {serverTagLabel && (
-                                  <Badge tone="accent" size="sm">
+                                  <Badge tone="accent" size="sm" className="font-mono tracking-wider uppercase">
                                     {serverTagLabel}
                                   </Badge>
                                 )}
@@ -1474,28 +1485,33 @@ export function SettingsModal({
                           </div>
 
                           {/* Sunucu Etiketi */}
-                          {joinedServers.length > 0 && (
-                            <div className="space-y-1.5 pt-1">
-                              <span className="block text-xs font-semibold text-[var(--orb-text-muted)]">
-                                Sunucu Etiketi
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => setTagModalOpen(true)}
-                                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-[var(--orb-radius-lg)] bg-[var(--orb-bg-primary)]/40 border border-[var(--orb-border-subtle)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between gap-2 cursor-pointer"
-                              >
-                                <span className="inline-flex items-center gap-2 text-xs font-medium text-[var(--orb-text-primary)]">
-                                  <Icon icon={Tag} size="sm" tone="accent" />
-                                  <span>
-                                    {serverTagLabel
-                                      ? `Seçili etiket: ${serverTagLabel}`
-                                      : 'Bir sunucu etiketi seç'}
-                                  </span>
+                          <div className="space-y-1.5 pt-1">
+                            <span className="block text-xs font-semibold text-[var(--orb-text-muted)]">
+                              Sunucu Etiketi (En fazla 5 harf veya sayı)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTagDraft(normalizeServerTagInput(serverTagLabel));
+                                setTagDraftError(null);
+                                setTagModalOpen(true);
+                              }}
+                              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-[var(--orb-radius-lg)] bg-[var(--orb-bg-primary)]/40 border border-[var(--orb-border-subtle)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between gap-2 cursor-pointer"
+                            >
+                              <span className="inline-flex items-center gap-2 text-xs font-medium text-[var(--orb-text-primary)]">
+                                <Icon icon={Tag} size="sm" tone="accent" />
+                                <span>
+                                  {serverTagLabel ? 'Seçili etiket:' : 'Bir sunucu etiketi belirle'}
                                 </span>
-                                <Icon icon={ChevronRight} size="sm" tone="muted" />
-                              </button>
-                            </div>
-                          )}
+                                {serverTagLabel && (
+                                  <Badge tone="accent" size="sm" className="font-mono tracking-wider uppercase">
+                                    {serverTagLabel}
+                                  </Badge>
+                                )}
+                              </span>
+                              <Icon icon={ChevronRight} size="sm" tone="muted" />
+                            </button>
+                          </div>
                         </Card>
 
                         {/* 4. Görünüm Kozmetikleri & Rozetler */}
@@ -3545,65 +3561,123 @@ export function SettingsModal({
       <Modal
         open={tagModalOpen}
         onClose={() => setTagModalOpen(false)}
-        title="Sunucu Etiketi Seç"
-        description="Profil kartında adının yanında görünecek sunucu etiketini seç."
+        title="Sunucu Etiketi Ayarla"
+        description="Profil kartında adının yanında görünecek en fazla 5 harf/sayıdan oluşan etiketi yaz veya bir sunucudan seç."
         size="sm"
-      >
-        <Card padding="none" surface="dock" className="divide-y divide-[var(--orb-divider)] max-h-72 overflow-y-auto orbit-scroll">
-          <button
-            type="button"
-            onClick={() => {
-              setServerTagServerId('');
-              setServerTagLabel('');
-              setTagModalOpen(false);
-            }}
-            className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-[var(--orb-bg-hover)] cursor-pointer text-left"
-          >
-            <span className="text-sm font-medium text-[var(--orb-text-muted)]">Etiket Yok</span>
-            {!serverTagLabel && <Icon icon={Check} size="sm" tone="accent" />}
-          </button>
-          {joinedServers.map((srv) => {
-            const selected = serverTagServerId === srv.serverId;
-            return (
-              <button
-                key={srv.serverId}
+        footer={
+          <div className="w-full flex items-center justify-between gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setServerTagServerId('');
+                setServerTagLabel('');
+                setTagDraft('');
+                setTagDraftError(null);
+                setTagModalOpen(false);
+              }}
+            >
+              Etiketi Kaldır
+            </Button>
+            <div className="flex items-center gap-2">
+              <Button type="button" variant="secondary" size="sm" onClick={() => setTagModalOpen(false)}>
+                İptal
+              </Button>
+              <Button
                 type="button"
+                variant="primary"
+                size="sm"
                 onClick={() => {
-                  setServerTagServerId(srv.serverId);
-                  setServerTagLabel(srv.initials);
+                  const clean = normalizeServerTagInput(tagDraft);
+                  const err = validateServerTag(clean);
+                  if (err) {
+                    setTagDraftError(err);
+                    return;
+                  }
+                  setServerTagLabel(clean);
                   setTagModalOpen(false);
                 }}
-                className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-[var(--orb-bg-hover)] cursor-pointer text-left"
               >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  {srv.iconUrl ? (
-                    <img
-                      src={srv.iconUrl}
-                      alt={srv.name}
-                      referrerPolicy="no-referrer"
-                      className="w-7 h-7 rounded-[var(--orb-radius-md)] object-cover border border-[var(--orb-border-subtle)] shrink-0"
-                    />
-                  ) : (
-                    <span
-                      className={`w-7 h-7 rounded-[var(--orb-radius-md)] bg-gradient-to-br ${srv.iconColor} flex items-center justify-center text-[11px] font-bold text-white shrink-0`}
+                Uygula
+              </Button>
+            </div>
+          </div>
+        }
+      >
+        <div className="space-y-3.5">
+          <Input
+            id="profile-server-tag-input"
+            label="Etiket Kodu (Maks. 5 Harf / Sayı)"
+            type="text"
+            maxLength={ORBIT_LIMITS.SERVER_TAG_MAX}
+            value={tagDraft}
+            onChange={(e) => {
+              setTagDraftError(null);
+              setTagDraft(normalizeServerTagInput(e.target.value));
+            }}
+            placeholder="ORBIT veya DEV26"
+            hint="2–5 karakter; harf (A-Z) ve sayı (0-9) kullanabilirsin."
+            error={tagDraftError || undefined}
+            className="font-mono uppercase tracking-wider"
+          />
+
+          {joinedServers.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
+                Sunucudan Hızlı Doldur
+              </p>
+              <Card
+                padding="none"
+                surface="dock"
+                className="divide-y divide-[var(--orb-divider)] max-h-60 overflow-y-auto orbit-scroll"
+              >
+                {joinedServers.map((srv) => {
+                  const suggestedTag = buildServerTagFromName(srv.name, srv.initials);
+                  const selected = serverTagServerId === srv.serverId && tagDraft === suggestedTag;
+                  return (
+                    <button
+                      key={srv.serverId}
+                      type="button"
+                      onClick={() => {
+                        setServerTagServerId(srv.serverId);
+                        setTagDraft(suggestedTag);
+                        setTagDraftError(null);
+                      }}
+                      className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-[var(--orb-bg-hover)] cursor-pointer text-left"
                     >
-                      {srv.initials}
-                    </span>
-                  )}
-                  <span className="text-sm font-medium text-[var(--orb-text-primary)] truncate">
-                    {srv.name}
-                  </span>
-                </span>
-                <span className="inline-flex items-center gap-2 shrink-0">
-                  <Badge tone="accent" size="sm">
-                    {srv.initials}
-                  </Badge>
-                  {selected && <Icon icon={Check} size="sm" tone="accent" />}
-                </span>
-              </button>
-            );
-          })}
-        </Card>
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        {srv.iconUrl ? (
+                          <img
+                            src={srv.iconUrl}
+                            alt={srv.name}
+                            referrerPolicy="no-referrer"
+                            className="w-7 h-7 rounded-[var(--orb-radius-md)] object-cover border border-[var(--orb-border-subtle)] shrink-0"
+                          />
+                        ) : (
+                          <span
+                            className={`w-7 h-7 rounded-[var(--orb-radius-md)] bg-gradient-to-br ${srv.iconColor} flex items-center justify-center text-[11px] font-bold text-white shrink-0`}
+                          >
+                            {srv.initials}
+                          </span>
+                        )}
+                        <span className="text-sm font-medium text-[var(--orb-text-primary)] truncate">
+                          {srv.name}
+                        </span>
+                      </span>
+                      <span className="inline-flex items-center gap-2 shrink-0">
+                        <Badge tone="accent" size="sm" className="font-mono tracking-wider uppercase">
+                          {suggestedTag}
+                        </Badge>
+                        {selected && <Icon icon={Check} size="sm" tone="accent" />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </Card>
+            </div>
+          )}
+        </div>
       </Modal>
     </motion.div>
   );
