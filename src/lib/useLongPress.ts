@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
 
 export interface LongPressOptions {
@@ -6,9 +6,10 @@ export interface LongPressOptions {
   onLongPress: (event: { clientX: number; clientY: number }) => void;
 }
 
-export function useLongPress({ delayMs = 420, onLongPress }: LongPressOptions) {
+export function useLongPress({ delayMs = 400, onLongPress }: LongPressOptions) {
   const [isPressing, setIsPressing] = useState(false);
   const timerRef = useRef<number | null>(null);
+  const resetSuppressedTimerRef = useRef<number | null>(null);
   const startPosRef = useRef<{ x: number; y: number } | null>(null);
   const triggeredRef = useRef(false);
 
@@ -20,19 +21,52 @@ export function useLongPress({ delayMs = 420, onLongPress }: LongPressOptions) {
     setIsPressing(false);
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      if (resetSuppressedTimerRef.current !== null) {
+        window.clearTimeout(resetSuppressedTimerRef.current);
+      }
+    };
+  }, []);
+
+  const armSuppressReset = useCallback(() => {
+    if (resetSuppressedTimerRef.current !== null) {
+      window.clearTimeout(resetSuppressedTimerRef.current);
+    }
+    resetSuppressedTimerRef.current = window.setTimeout(() => {
+      triggeredRef.current = false;
+      resetSuppressedTimerRef.current = null;
+    }, 650);
+  }, []);
+
   const onPointerDown = useCallback(
     (e: React.PointerEvent) => {
       if (e.button === 2) return;
+      const targetEl = e.target as HTMLElement | null;
+      if (targetEl?.closest('input, textarea, select')) return;
+
       triggeredRef.current = false;
       startPosRef.current = { x: e.clientX, y: e.clientY };
       setIsPressing(true);
+      const clientX = e.clientX;
+      const clientY = e.clientY;
       timerRef.current = window.setTimeout(() => {
+        timerRef.current = null;
         triggeredRef.current = true;
         setIsPressing(false);
-        onLongPress({ clientX: e.clientX, clientY: e.clientY });
+        armSuppressReset();
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          try {
+            navigator.vibrate(12);
+          } catch {
+            // ignore unsupported vibration API
+          }
+        }
+        onLongPress({ clientX, clientY });
       }, delayMs);
     },
-    [delayMs, onLongPress]
+    [armSuppressReset, delayMs, onLongPress]
   );
 
   const onPointerMove = useCallback(
@@ -49,13 +83,20 @@ export function useLongPress({ delayMs = 420, onLongPress }: LongPressOptions) {
 
   const onContextMenu = useCallback(
     (e: React.MouseEvent) => {
+      const targetEl = e.target as HTMLElement | null;
+      if (targetEl?.closest('input, textarea, select')) return;
+
       e.preventDefault();
       e.stopPropagation();
       clearTimer();
+      if (triggeredRef.current) {
+        return;
+      }
       triggeredRef.current = true;
+      armSuppressReset();
       onLongPress({ clientX: e.clientX, clientY: e.clientY });
     },
-    [clearTimer, onLongPress]
+    [armSuppressReset, clearTimer, onLongPress]
   );
 
   const consumeSuppressedClick = useCallback(() => {

@@ -347,6 +347,10 @@ html[data-orbit-theme="light"][data-orbit-contrast="high"] {
   color: var(--orb-text-muted);
 }
 
+.orbit-no-callout {
+  -webkit-touch-callout: none;
+}
+
 :where(button, a, input, textarea, select, [role="slider"], [role="switch"], [role="tab"], [role="menuitem"]):focus-visible {
   outline: var(--orb-border-thick) solid var(--orb-focus-ring);
   outline-offset: 2px;

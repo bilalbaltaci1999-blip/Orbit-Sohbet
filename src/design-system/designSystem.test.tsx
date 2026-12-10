@@ -33,6 +33,7 @@ import {
   useToast,
 } from './index';
 import { DesignSystemCatalog } from './DesignSystemCatalog';
+import { ContextActionSheet } from '../components/modals/ContextActionSheet';
 
 describe('Orbit Design System Contrast & Tokens', () => {
   it.each(['dark', 'midnight', 'light'] as const)(
@@ -388,5 +389,55 @@ describe('Overlays: Tooltip, Popover, Dropdown, Modal, Toast & Catalog', () => {
     expect(screen.getByRole('button', { name: 'Örnek Modal Aç' })).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Yapı' }));
     expect(screen.getByRole('group', { name: /kullanıcı/i })).toBeInTheDocument();
+  });
+
+  it('renders ContextActionSheet with grouped cards, topSlot, hideHeader, and handles action clicks', async () => {
+    const user = userEvent.setup();
+    const onReply = vi.fn();
+    const onDelete = vi.fn();
+    const onClose = vi.fn();
+
+    render(
+      <ContextActionSheet
+        open
+        hideHeader
+        title="Mesaj İşlemleri"
+        topSlot={<div>Hızlı Tepkiler</div>}
+        items={[
+          {
+            id: 'reply',
+            group: 'primary',
+            label: 'Yanıtla',
+            icon: <Plus className="w-4 h-4" />,
+            onClick: onReply,
+          },
+          {
+            id: 'reminder',
+            group: 'utility',
+            label: 'Hatırlatıcı Oluştur',
+            hasSubmenu: true,
+            onClick: vi.fn(),
+          },
+          {
+            id: 'delete',
+            group: 'danger',
+            label: 'Mesajı Sil',
+            tone: 'danger',
+            icon: <Trash2 className="w-4 h-4" />,
+            onClick: onDelete,
+          },
+        ]}
+        onClose={onClose}
+      />
+    );
+
+    expect(screen.getByText('Hızlı Tepkiler')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Kapat' })).not.toBeInTheDocument();
+    expect(screen.getByText('Hatırlatıcı Oluştur')).toBeInTheDocument();
+    expect(screen.getByText('Mesajı Sil')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Yanıtla' }));
+    expect(onReply).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
