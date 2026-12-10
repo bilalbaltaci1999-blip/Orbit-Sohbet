@@ -1,29 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <defs>
-    <linearGradient id="bg" x1="8" y1="6" x2="58" y2="60" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#25274D"/>
-      <stop offset="100%" stop-color="#141522"/>
+    <linearGradient id="bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#312E81"/>
+      <stop offset="55%" stop-color="#1E1B4B"/>
+      <stop offset="100%" stop-color="#0F172A"/>
     </linearGradient>
-    <linearGradient id="fur" x1="16" y1="14" x2="48" y2="54" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FB923C"/>
-      <stop offset="100%" stop-color="#EA580C"/>
+    <linearGradient id="prism" x1="16" y1="12" x2="48" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A5B4FC"/>
+      <stop offset="50%" stop-color="#6366F1"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
     </linearGradient>
   </defs>
   <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bg)"/>
-  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" stroke="#818CF8" stroke-opacity="0.28" stroke-width="1.5"/>
-  <g transform="translate(32 32) scale(1.12) translate(-32 -33)">
-    <path d="M16 29L13 11L28 21Z" fill="url(#fur)"/>
-    <path d="M48 29L51 11L36 21Z" fill="url(#fur)"/>
-    <path d="M17 26L15 15L25 22Z" fill="#1E1B4B"/>
-    <path d="M47 26L49 15L39 22Z" fill="#1E1B4B"/>
-    <circle cx="32" cy="37" r="18" fill="url(#fur)"/>
-    <path d="M14 38C17 48 25 55 32 55C29 47 22 40 14 38Z" fill="#FFF7ED"/>
-    <path d="M50 38C47 48 39 55 32 55C35 47 42 40 50 38Z" fill="#FFF7ED"/>
-    <circle cx="25" cy="35" r="2.8" fill="#0F172A"/>
-    <circle cx="39" cy="35" r="2.8" fill="#0F172A"/>
-    <circle cx="25.9" cy="34" r="1.05" fill="#FFFFFF"/>
-    <circle cx="39.9" cy="34" r="1.05" fill="#FFFFFF"/>
-    <path d="M29.4 42C29.4 40.4 34.6 40.4 34.6 42C34.6 43.6 32.8 45.2 32 45.2C31.2 45.2 29.4 43.6 29.4 42Z" fill="#0F172A"/>
-    <path d="M28 47.6C30 49.6 34 49.6 36 47.6" stroke="#0F172A" stroke-width="1.8" stroke-linecap="round"/>
-  </g>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" stroke="#818CF8" stroke-opacity="0.34" stroke-width="1.5"/>
+  <path d="M32 11L50 26L44 48L32 54L20 48L14 26L32 11Z" fill="url(#prism)" fill-opacity="0.22" stroke="url(#prism)" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M32 18L43 28L32 45L21 28L32 18Z" fill="#EEF2FF"/>
+  <path d="M32 18L43 28L32 32V18Z" fill="#C7D2FE"/>
+  <path d="M32 32L43 28L32 45V32Z" fill="#818CF8"/>
 </svg>

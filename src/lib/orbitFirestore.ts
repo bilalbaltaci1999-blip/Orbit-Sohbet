@@ -177,6 +177,8 @@ export async function createOrbitAccountRecords(
     displayName: input.displayName.trim(),
     displayNameStyle: 'default',
     avatarId: input.avatarId,
+    customAvatarUrl: '',
+    customBannerUrl: '',
     status: 'online' as OrbitPresenceStatus,
     bio: input.bio.trim(),
     betaCohort: input.betaCohort,
@@ -229,6 +231,8 @@ export interface UpdateOrbitProfileInput {
   displayName: string;
   displayNameStyle?: string;
   avatarId: OrbitAvatarId;
+  customAvatarUrl?: string;
+  customBannerUrl?: string;
   status: OrbitPresenceStatus;
   bio: string;
   pronouns?: string;
@@ -257,6 +261,12 @@ export async function updateOrbitProfile(input: UpdateOrbitProfileInput): Promis
   };
   if (input.displayNameStyle !== undefined) {
     payload.displayNameStyle = input.displayNameStyle.slice(0, 32);
+  }
+  if (input.customAvatarUrl !== undefined) {
+    payload.customAvatarUrl = input.customAvatarUrl.trim().slice(0, 180000);
+  }
+  if (input.customBannerUrl !== undefined) {
+    payload.customBannerUrl = input.customBannerUrl.trim().slice(0, 220000);
   }
   if (input.pronouns !== undefined) payload.pronouns = input.pronouns.trim().slice(0, 32);
   if (input.bannerStyle !== undefined) payload.bannerStyle = input.bannerStyle.slice(0, 32);
@@ -330,6 +340,8 @@ export async function updateUserEconomyOrCosmetic(
     displayNameStyle?: string;
     avatarFrame?: string;
     bannerStyle?: string;
+    customAvatarUrl?: string;
+    customBannerUrl?: string;
     nameplateStyle?: string;
     profileEffect?: string;
     avatarDecoration?: string;
@@ -356,6 +368,22 @@ export async function updateUserEconomyOrCosmetic(
   }
 }
 
+export async function syncUserAvatarToJoinedServers(
+  uid: string,
+  serverIds: string[],
+  customAvatarUrl: string
+): Promise<void> {
+  const cleanUrl = customAvatarUrl.trim().slice(0, 180000);
+  if (!uid || serverIds.length === 0) return;
+  await Promise.allSettled(
+    serverIds.map((serverId) =>
+      updateDoc(doc(db, 'servers', serverId, 'members', uid), {
+        customAvatarUrl: cleanUrl,
+      })
+    )
+  );
+}
+
 export async function updateServerMemberProfile(input: {
   serverId: string;
   uid: string;
@@ -364,8 +392,10 @@ export async function updateServerMemberProfile(input: {
   serverBio: string;
   serverPronouns?: string;
   serverBannerStyle?: string;
+  serverBannerUrl?: string;
   serverNameplate?: string;
   serverAvatarId?: OrbitAvatarId;
+  serverAvatarUrl?: string;
   avatarFrame?: string;
   avatarDecoration?: string;
 }): Promise<void> {
@@ -383,10 +413,16 @@ export async function updateServerMemberProfile(input: {
       ...(input.serverBannerStyle !== undefined
         ? { serverBannerStyle: input.serverBannerStyle.slice(0, 32) }
         : {}),
+      ...(input.serverBannerUrl !== undefined
+        ? { serverBannerUrl: input.serverBannerUrl.trim().slice(0, 220000) }
+        : {}),
       ...(input.serverNameplate !== undefined
         ? { serverNameplate: input.serverNameplate.slice(0, 32) }
         : {}),
       ...(input.serverAvatarId ? { serverAvatarId: input.serverAvatarId } : {}),
+      ...(input.serverAvatarUrl !== undefined
+        ? { serverAvatarUrl: input.serverAvatarUrl.trim().slice(0, 180000) }
+        : {}),
       ...(input.avatarFrame ? { avatarFrame: input.avatarFrame.slice(0, 32) } : {}),
       ...(input.avatarDecoration !== undefined
         ? { avatarDecoration: input.avatarDecoration.slice(0, 32) }
@@ -577,6 +613,7 @@ export async function ensureOrbitStarterHubs(profile: UserPublicProfile): Promis
         username: profile.username,
         displayName: profile.displayName,
         avatarId: profile.avatarId,
+        customAvatarUrl: profile.customAvatarUrl || '',
         avatarFrame: profile.avatarFrame || 'orbit_pulse',
         status: profile.status,
         role: 'owner',
@@ -733,6 +770,7 @@ export async function ensureOrbitStarterHubs(profile: UserPublicProfile): Promis
           username: profile.username,
           displayName: profile.displayName,
           avatarId: profile.avatarId,
+          customAvatarUrl: profile.customAvatarUrl || '',
           avatarFrame: profile.avatarFrame || 'orbit_pulse',
           status: profile.status,
           role: serverData.ownerUid === profile.uid ? 'owner' : 'member',
@@ -894,11 +932,17 @@ export async function createOrbitServerWithTemplate(input: {
   name: string;
   template: OrbitServerTemplateId;
   isDiscoverable?: boolean;
+  iconUrl?: string;
+  bannerStyle?: string;
+  bannerUrl?: string;
 }): Promise<string> {
   const serverId = `srv-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const inviteCode = `ORB${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
   const preset = getServerTemplatePreset(input.template);
   const initials = buildServerInitials(input.name);
+  const cleanIconUrl = input.iconUrl ? input.iconUrl.trim().slice(0, 180000) : '';
+  const cleanBannerUrl = input.bannerUrl ? input.bannerUrl.trim().slice(0, 220000) : '';
+  const cleanBannerStyle = input.bannerStyle ? input.bannerStyle.slice(0, 32) : 'nebula';
   const now = serverTimestamp();
 
   const batch = writeBatch(db);
@@ -909,10 +953,15 @@ export async function createOrbitServerWithTemplate(input: {
     name: input.name.trim(),
     initials,
     iconColor: preset.color,
+    ...(cleanIconUrl ? { iconUrl: cleanIconUrl } : {}),
+    bannerStyle: cleanBannerStyle,
+    ...(cleanBannerUrl ? { bannerUrl: cleanBannerUrl } : {}),
     template: input.template,
     ownerUid: input.profile.uid,
     isDiscoverable: Boolean(input.isDiscoverable),
     isVerified: false,
+    verificationLevel: 'low',
+    defaultNotifications: 'all',
     boostLevel: 0,
     memberCount: 1,
     onlineCount: 1,
@@ -928,6 +977,9 @@ export async function createOrbitServerWithTemplate(input: {
     serverName: input.name.trim(),
     serverInitials: initials,
     iconColor: preset.color,
+    ...(cleanIconUrl ? { iconUrl: cleanIconUrl } : {}),
+    bannerStyle: cleanBannerStyle,
+    ...(cleanBannerUrl ? { bannerUrl: cleanBannerUrl } : {}),
     template: input.template,
     verified: false,
     onlineCount: 1,
@@ -942,6 +994,7 @@ export async function createOrbitServerWithTemplate(input: {
     username: input.profile.username,
     displayName: input.profile.displayName,
     avatarId: input.profile.avatarId,
+    customAvatarUrl: input.profile.customAvatarUrl || '',
     avatarFrame: input.profile.avatarFrame || 'orbit_pulse',
     status: input.profile.status,
     role: 'owner',
@@ -1019,6 +1072,9 @@ export async function createOrbitServerWithTemplate(input: {
     name: input.name.trim(),
     initials,
     iconColor: preset.color,
+    ...(cleanIconUrl ? { iconUrl: cleanIconUrl } : {}),
+    bannerStyle: cleanBannerStyle,
+    ...(cleanBannerUrl ? { bannerUrl: cleanBannerUrl } : {}),
     template: input.template,
     role: 'owner',
     isVerified: false,
@@ -1074,6 +1130,9 @@ export async function createServerInviteWithOptions(input: {
     serverName: input.server.name,
     serverInitials: input.server.initials,
     iconColor: input.server.iconColor,
+    ...(input.server.iconUrl ? { iconUrl: input.server.iconUrl } : {}),
+    ...(input.server.bannerStyle ? { bannerStyle: input.server.bannerStyle } : {}),
+    ...(input.server.bannerUrl ? { bannerUrl: input.server.bannerUrl } : {}),
     template: input.server.template,
     verified: input.server.isVerified,
     onlineCount: input.server.onlineCount,
@@ -1210,6 +1269,7 @@ export async function joinServerViaInvite(
     username: profile.username,
     displayName: profile.displayName,
     avatarId: profile.avatarId,
+    customAvatarUrl: profile.customAvatarUrl || '',
     avatarFrame: profile.avatarFrame || 'orbit_pulse',
     status: profile.status,
     role: 'member',
@@ -1225,6 +1285,9 @@ export async function joinServerViaInvite(
     name: invite.serverName,
     initials: invite.serverInitials,
     iconColor: invite.iconColor,
+    ...(invite.iconUrl ? { iconUrl: invite.iconUrl } : {}),
+    ...(invite.bannerStyle ? { bannerStyle: invite.bannerStyle } : {}),
+    ...(invite.bannerUrl ? { bannerUrl: invite.bannerUrl } : {}),
     template: invite.template,
     role: 'member',
     isVerified: invite.verified,
@@ -1327,6 +1390,7 @@ export async function updateServerChannelSettings(input: {
   topic: string;
   categoryId: string;
   isPrivate: boolean;
+  type?: OrbitChannelType;
   slowmodeSeconds?: number;
   threadAutoArchiveMinutes?: number;
   permissionOverrides?: Record<string, ChannelPermissionOverride>;
@@ -1338,6 +1402,7 @@ export async function updateServerChannelSettings(input: {
       topic: input.topic.trim().slice(0, 1024),
       categoryId: input.categoryId,
       isPrivate: input.isPrivate,
+      ...(input.type !== undefined ? { type: input.type } : {}),
       ...(input.slowmodeSeconds !== undefined
         ? { slowmodeSeconds: Math.max(0, Math.min(3600, Math.round(input.slowmodeSeconds))) }
         : {}),
@@ -1646,6 +1711,11 @@ export async function updateOrbitServerSettings(input: {
   description: string;
   isDiscoverable: boolean;
   iconColor?: string;
+  iconUrl?: string;
+  bannerStyle?: string;
+  bannerUrl?: string;
+  verificationLevel?: 'none' | 'low' | 'medium' | 'high';
+  defaultNotifications?: 'all' | 'mentions';
 }): Promise<void> {
   const path = `servers/${input.serverId}`;
   const cleanName = input.name.trim().slice(0, 48);
@@ -1657,6 +1727,13 @@ export async function updateOrbitServerSettings(input: {
       name: cleanName,
       initials,
       ...(input.iconColor ? { iconColor: input.iconColor } : {}),
+      ...(input.iconUrl !== undefined ? { iconUrl: input.iconUrl.trim().slice(0, 180000) } : {}),
+      ...(input.bannerStyle !== undefined ? { bannerStyle: input.bannerStyle.slice(0, 32) } : {}),
+      ...(input.bannerUrl !== undefined ? { bannerUrl: input.bannerUrl.trim().slice(0, 220000) } : {}),
+      ...(input.verificationLevel !== undefined ? { verificationLevel: input.verificationLevel } : {}),
+      ...(input.defaultNotifications !== undefined
+        ? { defaultNotifications: input.defaultNotifications }
+        : {}),
       description: input.description.trim().slice(0, 240),
       isDiscoverable: input.isDiscoverable,
       updatedAt: now,
@@ -1666,6 +1743,9 @@ export async function updateOrbitServerSettings(input: {
         name: cleanName,
         initials,
         ...(input.iconColor ? { iconColor: input.iconColor } : {}),
+        ...(input.iconUrl !== undefined ? { iconUrl: input.iconUrl.trim().slice(0, 180000) } : {}),
+        ...(input.bannerStyle !== undefined ? { bannerStyle: input.bannerStyle.slice(0, 32) } : {}),
+        ...(input.bannerUrl !== undefined ? { bannerUrl: input.bannerUrl.trim().slice(0, 220000) } : {}),
         updatedAt: now,
       });
     }
@@ -1959,6 +2039,7 @@ export async function createOrGetDmThread(
             username: self.username,
             displayName: self.displayName,
             avatarId: self.avatarId,
+            customAvatarUrl: self.customAvatarUrl || '',
             status: self.status,
             bannerStyle: self.bannerStyle || 'nebula',
             avatarFrame: self.avatarFrame || 'orbit_pulse',
@@ -1968,6 +2049,7 @@ export async function createOrGetDmThread(
             username: peer.username,
             displayName: peer.displayName,
             avatarId: peer.avatarId,
+            customAvatarUrl: peer.customAvatarUrl || '',
             status: peer.status,
             bannerStyle: peer.bannerStyle || 'aurora',
             avatarFrame: peer.avatarFrame || 'orbit_pulse',

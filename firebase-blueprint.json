@@ -30,6 +30,14 @@
           "type": "string",
           "enum": ["eclipse", "horizon", "acoustics", "monogram"]
         },
+        "customAvatarUrl": {
+          "type": "string",
+          "maxLength": 180000
+        },
+        "customBannerUrl": {
+          "type": "string",
+          "maxLength": 220000
+        },
         "status": {
           "type": "string",
           "enum": ["online", "idle", "dnd", "offline"]
@@ -195,6 +203,9 @@
         "name": { "type": "string", "minLength": 2, "maxLength": 48 },
         "initials": { "type": "string", "minLength": 1, "maxLength": 4 },
         "iconColor": { "type": "string", "maxLength": 32 },
+        "iconUrl": { "type": "string", "maxLength": 180000 },
+        "bannerStyle": { "type": "string", "maxLength": 32 },
+        "bannerUrl": { "type": "string", "maxLength": 220000 },
         "template": { "type": "string", "maxLength": 32 },
         "role": { "type": "string", "enum": ["owner", "admin", "member"] },
         "isVerified": { "type": "boolean" },
@@ -248,10 +259,15 @@
         "name": { "type": "string", "minLength": 2, "maxLength": 48 },
         "initials": { "type": "string", "minLength": 1, "maxLength": 4 },
         "iconColor": { "type": "string", "maxLength": 32 },
+        "iconUrl": { "type": "string", "maxLength": 180000 },
+        "bannerStyle": { "type": "string", "maxLength": 32 },
+        "bannerUrl": { "type": "string", "maxLength": 220000 },
         "template": { "type": "string", "maxLength": 32 },
         "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "isDiscoverable": { "type": "boolean" },
         "isVerified": { "type": "boolean" },
+        "verificationLevel": { "type": "string", "enum": ["none", "low", "medium", "high"] },
+        "defaultNotifications": { "type": "string", "enum": ["all", "mentions"] },
         "boostLevel": { "type": "integer" },
         "memberCount": { "type": "integer" },
         "onlineCount": { "type": "integer" },
@@ -276,8 +292,11 @@
         "serverBio": { "type": "string", "maxLength": 160 },
         "serverPronouns": { "type": "string", "maxLength": 32 },
         "serverBannerStyle": { "type": "string", "maxLength": 32 },
+        "serverBannerUrl": { "type": "string", "maxLength": 220000 },
         "serverNameplate": { "type": "string", "maxLength": 32 },
         "serverAvatarId": { "type": "string", "enum": ["eclipse", "horizon", "acoustics", "monogram"] },
+        "serverAvatarUrl": { "type": "string", "maxLength": 180000 },
+        "customAvatarUrl": { "type": "string", "maxLength": 180000 },
         "avatarId": { "type": "string", "enum": ["eclipse", "horizon", "acoustics", "monogram"] },
         "avatarFrame": { "type": "string", "maxLength": 32 },
         "avatarDecoration": { "type": "string", "maxLength": 32 },
@@ -427,6 +446,9 @@
         "serverName": { "type": "string", "minLength": 2, "maxLength": 48 },
         "serverInitials": { "type": "string", "minLength": 1, "maxLength": 4 },
         "iconColor": { "type": "string", "maxLength": 32 },
+        "iconUrl": { "type": "string", "maxLength": 180000 },
+        "bannerStyle": { "type": "string", "maxLength": 32 },
+        "bannerUrl": { "type": "string", "maxLength": 220000 },
         "template": { "type": "string", "maxLength": 32 },
         "verified": { "type": "boolean" },
         "onlineCount": { "type": "integer" },

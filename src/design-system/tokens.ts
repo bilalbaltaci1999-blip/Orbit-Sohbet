@@ -191,8 +191,8 @@ export const SEMANTIC_THEMES: Record<OrbitTokenThemeKey, SemanticColorTokens> = 
 
 export const TYPOGRAPHY_TOKENS = {
   families: {
-    display: '"Plus Jakarta Sans", system-ui, sans-serif',
-    sans: '"DM Sans", system-ui, sans-serif',
+    display: '"Outfit", "Plus Jakarta Sans", system-ui, sans-serif',
+    sans: '"Plus Jakarta Sans", system-ui, sans-serif',
     mono: '"JetBrains Mono", ui-monospace, monospace',
   },
   sizes: {

@@ -868,20 +868,39 @@ export function OrbitMyAccountView({
   return (
     <div className="space-y-6">
       {/* Kompakt Kimlik Özeti */}
-      <Card padding="none" surface="dock" className="overflow-hidden">
-        <div className={`h-20 bg-gradient-to-r ${bannerGrad}`} />
-        <div className="px-4 sm:px-5 pb-4 -mt-7 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+      <Card padding="none" surface="dock" className="overflow-hidden border border-[var(--orb-border-subtle)] shadow-[var(--orb-shadow-2)]">
+        <div className={`relative h-24 bg-gradient-to-r ${bannerGrad} overflow-hidden`}>
+          {profile.customBannerUrl && (
+            <img
+              src={profile.customBannerUrl}
+              alt={`${profile.displayName} afişi`}
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 w-full h-full object-cover"
+            />
+          )}
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-transparent"
+          />
+          <div className="absolute top-2.5 right-3 flex items-center gap-1.5">
+            <Badge tone={user.emailVerified ? 'success' : 'warning'} size="sm">
+              {user.emailVerified ? 'Doğrulanmış Hesap' : 'E-posta Onayı Bekliyor'}
+            </Badge>
+          </div>
+        </div>
+        <div className="px-4 sm:px-5 pb-4 -mt-8 relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div className="flex items-end gap-3.5 min-w-0">
-            <div className="rounded-[var(--orb-radius-xl)] p-1 bg-[var(--orb-bg-primary)] shrink-0">
+            <div className="rounded-[var(--orb-radius-xl)] p-1 bg-[var(--orb-bg-primary)] shadow-[var(--orb-shadow-2)] shrink-0">
               <OrbitAvatar
                 avatarId={profile.avatarId}
+                customUrl={profile.customAvatarUrl}
                 displayName={profile.displayName}
                 size="lg"
                 frame={profile.avatarFrame}
                 decoration={profile.avatarDecoration}
               />
             </div>
-            <div className="pb-0.5 min-w-0">
+            <div className="pb-0.5 min-w-0 space-y-0.5">
               <p className="text-base font-bold text-[var(--orb-text-primary)] truncate">
                 {profile.displayName}
               </p>
@@ -908,9 +927,18 @@ export function OrbitMyAccountView({
         </div>
       </Card>
 
-      {/* Hesap Bilgileri (IMG_1825 drill-down) */}
+      {/* Hesap Bilgileri */}
       <div className="space-y-2">
-        <p className="px-1 text-xs font-semibold text-[var(--orb-text-muted)]">Hesap Bilgileri</p>
+        <div className="px-1 flex items-center justify-between gap-2">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
+              Hesap Bilgileri
+            </p>
+            <p className="text-[11px] text-[var(--orb-text-subtle)]">
+              Kimlik bilgilerini ve iletişim adresini buradan doğrudan güncelleyebilirsin.
+            </p>
+          </div>
+        </div>
         {fieldNotice && (
           <div
             role="status"
@@ -940,9 +968,16 @@ export function OrbitMyAccountView({
                 setDraftUsername(profile.username);
                 setEditingField(editingField === 'username' ? null : 'username');
               }}
-              className="min-h-[48px] w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[var(--orb-bg-hover)] cursor-pointer transition-colors"
+              className="min-h-[50px] w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[var(--orb-bg-hover)] cursor-pointer transition-colors"
             >
-              <span className="text-sm font-medium text-[var(--orb-text-primary)]">Kullanıcı Adı</span>
+              <div className="text-left">
+                <span className="text-sm font-semibold text-[var(--orb-text-primary)] block">
+                  Kullanıcı Adı
+                </span>
+                <span className="text-[11px] text-[var(--orb-text-subtle)]">
+                  Benzersiz @etiketin ve arkadaşlık adresin
+                </span>
+              </div>
               <span className="inline-flex items-center gap-2 text-xs font-mono text-[var(--orb-text-muted)] truncate">
                 <span>@{profile.username}</span>
                 <Icon icon={ChevronRight} size="sm" tone="muted" />
@@ -951,7 +986,7 @@ export function OrbitMyAccountView({
             {editingField === 'username' && (
               <form
                 onSubmit={handleSaveInlineField}
-                className="px-4 pb-3 pt-1 flex gap-2 border-t border-[var(--orb-divider)]"
+                className="px-4 pb-3 pt-2 flex gap-2 bg-[var(--orb-bg-primary)]/40 border-t border-[var(--orb-divider)]"
               >
                 <Input
                   type="text"
@@ -977,9 +1012,16 @@ export function OrbitMyAccountView({
                 setDraftDisplayName(profile.displayName);
                 setEditingField(editingField === 'displayName' ? null : 'displayName');
               }}
-              className="min-h-[48px] w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[var(--orb-bg-hover)] cursor-pointer transition-colors"
+              className="min-h-[50px] w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[var(--orb-bg-hover)] cursor-pointer transition-colors"
             >
-              <span className="text-sm font-medium text-[var(--orb-text-primary)]">Görünen Ad</span>
+              <div className="text-left">
+                <span className="text-sm font-semibold text-[var(--orb-text-primary)] block">
+                  Görünen Ad
+                </span>
+                <span className="text-[11px] text-[var(--orb-text-subtle)]">
+                  Sohbetlerde ve profil kartlarında öne çıkan ismin
+                </span>
+              </div>
               <span className="inline-flex items-center gap-2 text-xs text-[var(--orb-text-muted)] truncate">
                 <span>{profile.displayName}</span>
                 <Icon icon={ChevronRight} size="sm" tone="muted" />
@@ -988,7 +1030,7 @@ export function OrbitMyAccountView({
             {editingField === 'displayName' && (
               <form
                 onSubmit={handleSaveInlineField}
-                className="px-4 pb-3 pt-1 flex gap-2 border-t border-[var(--orb-divider)]"
+                className="px-4 pb-3 pt-2 flex gap-2 bg-[var(--orb-bg-primary)]/40 border-t border-[var(--orb-divider)]"
               >
                 <Input
                   type="text"
@@ -1014,7 +1056,7 @@ export function OrbitMyAccountView({
               }}
               className="flex-1 min-w-0 text-left flex items-center justify-between gap-3 py-0.5 hover:opacity-85 cursor-pointer"
             >
-              <span className="text-sm font-medium text-[var(--orb-text-primary)] inline-flex items-center gap-2 shrink-0">
+              <span className="text-sm font-semibold text-[var(--orb-text-primary)] inline-flex items-center gap-2 shrink-0">
                 <span>E-posta</span>
                 <Badge tone={user.emailVerified ? 'success' : 'warning'} size="sm">
                   {user.emailVerified ? 'Doğrulandı' : 'Doğrula'}
@@ -1050,7 +1092,7 @@ export function OrbitMyAccountView({
                 }}
                 className="flex-1 min-w-0 text-left flex items-center justify-between gap-3 py-0.5 hover:opacity-85 cursor-pointer"
               >
-                <span className="text-sm font-medium text-[var(--orb-text-primary)]">Doğum Tarihi</span>
+                <span className="text-sm font-semibold text-[var(--orb-text-primary)]">Doğum Tarihi</span>
                 <span className="inline-flex items-center gap-1.5 text-xs font-mono text-[var(--orb-text-muted)]">
                   <span>
                     {revealBirthDate
@@ -1071,7 +1113,7 @@ export function OrbitMyAccountView({
             {editingField === 'birthDate' && (
               <form
                 onSubmit={handleSaveInlineField}
-                className="px-4 pb-3 pt-2 border-t border-[var(--orb-divider)] grid grid-cols-3 sm:grid-cols-4 gap-2"
+                className="px-4 pb-3 pt-2 border-t border-[var(--orb-divider)] bg-[var(--orb-bg-primary)]/40 grid grid-cols-3 sm:grid-cols-4 gap-2"
               >
                 <Select
                   size="sm"
@@ -1113,7 +1155,7 @@ export function OrbitMyAccountView({
           {/* Kayıt & Davet Kodu */}
           <div className="px-4 py-3 flex items-center justify-between gap-3">
             <div className="space-y-0.5 min-w-0">
-              <p className="text-xs text-[var(--orb-text-muted)]">Kayıt Tarihi &amp; Kimlik</p>
+              <p className="text-xs font-medium text-[var(--orb-text-muted)]">Kayıt Tarihi &amp; Kimlik</p>
               <p className="text-xs text-[var(--orb-text-primary)]">
                 {createdAtLabel} ·{' '}
                 {privateAccount?.authProvider === 'google' ? 'Google OAuth' : 'E-posta & Şifre'}
@@ -1141,11 +1183,16 @@ export function OrbitMyAccountView({
         </Card>
       </div>
 
-      {/* Hesabına nasıl giriş yapıyorsun (IMG_1825) */}
+      {/* Güvenlik & Giriş Yöntemleri */}
       <div className="space-y-2">
-        <p className="px-1 text-xs font-semibold text-[var(--orb-text-muted)]">
-          Hesabına nasıl giriş yapıyorsun
-        </p>
+        <div className="px-1">
+          <p className="text-xs font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
+            Güvenlik ve Giriş Yöntemleri
+          </p>
+          <p className="text-[11px] text-[var(--orb-text-subtle)]">
+            Şifre güvenliği, bağlı giriş sağlayıcıları ve doğrulama kanalları
+          </p>
+        </div>
         <Card padding="none" surface="dock" className="divide-y divide-[var(--orb-divider)] overflow-hidden">
           <button
             type="button"
@@ -1154,12 +1201,19 @@ export function OrbitMyAccountView({
               setResetEmailNotice(null);
               setSubView('password');
             }}
-            className="min-h-[48px] w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[var(--orb-bg-hover)] cursor-pointer transition-colors"
+            className="min-h-[50px] w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[var(--orb-bg-hover)] cursor-pointer transition-colors"
           >
-            <span className="inline-flex items-center gap-2.5 text-sm font-medium text-[var(--orb-text-primary)]">
+            <div className="inline-flex items-center gap-2.5 text-left">
               <Icon icon={Lock} size="sm" tone="accent" />
-              <span>Şifre</span>
-            </span>
+              <div>
+                <span className="text-sm font-semibold text-[var(--orb-text-primary)] block">
+                  Şifre Yönetimi
+                </span>
+                <span className="text-[11px] text-[var(--orb-text-subtle)]">
+                  {hasPasswordProvider ? 'Mevcut şifreni güvenle değiştir' : 'Hesabına şifre ekle'}
+                </span>
+              </div>
+            </div>
             <span className="inline-flex items-center gap-2 text-xs text-[var(--orb-text-muted)]">
               <span>{hasPasswordProvider ? 'Güncelle' : 'Şifre Oluştur'}</span>
               <Icon icon={ChevronRight} size="sm" tone="muted" />
@@ -1168,7 +1222,7 @@ export function OrbitMyAccountView({
 
           <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-0.5 min-w-0">
-              <p className="text-sm font-medium text-[var(--orb-text-primary)] inline-flex items-center gap-2">
+              <p className="text-sm font-semibold text-[var(--orb-text-primary)] inline-flex items-center gap-2">
                 <Icon icon={UserCheck} size="sm" tone="success" />
                 <span>Google Hesabı Bağlantısı</span>
               </p>
@@ -1202,7 +1256,7 @@ export function OrbitMyAccountView({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-0.5 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <p className="text-sm font-medium text-[var(--orb-text-primary)] inline-flex items-center gap-2">
+                    <p className="text-sm font-semibold text-[var(--orb-text-primary)] inline-flex items-center gap-2">
                       <Icon icon={Mail} size="sm" tone="accent" />
                       <span>SMTP E-posta Servisi</span>
                     </p>
@@ -1243,20 +1297,29 @@ export function OrbitMyAccountView({
         </Card>
       </div>
 
-      {/* Hesap Durumu */}
+      {/* Hesap Durumu & Gizlilik */}
       <div className="space-y-2">
-        <p className="px-1 text-xs font-semibold text-[var(--orb-text-muted)]">Hesap Durumu</p>
+        <p className="px-1 text-xs font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
+          Hesap Durumu ve Gizlilik
+        </p>
         <Card padding="none" surface="dock" className="overflow-hidden">
           <button
             type="button"
             onClick={onGoToPrivacy}
-            className="min-h-[48px] w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[var(--orb-bg-hover)] cursor-pointer transition-colors"
+            className="min-h-[50px] w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[var(--orb-bg-hover)] cursor-pointer transition-colors"
           >
-            <span className="inline-flex items-center gap-2.5 text-sm font-medium text-[var(--orb-text-primary)]">
+            <div className="inline-flex items-center gap-2.5 text-left">
               <Icon icon={ShieldCheck} size="sm" tone="success" />
-              <span>Hesap Durumu</span>
-            </span>
-            <span className="inline-flex items-center gap-2 text-xs text-[var(--orb-success-text)] font-medium">
+              <div>
+                <span className="text-sm font-semibold text-[var(--orb-text-primary)] block">
+                  Hesap Durumu &amp; Veri İzinleri
+                </span>
+                <span className="text-[11px] text-[var(--orb-text-subtle)]">
+                  DM güvenliği ve veri gizliliği tercihlerini incele
+                </span>
+              </div>
+            </div>
+            <span className="inline-flex items-center gap-2 text-xs text-[var(--orb-success-text)] font-semibold">
               <span>Gayet iyi</span>
               <Icon icon={ChevronRight} size="sm" tone="muted" />
             </span>
@@ -1264,9 +1327,16 @@ export function OrbitMyAccountView({
         </Card>
       </div>
 
-      {/* Hesap Yönetimi (IMG_1825 / IMG_1829 / IMG_1830) */}
+      {/* Hesap Yönetimi */}
       <div className="space-y-2">
-        <p className="px-1 text-xs font-semibold text-[var(--orb-text-muted)]">Hesap Yönetimi</p>
+        <div className="px-1">
+          <p className="text-xs font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
+            Hesap Yönetimi
+          </p>
+          <p className="text-[11px] text-[var(--orb-text-subtle)]">
+            Hesabı geçici olarak dondurma veya kalıcı olarak kaldırma işlemleri
+          </p>
+        </div>
         <Card padding="none" surface="dock" className="divide-y divide-[var(--orb-divider)] overflow-hidden">
           <button
             type="button"

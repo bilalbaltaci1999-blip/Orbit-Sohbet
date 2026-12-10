@@ -842,3 +842,15 @@ export function validateReminderNote(note: string): string | null {
   return null;
 }
 
+export function validateProfileImageDataOrUrl(value: string, maxChars = 180000): string | null {
+  const clean = value.trim();
+  if (!clean) return null;
+  if (clean.length > maxChars) {
+    return `Görsel boyutu sınırı aşıyor (en fazla ~${Math.round(maxChars / 1370)} KB).`;
+  }
+  if (!clean.startsWith('data:image/') && !/^https:\/\/[^\s]+$/i.test(clean)) {
+    return 'Görsel yalnızca PNG/JPG/WEBP veri URI veya https:// bağlantısı olabilir.';
+  }
+  return null;
+}
+

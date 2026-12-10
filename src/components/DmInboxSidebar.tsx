@@ -277,6 +277,7 @@ export function DmInboxSidebar({
                     >
                       <OrbitAvatar
                         avatarId={meta.avatarId}
+                        customUrl={meta.customAvatarUrl}
                         displayName={meta.displayName}
                         size="sm"
                         frame={meta.avatarFrame}
@@ -432,6 +433,7 @@ export function DmInboxSidebar({
                   <div className="relative shrink-0">
                     <OrbitAvatar
                       avatarId={meta.avatarId}
+                      customUrl={meta.customAvatarUrl}
                       displayName={meta.displayName}
                       size="sm"
                       frame={meta.avatarFrame}
@@ -595,6 +597,7 @@ export function DmInboxSidebar({
                       >
                         <OrbitAvatar
                           avatarId={p?.avatarId || 'eclipse'}
+                          customUrl={p?.customAvatarUrl}
                           displayName={p?.displayName || item.targetUid.slice(0, 6)}
                           size="sm"
                           frame={p?.avatarFrame}

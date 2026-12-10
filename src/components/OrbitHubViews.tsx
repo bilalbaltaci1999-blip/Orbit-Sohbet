@@ -45,19 +45,20 @@ import {
   submitBetaFeedback,
   updateUserEconomyOrCosmetic,
 } from '../lib/orbitFirestore';
-import type {
-  BetaCohortStats,
-  BetaFeedbackCategory,
-  BetaFeedbackItem,
-  OrbitServer,
-  UserPublicProfile,
+import {
+  ORBIT_BANNER_PRESETS,
+  type BetaCohortStats,
+  type BetaFeedbackCategory,
+  type BetaFeedbackItem,
+  type OrbitServer,
+  type UserPublicProfile,
 } from '../lib/orbitTypes';
 import {
   formatOrbsBalance,
   ORBIT_LIMITS,
   validateFeedbackInput,
 } from '../lib/orbitValidation';
-import { OrbitAvatar, OrbitBetaEmblem, OrbitalGeometryRings } from './OrbitBrand';
+import { OrbitAvatar, OrbitBetaEmblem } from './OrbitBrand';
 import { OrbitEmptyState, OrbitSearchEmptyState } from './OrbitStateViews';
 import { OrbitBetaBadgeModal } from './modals/OrbitBetaBadgeModal';
 
@@ -372,66 +373,97 @@ export function OrbitHubViews({
                     {filteredDiscover.map((srv) => {
                       const joined = joinedServerIds.includes(srv.id);
                       const isBusy = joiningServerId === srv.id;
+                      const bannerGrad =
+                        ORBIT_BANNER_PRESETS.find((b) => b.id === srv.bannerStyle)?.grad ||
+                        srv.iconColor;
                       return (
                         <Card
                           key={srv.id}
-                          padding="md"
+                          padding="none"
                           surface="surface"
-                          className="flex flex-col justify-between gap-4"
+                          className="overflow-hidden flex flex-col justify-between"
                         >
-                          <div className="space-y-3">
-                            <div className="flex items-center gap-3.5">
-                              <div
-                                className={`w-12 h-12 rounded-[var(--orb-radius-lg)] bg-gradient-to-br ${srv.iconColor} flex items-center justify-center text-base font-bold text-white shrink-0`}
-                              >
-                                {srv.initials}
-                              </div>
-                              <div className="min-w-0">
-                                <h3 className="text-base font-bold text-[var(--orb-text-primary)] truncate inline-flex items-center gap-1.5">
-                                  {srv.isVerified && (
-                                    <Icon icon={BadgeCheck} size="sm" tone="accent" className="shrink-0" />
-                                  )}
-                                  <span>{srv.name}</span>
-                                </h3>
-                                <p className="text-xs text-[var(--orb-text-muted)] tabular-nums">
-                                  {srv.onlineCount.toLocaleString('tr-TR')} Çevrim içi ·{' '}
-                                  {srv.memberCount.toLocaleString('tr-TR')} Üye
-                                </p>
-                              </div>
+                          <div>
+                            <div className={`relative h-20 bg-gradient-to-br ${bannerGrad} overflow-hidden`}>
+                              {srv.bannerUrl && (
+                                <img
+                                  src={srv.bannerUrl}
+                                  alt={`${srv.name} afişi`}
+                                  referrerPolicy="no-referrer"
+                                  className="absolute inset-0 w-full h-full object-cover"
+                                />
+                              )}
+                              <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/10" />
                             </div>
-                            <p className="text-xs text-[var(--orb-text-muted)] leading-relaxed">
-                              {srv.description}
-                            </p>
+                            <div className="px-4 pb-4 -mt-6 relative z-10 space-y-3">
+                              <div className="flex items-end gap-3">
+                                <div
+                                  className={`w-12 h-12 rounded-[var(--orb-radius-lg)] bg-gradient-to-br ${srv.iconColor} ring-4 ring-[var(--orb-bg-surface)] flex items-center justify-center text-base font-bold text-white shrink-0 overflow-hidden shadow-[var(--orb-shadow-2)]`}
+                                >
+                                  {srv.iconUrl ? (
+                                    <img
+                                      src={srv.iconUrl}
+                                      alt={srv.name}
+                                      referrerPolicy="no-referrer"
+                                      className="w-full h-full object-cover"
+                                    />
+                                  ) : (
+                                    srv.initials
+                                  )}
+                                </div>
+                                <div className="min-w-0 pb-0.5">
+                                  <h3 className="text-base font-bold text-[var(--orb-text-primary)] truncate inline-flex items-center gap-1.5 max-w-full">
+                                    {srv.isVerified && (
+                                      <Icon icon={BadgeCheck} size="sm" tone="accent" className="shrink-0" />
+                                    )}
+                                    <span className="truncate">{srv.name}</span>
+                                  </h3>
+                                  <p className="text-xs text-[var(--orb-text-muted)] tabular-nums">
+                                    {srv.onlineCount.toLocaleString('tr-TR')} Çevrim içi ·{' '}
+                                    {srv.memberCount.toLocaleString('tr-TR')} Üye
+                                  </p>
+                                </div>
+                              </div>
+                              <p className="text-xs text-[var(--orb-text-muted)] leading-relaxed line-clamp-2">
+                                {srv.description}
+                              </p>
+                            </div>
                           </div>
 
-                          <Button
-                            variant={joined ? 'secondary' : 'primary'}
-                            size="sm"
-                            loading={isBusy}
-                            onClick={() => {
-                              if (joined) {
-                                onEnterServer(srv.id);
-                              } else {
-                                setJoiningServerId(srv.id);
-                                void joinServerViaInvite(profile, {
-                                  code: srv.inviteCode,
-                                  serverId: srv.id,
-                                  serverName: srv.name,
-                                  serverInitials: srv.initials,
-                                  iconColor: srv.iconColor,
-                                  template: srv.template,
-                                  verified: srv.isVerified,
-                                  onlineCount: srv.onlineCount,
-                                  memberCount: srv.memberCount,
-                                  createdBy: srv.ownerUid,
-                                })
-                                  .then(() => onEnterServer(srv.id))
-                                  .finally(() => setJoiningServerId(null));
-                              }
-                            }}
-                          >
-                            {isBusy ? 'Katılınıyor...' : joined ? 'Sunucuyu Aç' : 'Topluluğa Katıl'}
-                          </Button>
+                          <div className="px-4 pb-4">
+                            <Button
+                              variant={joined ? 'secondary' : 'primary'}
+                              size="sm"
+                              fullWidth
+                              loading={isBusy}
+                              onClick={() => {
+                                if (joined) {
+                                  onEnterServer(srv.id);
+                                } else {
+                                  setJoiningServerId(srv.id);
+                                  void joinServerViaInvite(profile, {
+                                    code: srv.inviteCode,
+                                    serverId: srv.id,
+                                    serverName: srv.name,
+                                    serverInitials: srv.initials,
+                                    iconColor: srv.iconColor,
+                                    iconUrl: srv.iconUrl,
+                                    bannerStyle: srv.bannerStyle,
+                                    bannerUrl: srv.bannerUrl,
+                                    template: srv.template,
+                                    verified: srv.isVerified,
+                                    onlineCount: srv.onlineCount,
+                                    memberCount: srv.memberCount,
+                                    createdBy: srv.ownerUid,
+                                  })
+                                    .then(() => onEnterServer(srv.id))
+                                    .finally(() => setJoiningServerId(null));
+                                }
+                              }}
+                            >
+                              {isBusy ? 'Katılınıyor...' : joined ? 'Sunucuyu Aç' : 'Topluluğa Katıl'}
+                            </Button>
+                          </div>
                         </Card>
                       );
                     })}
@@ -515,6 +547,7 @@ export function OrbitHubViews({
                         <div className="flex items-center gap-3 min-w-0">
                           <OrbitAvatar
                             avatarId={profile.avatarId}
+                            customUrl={profile.customAvatarUrl}
                             displayName={profile.displayName}
                             size="md"
                             frame={frame.id}
@@ -601,7 +634,10 @@ export function OrbitHubViews({
                 surface="surface"
                 className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 relative overflow-hidden"
               >
-                <OrbitalGeometryRings className="absolute -right-24 -top-24 w-72 h-72 opacity-40" />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -right-12 -top-12 w-64 h-64 rounded-full bg-[radial-gradient(circle,var(--orb-accent-soft)_0%,transparent_70%)] opacity-45"
+                />
                 <div className="space-y-2 relative z-10">
                   <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--orb-warning-text)]">
                     <Icon icon={Wallet} size="sm" tone="warning" />
@@ -644,11 +680,15 @@ export function OrbitHubViews({
           {mode === 'beta' && (
             <div className="space-y-7">
               <Card padding="lg" surface="surface" className="space-y-5 relative overflow-hidden">
-                <OrbitalGeometryRings className="absolute -top-24 -right-24 w-72 h-72 opacity-40" />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-12 -right-12 w-64 h-64 rounded-full bg-[radial-gradient(circle,var(--orb-accent-soft)_0%,transparent_70%)] opacity-45"
+                />
                 <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
                   <div className="flex items-center gap-4">
                     <OrbitAvatar
                       avatarId={profile.avatarId}
+                      customUrl={profile.customAvatarUrl}
                       displayName={profile.displayName}
                       size="lg"
                       frame={profile.avatarFrame}

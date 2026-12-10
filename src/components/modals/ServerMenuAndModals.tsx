@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  BadgeCheck,
   Bell,
   BellOff,
   CalendarPlus,
+  Camera,
   Check,
   Clock,
   Copy,
@@ -28,6 +30,7 @@ import {
   Settings,
   Shield,
   ShieldAlert,
+  ShieldCheck,
   Smile,
   Sparkles,
   Star,
@@ -54,7 +57,11 @@ import {
   Textarea,
 } from '../../design-system';
 import { auth } from '../../lib/firebase';
-import { compressImageFileToDataUrl } from '../../lib/orbitMediaUtils';
+import {
+  compressAvatarFileToDataUrl,
+  compressBannerFileToDataUrl,
+  compressImageFileToDataUrl,
+} from '../../lib/orbitMediaUtils';
 import {
   fetchSmtpStatus,
   sendSmtpServerInvite,
@@ -250,17 +257,48 @@ export function ServerMenuSheet({
         aria-hidden="true"
       />
 
+      {/* Server Cover Banner (when set) */}
+      {(server.bannerUrl || server.bannerStyle) && (
+        <div
+          className={`relative -mx-4 -mt-4 h-20 bg-gradient-to-br ${
+            ORBIT_BANNER_PRESETS.find((b) => b.id === server.bannerStyle)?.grad || server.iconColor
+          } overflow-hidden`}
+        >
+          {server.bannerUrl && (
+            <img
+              src={server.bannerUrl}
+              alt={`${server.name} sunucu afişi`}
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 w-full h-full object-cover"
+            />
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/25 to-transparent" />
+        </div>
+      )}
+
       {/* Header */}
-      <div className="flex items-start justify-between gap-3">
+      <div className={`flex items-start justify-between gap-3 ${server.bannerUrl || server.bannerStyle ? '-mt-7 relative z-10' : ''}`}>
         <div className="flex items-start gap-3 min-w-0">
           <div
-            className={`w-12 h-12 rounded-[var(--orb-radius-xl)] bg-gradient-to-br ${server.iconColor} flex items-center justify-center text-sm font-bold text-[var(--orb-text-on-accent)] shrink-0 shadow-[var(--orb-shadow-2)]`}
+            className={`w-12 h-12 rounded-[var(--orb-radius-xl)] bg-gradient-to-br ${server.iconColor} flex items-center justify-center text-sm font-bold text-[var(--orb-text-on-accent)] shrink-0 shadow-[var(--orb-shadow-2)] overflow-hidden ring-2 ring-[var(--orb-bg-surface)]`}
           >
-            {server.initials}
+            {server.iconUrl ? (
+              <img
+                src={server.iconUrl}
+                alt={server.name}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              server.initials
+            )}
           </div>
-          <div className="min-w-0 space-y-1">
-            <h2 className="text-base font-bold text-[var(--orb-text-primary)] truncate">
-              {server.name}
+          <div className="min-w-0 space-y-1 pt-1">
+            <h2 className="text-base font-bold text-[var(--orb-text-primary)] truncate inline-flex items-center gap-1.5 max-w-full">
+              {server.isVerified && (
+                <Icon icon={BadgeCheck} size="sm" tone="accent" className="shrink-0" />
+              )}
+              <span className="truncate">{server.name}</span>
             </h2>
             <div className="flex items-center gap-2 flex-wrap text-xs text-[var(--orb-text-muted)] tabular-nums">
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--orb-radius-md)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] text-[11px] font-medium text-[var(--orb-text-primary)]">
@@ -604,11 +642,15 @@ export function ServerProfileModal({
   const [serverPronouns, setServerPronouns] = useState('');
   const [serverBio, setServerBio] = useState('');
   const [serverAvatarId, setServerAvatarId] = useState<OrbitAvatarId>(profile.avatarId);
+  const [serverAvatarUrl, setServerAvatarUrl] = useState('');
   const [serverBannerStyle, setServerBannerStyle] = useState('nebula');
+  const [serverBannerUrl, setServerBannerUrl] = useState('');
   const [serverNameplate, setServerNameplate] = useState('none');
   const [avatarDecoration, setAvatarDecoration] = useState('none');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const avatarFileRef = useRef<HTMLInputElement | null>(null);
+  const bannerFileRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -617,7 +659,9 @@ export function ServerProfileModal({
     setServerPronouns(member?.serverPronouns || '');
     setServerBio(member?.serverBio || '');
     setServerAvatarId(member?.serverAvatarId || member?.avatarId || profile.avatarId);
+    setServerAvatarUrl(member?.serverAvatarUrl || '');
     setServerBannerStyle(member?.serverBannerStyle || profile.bannerStyle || 'nebula');
+    setServerBannerUrl(member?.serverBannerUrl || '');
     setServerNameplate(member?.serverNameplate || 'none');
     setAvatarDecoration(member?.avatarDecoration || profile.avatarDecoration || 'none');
     setError(null);
@@ -632,6 +676,35 @@ export function ServerProfileModal({
   const bannerGrad =
     ORBIT_BANNER_PRESETS.find((b) => b.id === serverBannerStyle)?.grad ||
     ORBIT_BANNER_PRESETS[0].grad;
+
+  const effectivePreviewBanner = serverBannerUrl || profile.customBannerUrl || '';
+  const effectivePreviewAvatar = serverAvatarUrl || profile.customAvatarUrl || '';
+
+  const handleUploadAvatar = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError(null);
+    try {
+      const dataUrl = await compressAvatarFileToDataUrl(file);
+      setServerAvatarUrl(dataUrl);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Sunucu profil fotoğrafı yüklenemedi.');
+    }
+  };
+
+  const handleUploadBanner = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError(null);
+    try {
+      const dataUrl = await compressBannerFileToDataUrl(file);
+      setServerBannerUrl(dataUrl);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Sunucu profil afişi yüklenemedi.');
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -651,7 +724,9 @@ export function ServerProfileModal({
         serverPronouns,
         serverBio,
         serverAvatarId,
+        serverAvatarUrl,
         serverBannerStyle,
+        serverBannerUrl,
         serverNameplate,
         avatarDecoration,
       });
@@ -667,6 +742,21 @@ export function ServerProfileModal({
   return (
     <Modal open={open} onClose={onClose} size="md" title={`${server.name} · Sunucu Profili`}>
       <form onSubmit={handleSave} className="space-y-4">
+        <input
+          ref={avatarFileRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif"
+          onChange={(e) => void handleUploadAvatar(e)}
+          className="hidden"
+        />
+        <input
+          ref={bannerFileRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif"
+          onChange={(e) => void handleUploadBanner(e)}
+          className="hidden"
+        />
+
         {error && (
           <div
             role="alert"
@@ -678,13 +768,22 @@ export function ServerProfileModal({
         )}
 
         <div className="rounded-[var(--orb-radius-xl)] border border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)] overflow-hidden">
-          <div className={`h-16 bg-gradient-to-br ${bannerGrad} relative`}>
-            <div className="absolute inset-0 bg-gradient-to-t from-[var(--orb-backdrop)] to-transparent" />
+          <div className={`h-20 bg-gradient-to-br ${bannerGrad} relative overflow-hidden`}>
+            {effectivePreviewBanner && (
+              <img
+                src={effectivePreviewBanner}
+                alt="Sunucu profil afişi önizleme"
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+            )}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/10" />
           </div>
-          <div className="px-4 pb-3.5 -mt-6 relative flex items-end gap-3">
-            <div className="p-1 rounded-full bg-[var(--orb-bg-dock)] shrink-0">
+          <div className="px-4 pb-3.5 -mt-7 relative flex items-end gap-3">
+            <div className="p-1 rounded-[var(--orb-radius-xl)] bg-[var(--orb-bg-dock)] shrink-0">
               <OrbitAvatar
                 avatarId={serverAvatarId}
+                customUrl={effectivePreviewAvatar}
                 displayName={nickname.trim() || profile.displayName}
                 size="lg"
                 frame={member?.avatarFrame || profile.avatarFrame}
@@ -718,6 +817,57 @@ export function ServerProfileModal({
           )}
         </div>
 
+        {/* Custom Server Photo & Banner Controls */}
+        <Card surface="dock" padding="sm" elevation={0} className="space-y-3">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
+            Sunucuya Özel Fotoğraf &amp; Afiş
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                fullWidth
+                leftIcon={Camera}
+                onClick={() => avatarFileRef.current?.click()}
+              >
+                {serverAvatarUrl ? 'Fotoğrafı Değiştir' : 'Fotoğraf Yükle'}
+              </Button>
+              {serverAvatarUrl && (
+                <IconButton
+                  icon={Trash2}
+                  label="Özel sunucu fotoğrafını kaldır"
+                  size="sm"
+                  tone="danger"
+                  onClick={() => setServerAvatarUrl('')}
+                />
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                fullWidth
+                leftIcon={ImageIcon}
+                onClick={() => bannerFileRef.current?.click()}
+              >
+                {serverBannerUrl ? 'Afişi Değiştir' : 'Afiş Yükle'}
+              </Button>
+              {serverBannerUrl && (
+                <IconButton
+                  icon={Trash2}
+                  label="Özel sunucu afişini kaldır"
+                  size="sm"
+                  tone="danger"
+                  onClick={() => setServerBannerUrl('')}
+                />
+              )}
+            </div>
+          </div>
+        </Card>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Input
             id="srv-prof-nick"
@@ -749,7 +899,7 @@ export function ServerProfileModal({
 
         <div className="space-y-2">
           <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
-            Sunucuya Özel Avatar
+            Varsayılan Avatar Seçimi
           </p>
           <div className="grid grid-cols-4 gap-2">
             {(
@@ -760,13 +910,16 @@ export function ServerProfileModal({
                 { id: 'monogram' as const, label: 'Monogram' },
               ]
             ).map((opt) => {
-              const selected = serverAvatarId === opt.id;
+              const selected = serverAvatarId === opt.id && !serverAvatarUrl;
               return (
                 <button
                   key={opt.id}
                   type="button"
                   aria-pressed={selected}
-                  onClick={() => setServerAvatarId(opt.id)}
+                  onClick={() => {
+                    setServerAvatarId(opt.id);
+                    setServerAvatarUrl('');
+                  }}
                   className={`p-2 rounded-[var(--orb-radius-lg)] border flex flex-col items-center gap-1.5 cursor-pointer transition-colors ${
                     selected
                       ? 'border-[var(--orb-accent)] bg-[var(--orb-accent-soft)]'
@@ -881,10 +1034,15 @@ export function ServerSettingsModal({
   onLeftServer: () => void;
   onToast: (msg: string) => void;
 }) {
-  const [activeTab, setActiveTab] = useState<'genel' | 'davetler' | 'emojiler'>('genel');
+  const [activeTab, setActiveTab] = useState<'genel' | 'guvenlik' | 'davetler' | 'emojiler'>('genel');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [iconColor, setIconColor] = useState('');
+  const [iconUrl, setIconUrl] = useState('');
+  const [bannerStyle, setBannerStyle] = useState('nebula');
+  const [bannerUrl, setBannerUrl] = useState('');
+  const [verificationLevel, setVerificationLevel] = useState<'none' | 'low' | 'medium' | 'high'>('low');
+  const [defaultNotifications, setDefaultNotifications] = useState<'all' | 'mentions'>('all');
   const [isDiscoverable, setIsDiscoverable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -896,6 +1054,9 @@ export function ServerSettingsModal({
     type: 'success' | 'error';
     text: string;
   } | null>(null);
+
+  const iconFileRef = useRef<HTMLInputElement | null>(null);
+  const bannerFileRef = useRef<HTMLInputElement | null>(null);
 
   // Custom invite creation state
   const [expiresHours, setExpiresHours] = useState('24');
@@ -917,6 +1078,11 @@ export function ServerSettingsModal({
     setName(server.name);
     setDescription(server.description || '');
     setIconColor(server.iconColor || SERVER_ICON_PRESETS[0].id);
+    setIconUrl(server.iconUrl || '');
+    setBannerStyle(server.bannerStyle || 'nebula');
+    setBannerUrl(server.bannerUrl || '');
+    setVerificationLevel(server.verificationLevel || 'low');
+    setDefaultNotifications(server.defaultNotifications || 'all');
     setIsDiscoverable(server.isDiscoverable);
     setError(null);
     setBusy(false);
@@ -943,8 +1109,38 @@ export function ServerSettingsModal({
   const allowInvites = isOwner || canManageInvites;
   const allowEmojis = isOwner || canManageEmojis;
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const currentBannerGrad =
+    ORBIT_BANNER_PRESETS.find((b) => b.id === bannerStyle)?.grad ||
+    ORBIT_BANNER_PRESETS[0].grad;
+
+  const handlePickServerIcon = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError(null);
+    try {
+      const dataUrl = await compressAvatarFileToDataUrl(file);
+      setIconUrl(dataUrl);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Sunucu logosu yüklenemedi.');
+    }
+  };
+
+  const handlePickServerBanner = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError(null);
+    try {
+      const dataUrl = await compressBannerFileToDataUrl(file);
+      setBannerUrl(dataUrl);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Sunucu afişi yüklenemedi.');
+    }
+  };
+
+  const handleSave = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     if (!isOwner) return;
     const err = validateServerName(name);
     if (err) {
@@ -961,8 +1157,13 @@ export function ServerSettingsModal({
         description,
         isDiscoverable,
         iconColor,
+        iconUrl,
+        bannerStyle,
+        bannerUrl,
+        verificationLevel,
+        defaultNotifications,
       });
-      onToast('Sunucu ayarları güncellendi.');
+      onToast('Sunucu ayarları ve marka görünümü güncellendi.');
       onClose();
     } catch {
       setError('Sunucu ayarları kaydedilemedi.');
@@ -1074,221 +1275,511 @@ export function ServerSettingsModal({
     }
   };
 
+  const navItems: Array<{
+    id: 'genel' | 'guvenlik' | 'davetler' | 'emojiler';
+    label: string;
+    icon: typeof Settings;
+    badge?: number;
+  }> = [
+    { id: 'genel', label: 'Genel & Marka', icon: Sparkles },
+    { id: 'guvenlik', label: 'Güvenlik & Moderasyon', icon: ShieldCheck },
+    { id: 'davetler', label: 'Davetler', icon: Link2, badge: invites.length || 1 },
+    { id: 'emojiler', label: 'Özel Emojiler', icon: Smile, badge: emojis.length },
+  ];
+
   return (
-    <Modal open={Boolean(open && server)} onClose={onClose} size="lg" title="Sunucu Ayarları">
-      <div className="space-y-4">
-        <Tabs
-          value={activeTab}
-          onChange={(v) => setActiveTab(v as 'genel' | 'davetler' | 'emojiler')}
-          variant="segmented"
-          ariaLabel="Sunucu ayar sekmeleri"
-          items={[
-            { id: 'genel', label: 'Genel Bakış' },
-            { id: 'davetler', label: 'Davetler', badge: invites.length || 1 },
-            { id: 'emojiler', label: 'Özel Emojiler', badge: emojis.length },
-          ]}
-        />
+    <Modal
+      open={Boolean(open && server)}
+      onClose={onClose}
+      size="xl"
+      title={`${server.name} · Sunucu Ayarları`}
+      bodyClassName="p-0 overflow-hidden flex-1 min-h-0 flex flex-col md:flex-row"
+    >
+      <input
+        ref={iconFileRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        onChange={(e) => void handlePickServerIcon(e)}
+        className="hidden"
+      />
+      <input
+        ref={bannerFileRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        onChange={(e) => void handlePickServerBanner(e)}
+        className="hidden"
+      />
 
-        {error && (
-          <div
-            role="alert"
-            className="rounded-[var(--orb-radius-md)] border border-[var(--orb-danger)] bg-[var(--orb-danger-soft)] p-3 text-xs text-[var(--orb-danger-text)] flex items-center gap-2"
-          >
-            <Icon icon={AlertCircle} size="sm" tone="danger" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        {activeTab === 'genel' && (
-          <form onSubmit={handleSave} className="space-y-4">
-            <Card surface="dock" padding="sm" elevation={0} className="flex items-center gap-3.5">
-              <div
-                className={`w-12 h-12 rounded-[var(--orb-radius-xl)] bg-gradient-to-br ${iconColor || server.iconColor} flex items-center justify-center text-base font-bold text-[var(--orb-text-on-accent)] shrink-0 shadow-[var(--orb-shadow-2)]`}
-              >
-                {(name.trim().slice(0, 2) || server.initials).toUpperCase()}
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-bold text-[var(--orb-text-primary)] truncate">
-                  {name || server.name}
-                </p>
-                <p className="text-xs text-[var(--orb-text-muted)] tabular-nums">
-                  {server.memberCount} üye · Sv.{server.boostLevel} Takviye
-                </p>
-              </div>
-            </Card>
-
-            {isOwner && (
-              <div className="space-y-2">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
-                  Sunucu İkon Rengi
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {SERVER_ICON_PRESETS.map((preset) => {
-                    const selected = (iconColor || server.iconColor) === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => setIconColor(preset.id)}
-                        title={preset.label}
-                        aria-label={preset.label}
-                        aria-pressed={selected}
-                        className={`w-9 h-9 rounded-[var(--orb-radius-lg)] bg-gradient-to-br ${preset.id} flex items-center justify-center cursor-pointer transition-transform ${
-                          selected
-                            ? 'ring-2 ring-[var(--orb-text-primary)] scale-105'
-                            : 'opacity-80 hover:opacity-100'
-                        }`}
-                      >
-                        {selected && <Icon icon={Check} size="sm" tone="onAccent" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            <Input
-              id="srv-settings-name"
-              label="SUNUCU ADI"
-              type="text"
-              maxLength={48}
-              disabled={!isOwner}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-
-            <Textarea
-              id="srv-settings-desc"
-              label="SUNUCU AÇIKLAMASI"
-              rows={3}
-              maxLength={240}
-              disabled={!isOwner}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-
-            {isOwner && (
-              <div className="bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] rounded-[var(--orb-radius-xl)] overflow-hidden">
-                <Switch
-                  label="Keşfet Vitrininde Listele"
-                  description="Topluluğu keşfet sayfasında görünür yap"
-                  checked={isDiscoverable}
-                  onChange={setIsDiscoverable}
-                />
-              </div>
-            )}
-
-            {smtpStatus?.configured && (
-              <div className="space-y-2 rounded-[var(--orb-radius-xl)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] p-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[var(--orb-text-primary)] inline-flex items-center gap-1.5">
-                    <Icon icon={Mail} size="xs" tone="accent" />
-                    <span>E-posta ile Davet Gönder</span>
-                  </span>
-                  <span className="text-[11px] text-[var(--orb-text-muted)]">SMTP Aktif</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Input
-                    id="srv-invite-email"
-                    type="email"
-                    size="sm"
-                    value={inviteEmail}
-                    disabled={inviteBusy}
-                    onChange={(e) => setInviteEmail(e.target.value)}
-                    placeholder="arkadas@ornek.com"
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    leftIcon={Send}
-                    loading={inviteBusy}
-                    disabled={inviteBusy}
-                    onClick={() => {
-                      const emailErr = validateEmail(inviteEmail);
-                      if (emailErr) {
-                        setInviteNotice({ type: 'error', text: emailErr });
-                        return;
-                      }
-                      if (!auth.currentUser) {
-                        setInviteNotice({
-                          type: 'error',
-                          text: 'Davet göndermek için aktif oturum gereklidir.',
-                        });
-                        return;
-                      }
-                      setInviteNotice(null);
-                      setInviteBusy(true);
-                      void sendSmtpServerInvite(auth.currentUser, {
-                        recipientEmail: inviteEmail.trim(),
-                        serverName: server.name,
-                        inviteCode: server.inviteCode,
-                        inviterName: profile.displayName,
-                      }).then((res) => {
-                        setInviteNotice({
-                          type: res.ok ? 'success' : 'error',
-                          text: res.message,
-                        });
-                        if (res.ok) setInviteEmail('');
-                        setInviteBusy(false);
-                      });
-                    }}
-                  >
-                    Gönder
-                  </Button>
-                </div>
-                {inviteNotice && (
-                  <p
-                    role="status"
-                    className={`text-xs ${
-                      inviteNotice.type === 'success'
-                        ? 'text-[var(--orb-success-text)]'
-                        : 'text-[var(--orb-danger-text)]'
-                    }`}
-                  >
-                    {inviteNotice.text}
-                  </p>
-                )}
-              </div>
-            )}
-
-            {onOpenRoleManager && (
+      {/* Desktop Left Navigation Rail */}
+      <aside className="hidden md:flex md:w-60 shrink-0 flex-col justify-between border-r border-[var(--orb-divider)] bg-[var(--orb-bg-dock)] p-3">
+        <div className="space-y-1">
+          <p className="px-2.5 pb-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
+            Sunucu Yönetimi
+          </p>
+          {navItems.map((item) => {
+            const active = activeTab === item.id;
+            return (
               <button
+                key={item.id}
                 type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenRoleManager();
-                }}
-                className="min-h-[44px] w-full px-4 py-3 rounded-[var(--orb-radius-xl)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between text-sm font-semibold text-[var(--orb-text-primary)] cursor-pointer transition-colors"
+                onClick={() => setActiveTab(item.id)}
+                className={`min-h-[40px] w-full px-3 py-2 rounded-[var(--orb-radius-md)] flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-[var(--orb-bg-active)] text-[var(--orb-text-primary)]'
+                    : 'text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)]'
+                }`}
               >
-                <span className="inline-flex items-center gap-2.5">
-                  <Icon icon={Shield} size="md" tone="accent" />
-                  <span>
-                    {canManageRoles ? 'Roller ve İzinleri Yönet' : 'Sunucu Rollerini Görüntüle'}
-                  </span>
+                <span className="inline-flex items-center gap-2.5 min-w-0">
+                  <Icon icon={item.icon} size="sm" tone={active ? 'accent' : 'muted'} />
+                  <span className="truncate">{item.label}</span>
                 </span>
-                <span className="text-xs text-[var(--orb-accent-text)]">Aç →</span>
+                {item.badge !== undefined && (
+                  <span className="text-[11px] font-bold px-1.5 py-0.5 rounded-[var(--orb-radius-sm)] bg-[var(--orb-bg-surface)] text-[var(--orb-text-muted)] tabular-nums">
+                    {item.badge}
+                  </span>
+                )}
               </button>
-            )}
+            );
+          })}
 
-            {isOwner ? (
-              <Button type="submit" variant="primary" fullWidth loading={busy}>
-                {busy ? 'Kaydediliyor...' : 'Değişiklikleri Kaydet'}
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                variant="danger"
-                fullWidth
-                leftIcon={LogOut}
-                loading={busy}
-                onClick={() => void handleLeave()}
+          {onOpenRoleManager && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenRoleManager();
+              }}
+              className="mt-2 min-h-[40px] w-full px-3 py-2 rounded-[var(--orb-radius-md)] border border-[var(--orb-border-subtle)] bg-[var(--orb-bg-surface)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between gap-2 text-xs font-semibold text-[var(--orb-text-primary)] cursor-pointer transition-colors"
+            >
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <Icon icon={Shield} size="sm" tone="accent" />
+                <span className="truncate">{canManageRoles ? 'Roller & İzinler' : 'Sunucu Rolleri'}</span>
+              </span>
+              <span className="text-[11px] text-[var(--orb-accent-text)]">Aç →</span>
+            </button>
+          )}
+        </div>
+
+        <div className="pt-3 border-t border-[var(--orb-divider)] space-y-2">
+          <div className="px-2 space-y-0.5">
+            <p className="text-[11px] font-semibold text-[var(--orb-text-primary)] truncate">
+              {name || server.name}
+            </p>
+            <p className="text-[11px] text-[var(--orb-text-muted)] tabular-nums">
+              {server.memberCount} üye · Sv.{server.boostLevel} Takviye
+            </p>
+          </div>
+          {!isOwner && (
+            <Button
+              type="button"
+              variant="danger"
+              size="sm"
+              fullWidth
+              leftIcon={LogOut}
+              loading={busy}
+              onClick={() => void handleLeave()}
+            >
+              Sunucudan Ayrıl
+            </Button>
+          )}
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <ScrollArea className="flex-1 min-h-0">
+        <div className="p-4 sm:p-6 space-y-4">
+          <div className="md:hidden">
+            <Tabs
+              value={activeTab}
+              onChange={(v) => setActiveTab(v as 'genel' | 'guvenlik' | 'davetler' | 'emojiler')}
+              variant="segmented"
+              ariaLabel="Sunucu ayar sekmeleri"
+              items={[
+                { id: 'genel', label: 'Genel' },
+                { id: 'guvenlik', label: 'Güvenlik' },
+                { id: 'davetler', label: 'Davetler', badge: invites.length || 1 },
+                { id: 'emojiler', label: 'Emojiler', badge: emojis.length },
+              ]}
+            />
+          </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="rounded-[var(--orb-radius-md)] border border-[var(--orb-danger)] bg-[var(--orb-danger-soft)] p-3 text-xs text-[var(--orb-danger-text)] flex items-center gap-2"
+            >
+              <Icon icon={AlertCircle} size="sm" tone="danger" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {activeTab === 'genel' && (
+            <form onSubmit={handleSave} className="space-y-4">
+              {/* Live Server Branding Card */}
+              <Card
+                padding="none"
+                surface="dock"
+                elevation={0}
+                className="overflow-hidden border border-[var(--orb-border-subtle)]"
               >
-                Sunucudan Ayrıl
-              </Button>
-            )}
-          </form>
-        )}
+                <div className={`relative h-28 bg-gradient-to-br ${currentBannerGrad} overflow-hidden`}>
+                  {bannerUrl && (
+                    <img
+                      src={bannerUrl}
+                      alt={`${name || server.name} afiş önizlemesi`}
+                      referrerPolicy="no-referrer"
+                      className="absolute inset-0 w-full h-full object-cover"
+                    />
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent" />
+                  <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+                    {server.isVerified && (
+                      <Badge tone="accent" icon={BadgeCheck} size="sm">
+                        Doğrulanmış
+                      </Badge>
+                    )}
+                    <Badge tone="neutral" size="sm">
+                      Sv.{server.boostLevel} Takviye
+                    </Badge>
+                  </div>
+                </div>
+
+                <div className="px-4 pb-4 -mt-8 relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                  <div className="flex items-end gap-3 min-w-0">
+                    <div
+                      className={`w-16 h-16 rounded-[var(--orb-radius-xl)] bg-gradient-to-br ${iconColor || server.iconColor} flex items-center justify-center text-lg font-bold text-white shrink-0 shadow-[var(--orb-shadow-3)] ring-4 ring-[var(--orb-bg-dock)] overflow-hidden`}
+                    >
+                      {iconUrl ? (
+                        <img
+                          src={iconUrl}
+                          alt={name || server.name}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        (name.trim().slice(0, 2) || server.initials).toUpperCase()
+                      )}
+                    </div>
+                    <div className="min-w-0 pb-0.5">
+                      <p className="text-base font-bold text-[var(--orb-text-primary)] truncate">
+                        {name || server.name}
+                      </p>
+                      <p className="text-xs text-[var(--orb-text-muted)] tabular-nums">
+                        {server.onlineCount} çevrim içi · {server.memberCount} üye
+                      </p>
+                    </div>
+                  </div>
+
+                  {isOwner && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        leftIcon={Camera}
+                        onClick={() => iconFileRef.current?.click()}
+                      >
+                        {iconUrl ? 'Logoyu Değiştir' : 'Logo Yükle'}
+                      </Button>
+                      {iconUrl && (
+                        <IconButton
+                          icon={Trash2}
+                          label="Sunucu logosunu kaldır"
+                          size="sm"
+                          tone="danger"
+                          onClick={() => setIconUrl('')}
+                        />
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        leftIcon={ImageIcon}
+                        onClick={() => bannerFileRef.current?.click()}
+                      >
+                        {bannerUrl ? 'Afişi Değiştir' : 'Afiş Yükle'}
+                      </Button>
+                      {bannerUrl && (
+                        <IconButton
+                          icon={Trash2}
+                          label="Sunucu afişini kaldır"
+                          size="sm"
+                          tone="danger"
+                          onClick={() => setBannerUrl('')}
+                        />
+                      )}
+                    </div>
+                  )}
+                </div>
+              </Card>
+
+              {isOwner && (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+                  <Card surface="dock" padding="sm" elevation={0} className="space-y-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
+                      İkon Arka Plan Rengi
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {SERVER_ICON_PRESETS.map((preset) => {
+                        const selected = (iconColor || server.iconColor) === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => setIconColor(preset.id)}
+                            title={preset.label}
+                            aria-label={preset.label}
+                            aria-pressed={selected}
+                            className={`w-8 h-8 rounded-[var(--orb-radius-lg)] bg-gradient-to-br ${preset.id} flex items-center justify-center cursor-pointer transition-transform ${
+                              selected
+                                ? 'ring-2 ring-[var(--orb-text-primary)] scale-105'
+                                : 'opacity-80 hover:opacity-100'
+                            }`}
+                          >
+                            {selected && <Icon icon={Check} size="sm" tone="onAccent" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </Card>
+
+                  <Card surface="dock" padding="sm" elevation={0} className="space-y-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
+                      Afiş Renk Teması
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {ORBIT_BANNER_PRESETS.map((preset) => {
+                        const selected = bannerStyle === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => setBannerStyle(preset.id)}
+                            title={preset.label}
+                            aria-label={preset.label}
+                            aria-pressed={selected}
+                            className={`h-8 px-2.5 rounded-[var(--orb-radius-lg)] bg-gradient-to-r ${preset.grad} text-[11px] font-semibold text-white inline-flex items-center gap-1 cursor-pointer transition-transform ${
+                              selected
+                                ? 'ring-2 ring-[var(--orb-text-primary)] scale-105'
+                                : 'opacity-80 hover:opacity-100'
+                            }`}
+                          >
+                            {selected && <Icon icon={Check} size="xs" tone="onAccent" />}
+                            <span>{preset.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </Card>
+                </div>
+              )}
+
+              <Input
+                id="srv-settings-name"
+                label="SUNUCU ADI"
+                type="text"
+                maxLength={48}
+                disabled={!isOwner}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+
+              <Textarea
+                id="srv-settings-desc"
+                label="SUNUCU AÇIKLAMASI"
+                rows={3}
+                maxLength={240}
+                disabled={!isOwner}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
+
+              {isOwner && (
+                <div className="bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] rounded-[var(--orb-radius-xl)] overflow-hidden">
+                  <Switch
+                    label="Keşfet Vitrininde Listele"
+                    description="Topluluğu keşfet sayfasında görünür yap"
+                    checked={isDiscoverable}
+                    onChange={setIsDiscoverable}
+                  />
+                </div>
+              )}
+
+              {smtpStatus?.configured && (
+                <div className="space-y-2 rounded-[var(--orb-radius-xl)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[var(--orb-text-primary)] inline-flex items-center gap-1.5">
+                      <Icon icon={Mail} size="xs" tone="accent" />
+                      <span>E-posta ile Davet Gönder</span>
+                    </span>
+                    <span className="text-[11px] text-[var(--orb-text-muted)]">SMTP Aktif</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      id="srv-invite-email"
+                      type="email"
+                      size="sm"
+                      value={inviteEmail}
+                      disabled={inviteBusy}
+                      onChange={(e) => setInviteEmail(e.target.value)}
+                      placeholder="arkadas@ornek.com"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      leftIcon={Send}
+                      loading={inviteBusy}
+                      disabled={inviteBusy}
+                      onClick={() => {
+                        const emailErr = validateEmail(inviteEmail);
+                        if (emailErr) {
+                          setInviteNotice({ type: 'error', text: emailErr });
+                          return;
+                        }
+                        if (!auth.currentUser) {
+                          setInviteNotice({
+                            type: 'error',
+                            text: 'Davet göndermek için aktif oturum gereklidir.',
+                          });
+                          return;
+                        }
+                        setInviteNotice(null);
+                        setInviteBusy(true);
+                        void sendSmtpServerInvite(auth.currentUser, {
+                          recipientEmail: inviteEmail.trim(),
+                          serverName: server.name,
+                          inviteCode: server.inviteCode,
+                          inviterName: profile.displayName,
+                        }).then((res) => {
+                          setInviteNotice({
+                            type: res.ok ? 'success' : 'error',
+                            text: res.message,
+                          });
+                          if (res.ok) setInviteEmail('');
+                          setInviteBusy(false);
+                        });
+                      }}
+                    >
+                      Gönder
+                    </Button>
+                  </div>
+                  {inviteNotice && (
+                    <p
+                      role="status"
+                      className={`text-xs ${
+                        inviteNotice.type === 'success'
+                          ? 'text-[var(--orb-success-text)]'
+                          : 'text-[var(--orb-danger-text)]'
+                      }`}
+                    >
+                      {inviteNotice.text}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {onOpenRoleManager && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenRoleManager();
+                  }}
+                  className="md:hidden min-h-[44px] w-full px-4 py-3 rounded-[var(--orb-radius-xl)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between text-sm font-semibold text-[var(--orb-text-primary)] cursor-pointer transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <Icon icon={Shield} size="md" tone="accent" />
+                    <span>
+                      {canManageRoles ? 'Roller ve İzinleri Yönet' : 'Sunucu Rollerini Görüntüle'}
+                    </span>
+                  </span>
+                  <span className="text-xs text-[var(--orb-accent-text)]">Aç →</span>
+                </button>
+              )}
+
+              {isOwner ? (
+                <Button type="submit" variant="primary" fullWidth loading={busy}>
+                  {busy ? 'Kaydediliyor...' : 'Değişiklikleri Kaydet'}
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="danger"
+                  fullWidth
+                  leftIcon={LogOut}
+                  loading={busy}
+                  onClick={() => void handleLeave()}
+                >
+                  Sunucudan Ayrıl
+                </Button>
+              )}
+            </form>
+          )}
+
+          {activeTab === 'guvenlik' && (
+            <div className="space-y-4">
+              <RadioGroup
+                label="ÜYE DOĞRULAMA DÜZEYİ"
+                value={verificationLevel}
+                disabled={!isOwner}
+                onChange={(v) => setVerificationLevel(v as 'none' | 'low' | 'medium' | 'high')}
+                options={[
+                  {
+                    value: 'none',
+                    label: 'Kısıtlama Yok',
+                    description: 'Sunucuya katılan herkes hemen mesaj gönderebilir.',
+                  },
+                  {
+                    value: 'low',
+                    label: 'Düşük — Doğrulanmış E-posta',
+                    description: 'Üyelerin Orbit hesabında doğrulanmış e-posta adresi bulunmalıdır.',
+                  },
+                  {
+                    value: 'medium',
+                    label: 'Orta — 5 Dakika Bekleme',
+                    description: 'Yeni katılan üyeler kanallara yazmadan önce kısa süre bekler.',
+                  },
+                  {
+                    value: 'high',
+                    label: 'Yüksek — Sıkı Moderasyon',
+                    description: 'Spam ve baskınlara karşı maksimum katılımcı koruması uygular.',
+                  },
+                ]}
+              />
+
+              <RadioGroup
+                label="VARSAYILAN BİLDİRİM AYARI"
+                value={defaultNotifications}
+                disabled={!isOwner}
+                onChange={(v) => setDefaultNotifications(v as 'all' | 'mentions')}
+                options={[
+                  {
+                    value: 'all',
+                    label: 'Tüm Mesajlar',
+                    description: 'Yeni katılan üyeler tüm kanal mesajlarından bildirim alır.',
+                  },
+                  {
+                    value: 'mentions',
+                    label: 'Yalnızca @bahsetmeler',
+                    description: 'Büyük topluluklar için önerilir; yalnızca etiketlemelerde uyarır.',
+                  },
+                ]}
+              />
+
+              {isOwner && (
+                <Button
+                  type="button"
+                  variant="primary"
+                  fullWidth
+                  loading={busy}
+                  onClick={() => void handleSave()}
+                >
+                  {busy ? 'Kaydediliyor...' : 'Güvenlik ve Marka Ayarlarını Kaydet'}
+                </Button>
+              )}
+            </div>
+          )}
 
         {activeTab === 'davetler' && (
           <div className="space-y-4">
@@ -1622,7 +2113,8 @@ export function ServerSettingsModal({
             </div>
           </div>
         )}
-      </div>
+        </div>
+      </ScrollArea>
     </Modal>
   );
 }
@@ -2066,6 +2558,7 @@ export function ChannelSettingsModal({
   const [name, setName] = useState(channel?.name || '');
   const [topic, setTopic] = useState(channel?.topic || '');
   const [categoryId, setCategoryId] = useState(channel?.categoryId || '');
+  const [channelType, setChannelType] = useState<OrbitChannelType>(channel?.type || 'text');
   const [isPrivate, setIsPrivate] = useState(channel?.isPrivate || false);
   const [slowmodeSeconds, setSlowmodeSeconds] = useState(String(channel?.slowmodeSeconds || 0));
   const [threadAutoArchiveMinutes, setThreadAutoArchiveMinutes] = useState(
@@ -2088,6 +2581,7 @@ export function ChannelSettingsModal({
     setName(channel.name);
     setTopic(channel.topic);
     setCategoryId(channel.categoryId);
+    setChannelType(channel.type);
     setIsPrivate(channel.isPrivate);
     setSlowmodeSeconds(String(channel.slowmodeSeconds || 0));
     setThreadAutoArchiveMinutes(String(channel.threadAutoArchiveMinutes || 1440));
@@ -2167,6 +2661,7 @@ export function ChannelSettingsModal({
         name,
         topic,
         categoryId: categoryId || channel.categoryId,
+        type: channel.type === 'voice' ? 'voice' : channelType,
         isPrivate,
         slowmodeSeconds: Number(slowmodeSeconds) || 0,
         threadAutoArchiveMinutes: Number(threadAutoArchiveMinutes) || 1440,
@@ -2322,7 +2817,54 @@ export function ChannelSettingsModal({
               options={categories.map((cat) => ({ value: cat.id, label: cat.name }))}
             />
 
-            <Card surface="dock" padding="sm" elevation={0} className="space-y-2">
+            {channel.type === 'voice' ? (
+              <Card surface="dock" padding="sm" elevation={0} className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Icon icon={Volume2} size="sm" tone="success" />
+                  <span className="text-xs font-semibold text-[var(--orb-text-primary)]">
+                    Sesli Sohbet Kanalı
+                  </span>
+                </div>
+                <Badge tone="success" size="sm">Ses Odası</Badge>
+              </Card>
+            ) : (
+              <div className="space-y-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
+                  Kanal Türü
+                </p>
+                <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                  {(
+                    [
+                      { id: 'text', label: 'Metin', icon: Hash },
+                      { id: 'announcement', label: 'Duyuru', icon: Megaphone },
+                      { id: 'forum', label: 'Forum', icon: MessagesSquare },
+                      { id: 'media', label: 'Medya', icon: ImageIcon },
+                      { id: 'rules', label: 'Kurallar', icon: ScrollText },
+                    ] as const
+                  ).map((t) => {
+                    const selected = channelType === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setChannelType(t.id)}
+                        className={`min-h-[48px] p-2 rounded-[var(--orb-radius-lg)] border text-[11px] font-semibold flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
+                          selected
+                            ? 'border-[var(--orb-accent)] bg-[var(--orb-accent-soft)] text-[var(--orb-text-primary)]'
+                            : 'border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)] text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)]'
+                        }`}
+                      >
+                        <Icon icon={t.icon} size="sm" tone={selected ? 'accent' : 'muted'} />
+                        <span>{t.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <Card surface="dock" padding="sm" elevation={0} className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
                   Yavaş Mod Bekleme Süresi
@@ -2333,6 +2875,26 @@ export function ChannelSettingsModal({
                 >
                   {formatSlowmodeStepLabel(Number(slowmodeSeconds) || 0)}
                 </Badge>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[0, 5, 15, 30, 60, 300].map((sec) => {
+                  const active = (Number(slowmodeSeconds) || 0) === sec;
+                  return (
+                    <button
+                      key={sec}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setSlowmodeSeconds(String(sec))}
+                      className={`px-2.5 py-1 rounded-[var(--orb-radius-md)] text-[11px] font-semibold border cursor-pointer transition-colors ${
+                        active
+                          ? 'border-[var(--orb-accent)] bg-[var(--orb-accent-soft)] text-[var(--orb-text-primary)]'
+                          : 'border-[var(--orb-border-subtle)] bg-[var(--orb-bg-surface)] text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)]'
+                      }`}
+                    >
+                      {formatSlowmodeStepLabel(sec)}
+                    </button>
+                  );
+                })}
               </div>
               <Slider
                 label="Mesajlar arası bekleme"
@@ -3017,9 +3579,18 @@ export function ServerBoostModal({
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div
-                className={`w-11 h-11 rounded-[var(--orb-radius-xl)] bg-gradient-to-br ${server.iconColor} flex items-center justify-center text-sm font-bold text-white shrink-0`}
+                className={`w-11 h-11 rounded-[var(--orb-radius-xl)] bg-gradient-to-br ${server.iconColor} flex items-center justify-center text-sm font-bold text-white shrink-0 overflow-hidden`}
               >
-                {server.initials}
+                {server.iconUrl ? (
+                  <img
+                    src={server.iconUrl}
+                    alt={server.name}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  server.initials
+                )}
               </div>
               <div className="min-w-0">
                 <p className="text-sm font-bold text-[var(--orb-text-primary)] truncate">

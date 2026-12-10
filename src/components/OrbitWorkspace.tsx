@@ -8,6 +8,7 @@ import {
   where,
 } from 'firebase/firestore';
 import {
+  BadgeCheck,
   Bell,
   BellOff,
   Bookmark,
@@ -85,6 +86,7 @@ import {
   updateVoiceMemberState,
 } from '../lib/orbitFirestore';
 import {
+  ORBIT_BANNER_PRESETS,
   ORBIT_STATUS_META,
   type ChannelMessageItem,
   type DmThreadItem,
@@ -189,12 +191,14 @@ function recordMilestone(uid: string, id: OrbitMilestoneId): void {
 
 function ServerRailButton({
   srv,
+  iconUrl,
   active,
   appIcon,
   onSelect,
   onLongPress,
 }: {
   srv: JoinedServerRef;
+  iconUrl?: string;
   active: boolean;
   appIcon: OrbitAppIconId;
   onSelect: () => void;
@@ -203,6 +207,7 @@ function ServerRailButton({
   const { isPressing, consumeSuppressedClick, bind } = useLongPress({
     onLongPress: () => onLongPress(),
   });
+  const effectiveIconUrl = iconUrl || srv.iconUrl;
 
   return (
     <motion.button
@@ -225,13 +230,20 @@ function ServerRailButton({
         }`}
       />
       <div
-        className={`w-12 h-12 bg-gradient-to-br ${srv.iconColor} flex items-center justify-center text-sm font-bold text-white transition-all duration-150 overflow-hidden ${
+        className={`w-12 h-12 bg-gradient-to-br ${srv.iconColor} flex items-center justify-center text-sm font-bold text-white transition-all duration-150 overflow-hidden shadow-[var(--orb-shadow-1)] ${
           active
             ? 'rounded-[16px] ring-2 ring-[var(--orb-border-strong)]'
             : 'rounded-[24px] group-hover:rounded-[16px] opacity-90 group-hover:opacity-100'
         } ${isPressing ? 'ring-2 ring-[var(--orb-focus-ring)]' : ''}`}
       >
-        {srv.serverId === 'orbit-resmi' ? (
+        {effectiveIconUrl ? (
+          <img
+            src={effectiveIconUrl}
+            alt={srv.name}
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover"
+          />
+        ) : srv.serverId === 'orbit-resmi' ? (
           <OrbitAppIconBadge
             variant={appIcon}
             sizeClass="w-12 h-12"
@@ -1556,6 +1568,7 @@ export function OrbitWorkspace() {
               <ServerRailButton
                 key={srv.serverId}
                 srv={srv}
+                iconUrl={srv.serverId === activeServer?.id ? activeServer.iconUrl : srv.iconUrl}
                 active={active}
                 appIcon={settings.appIcon}
                 onSelect={() => {
@@ -1658,44 +1671,109 @@ export function OrbitWorkspace() {
             />
           ) : (
             <div className="flex-1 flex flex-col min-h-0">
-              {/* 48px Server Dropdown Header */}
-              <div className="h-12 px-3 border-b border-[var(--orb-divider)] flex items-center justify-between gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setServerMenuOpen(true)}
-                  className="flex-1 min-w-0 h-8 px-1.5 rounded-[var(--orb-radius-sm)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between gap-1.5 text-left transition-colors cursor-pointer"
-                >
-                  <span className="text-[14px] font-bold text-[var(--orb-text-primary)] truncate flex items-center gap-1.5">
-                    <span className="truncate">
-                      {activeServer?.name || 'Orbit Resmi Topluluğu'}
-                    </span>
-                    {activeMembership?.muted && (
-                      <Icon icon={BellOff} size="xs" tone="muted" className="shrink-0" />
-                    )}
-                  </span>
-                  <Icon icon={ChevronDown} size="sm" tone="muted" className="shrink-0" />
-                </button>
-
-                <div className="flex items-center gap-0.5 shrink-0">
-                  <IconButton
-                    icon={UserPlus}
-                    label="Üye Davet Et"
-                    size="sm"
-                    onClick={() => {
-                      const code = activeServer?.inviteCode || 'ORBITRESMI';
-                      void navigator.clipboard?.writeText(`https://orbit.chat/davet/${code}`);
-                      showToast(`Davet bağlantısı kopyalandı: ${code}`);
-                    }}
+              {/* Elevated Server Header (supports custom banner image or sleek accent bar) */}
+              {activeServer?.bannerUrl ? (
+                <div className="relative h-24 border-b border-[var(--orb-divider)] overflow-hidden shrink-0">
+                  <img
+                    src={activeServer.bannerUrl}
+                    alt={`${activeServer.name} afişi`}
+                    referrerPolicy="no-referrer"
+                    className="absolute inset-0 w-full h-full object-cover"
                   />
-                  <IconButton
-                    icon={X}
-                    label="Menüyü kapat"
-                    size="sm"
-                    onClick={() => setMobileDrawerOpen(false)}
-                    className="lg:hidden"
-                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/20" />
+                  <div className="relative z-10 h-full px-3 py-2.5 flex flex-col justify-between">
+                    <div className="flex items-center justify-end gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const code = activeServer?.inviteCode || 'ORBITRESMI';
+                          void navigator.clipboard?.writeText(`https://orbit.chat/davet/${code}`);
+                          showToast(`Davet bağlantısı kopyalandı: ${code}`);
+                        }}
+                        aria-label="Üye Davet Et"
+                        title="Üye Davet Et"
+                        className="w-7 h-7 rounded-[var(--orb-radius-md)] bg-black/45 hover:bg-black/65 text-white flex items-center justify-center backdrop-blur-xs transition-colors cursor-pointer"
+                      >
+                        <Icon icon={UserPlus} size="xs" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMobileDrawerOpen(false)}
+                        aria-label="Menüyü kapat"
+                        className="lg:hidden w-7 h-7 rounded-[var(--orb-radius-md)] bg-black/45 hover:bg-black/65 text-white flex items-center justify-center backdrop-blur-xs transition-colors cursor-pointer"
+                      >
+                        <Icon icon={X} size="xs" />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setServerMenuOpen(true)}
+                      className="w-full px-1.5 py-1 rounded-[var(--orb-radius-md)] hover:bg-white/10 flex items-center justify-between gap-1.5 text-left transition-colors cursor-pointer"
+                    >
+                      <span className="text-[14px] font-bold text-white drop-shadow-sm truncate flex items-center gap-1.5">
+                        {activeServer.isVerified && (
+                          <Icon icon={BadgeCheck} size="xs" className="text-indigo-300 shrink-0" />
+                        )}
+                        <span className="truncate">{activeServer.name}</span>
+                        {activeMembership?.muted && (
+                          <Icon icon={BellOff} size="xs" className="text-white/75 shrink-0" />
+                        )}
+                      </span>
+                      <Icon icon={ChevronDown} size="sm" className="text-white/90 shrink-0" />
+                    </button>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="relative h-13 px-3 border-b border-[var(--orb-divider)] flex items-center justify-between gap-1 shrink-0 overflow-hidden">
+                  {activeServer?.bannerStyle && (
+                    <div
+                      aria-hidden="true"
+                      className={`absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r ${
+                        ORBIT_BANNER_PRESETS.find((b) => b.id === activeServer.bannerStyle)?.grad ||
+                        activeServer.iconColor
+                      }`}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setServerMenuOpen(true)}
+                    className="flex-1 min-w-0 h-9 px-1.5 rounded-[var(--orb-radius-sm)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between gap-1.5 text-left transition-colors cursor-pointer"
+                  >
+                    <span className="text-[14px] font-bold text-[var(--orb-text-primary)] truncate flex items-center gap-1.5">
+                      {activeServer?.isVerified && (
+                        <Icon icon={BadgeCheck} size="xs" tone="accent" className="shrink-0" />
+                      )}
+                      <span className="truncate">
+                        {activeServer?.name || 'Orbit Resmi Topluluğu'}
+                      </span>
+                      {activeMembership?.muted && (
+                        <Icon icon={BellOff} size="xs" tone="muted" className="shrink-0" />
+                      )}
+                    </span>
+                    <Icon icon={ChevronDown} size="sm" tone="muted" className="shrink-0" />
+                  </button>
+
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <IconButton
+                      icon={UserPlus}
+                      label="Üye Davet Et"
+                      size="sm"
+                      onClick={() => {
+                        const code = activeServer?.inviteCode || 'ORBITRESMI';
+                        void navigator.clipboard?.writeText(`https://orbit.chat/davet/${code}`);
+                        showToast(`Davet bağlantısı kopyalandı: ${code}`);
+                      }}
+                    />
+                    <IconButton
+                      icon={X}
+                      label="Menüyü kapat"
+                      size="sm"
+                      onClick={() => setMobileDrawerOpen(false)}
+                      className="lg:hidden"
+                    />
+                  </div>
+                </div>
+              )}
 
               {/* Channel Tree */}
               <ScrollArea className="flex-1 px-2 py-3 space-y-4">
@@ -1889,6 +1967,13 @@ export function OrbitWorkspace() {
                                       >
                                         <OrbitAvatar
                                           avatarId={vm.serverAvatarId || vm.avatarId}
+                                          customUrl={
+                                            vm.serverAvatarUrl ||
+                                            vm.customAvatarUrl ||
+                                            (vm.uid === profile.uid
+                                              ? profile.customAvatarUrl
+                                              : undefined)
+                                          }
                                           displayName={vm.nickname || vm.displayName}
                                           size="xs"
                                         />
@@ -1969,6 +2054,7 @@ export function OrbitWorkspace() {
                 >
                   <OrbitAvatar
                     avatarId={profile.avatarId}
+                    customUrl={profile.customAvatarUrl}
                     displayName={profile.displayName}
                     size="sm"
                     frame={profile.avatarFrame || 'orbit_pulse'}
@@ -2319,6 +2405,11 @@ export function OrbitWorkspace() {
                             <div className="relative shrink-0">
                               <OrbitAvatar
                                 avatarId={m.serverAvatarId || m.avatarId}
+                                customUrl={
+                                  m.serverAvatarUrl ||
+                                  m.customAvatarUrl ||
+                                  (m.uid === profile.uid ? profile.customAvatarUrl : undefined)
+                                }
                                 displayName={m.nickname || m.displayName}
                                 size="sm"
                                 frame={m.avatarFrame}
@@ -2373,19 +2464,40 @@ export function OrbitWorkspace() {
         subtitle={contextServer?.role === 'owner' ? 'Sunucu Sahibi' : 'Sunucu Üyesi'}
         badge={
           contextServer &&
-          (contextServer.serverId === 'orbit-resmi' ? (
-            <OrbitAppIconBadge
-              variant={settings.appIcon}
-              sizeClass="w-10 h-10"
-              roundedClass="rounded-[var(--orb-radius-lg)]"
-            />
-          ) : (
-            <div
-              className={`w-10 h-10 rounded-[var(--orb-radius-lg)] bg-gradient-to-br ${contextServer.iconColor} flex items-center justify-center text-xs font-bold text-white`}
-            >
-              {contextServer.initials}
-            </div>
-          ))
+          (() => {
+            const ctxIconUrl =
+              contextServer.serverId === activeServer?.id
+                ? activeServer.iconUrl || contextServer.iconUrl
+                : contextServer.iconUrl;
+            if (ctxIconUrl) {
+              return (
+                <div className="w-10 h-10 rounded-[var(--orb-radius-lg)] overflow-hidden border border-[var(--orb-border-subtle)] shrink-0">
+                  <img
+                    src={ctxIconUrl}
+                    alt={contextServer.name}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              );
+            }
+            if (contextServer.serverId === 'orbit-resmi') {
+              return (
+                <OrbitAppIconBadge
+                  variant={settings.appIcon}
+                  sizeClass="w-10 h-10"
+                  roundedClass="rounded-[var(--orb-radius-lg)]"
+                />
+              );
+            }
+            return (
+              <div
+                className={`w-10 h-10 rounded-[var(--orb-radius-lg)] bg-gradient-to-br ${contextServer.iconColor} flex items-center justify-center text-xs font-bold text-white`}
+              >
+                {contextServer.initials}
+              </div>
+            );
+          })()
         }
         items={serverContextItems}
         onClose={() => setContextServer(null)}

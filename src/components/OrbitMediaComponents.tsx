@@ -17,11 +17,17 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Button, Card, Icon, IconButton, Input } from '../design-system';
 import {
+  applyEmojiSkinTone,
   EMOJI_CATEGORIES,
+  EMOJI_SKIN_TONES,
+  loadEmojiSkinTone,
   loadRecentEmojis,
   recordRecentEmoji,
+  saveEmojiSkinTone,
   searchOrbitEmojis,
   type EmojiCategoryId,
+  type EmojiSkinToneId,
+  type OrbitEmojiEntry,
 } from '../lib/orbitEmojiCatalog';
 import {
   findGifPresetByUrl,
@@ -470,6 +476,15 @@ export function OrbitMediaPicker({
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedGifQuery, setDebouncedGifQuery] = useState('');
   const [emojiCategory, setEmojiCategory] = useState<EmojiCategoryId | 'server'>('all');
+  const [skinTone, setSkinTone] = useState<EmojiSkinToneId>(() => loadEmojiSkinTone());
+  const [hoveredEmoji, setHoveredEmoji] = useState<{
+    glyph: string;
+    name: string;
+    shortcode: string;
+    categoryLabel: string;
+    tags: string[];
+    imageUrl?: string;
+  } | null>(null);
   const [stickerCategory, setStickerCategory] = useState<StickerCategoryId>('all');
   const [gifCategory, setGifCategory] = useState<GifCategoryId>('trending');
   const [recentEmojis, setRecentEmojis] = useState<string[]>(() => loadRecentEmojis());
@@ -650,6 +665,41 @@ export function OrbitMediaPicker({
     onSelectEmoji(emoji);
   };
 
+  const handleSelectSkinTone = (nextTone: EmojiSkinToneId) => {
+    setSkinTone(nextTone);
+    saveEmojiSkinTone(nextTone);
+  };
+
+  const inspectStandardEmoji = (item: OrbitEmojiEntry, renderedGlyph: string) => {
+    const catLabel =
+      EMOJI_CATEGORIES.find((c) => c.id === item.category)?.label || 'Emoji';
+    setHoveredEmoji({
+      glyph: renderedGlyph,
+      name: item.name,
+      shortcode: item.shortcode,
+      categoryLabel: catLabel,
+      tags: item.tags.slice(0, 4),
+    });
+  };
+
+  const groupedEmojiSections = useMemo(() => {
+    if (emojiCategory !== 'all' || searchQuery.trim().length > 0) return [];
+    const byCat = new Map<string, OrbitEmojiEntry[]>();
+    for (const item of emojis) {
+      const list = byCat.get(item.category) || [];
+      list.push(item);
+      byCat.set(item.category, list);
+    }
+    return EMOJI_CATEGORIES.filter((c) => c.id !== 'all' && c.id !== 'recent')
+      .map((c) => ({
+        id: c.id,
+        label: c.label,
+        icon: c.icon,
+        items: byCat.get(c.id) || [],
+      }))
+      .filter((sec) => sec.items.length > 0);
+  }, [emojis, emojiCategory, searchQuery]);
+
   const handlePickSticker = (stickerId: string, token: string, label: string) => {
     const updated = recordRecentSticker(stickerId);
     setRecentStickers(updated);
@@ -685,7 +735,7 @@ export function OrbitMediaPicker({
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: 6, scale: 0.98 }}
       transition={{ duration: 0.16, ease: EASE_OUT }}
-      className="bg-[var(--orb-bg-surface)] rounded-[var(--orb-radius-xl)] border border-[var(--orb-border-strong)] shadow-[var(--orb-shadow-4)] w-full sm:w-[400px] overflow-hidden z-[var(--orb-z-popover)]"
+      className="bg-[var(--orb-bg-surface)] rounded-[var(--orb-radius-xl)] border border-[var(--orb-border-strong)] shadow-[var(--orb-shadow-4)] w-full sm:w-[432px] overflow-hidden z-[var(--orb-z-popover)]"
     >
       <div className="px-3 pt-3 pb-2 border-b border-[var(--orb-divider)] flex items-center justify-between gap-2">
         <div className="flex items-center gap-1 overflow-x-auto">
@@ -755,45 +805,78 @@ export function OrbitMediaPicker({
         />
 
         {mode === 'emoji' ? (
-          <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
-            <button
-              type="button"
-              onClick={() => setEmojiCategory('recent')}
-              className={`px-2.5 py-1 rounded-[var(--orb-radius-sm)] text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                emojiCategory === 'recent'
-                  ? 'bg-[var(--orb-bg-active)] text-[var(--orb-text-primary)]'
-                  : 'text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)]'
-              }`}
-            >
-              Son
-            </button>
-            {allowCustomTokens && serverEmojis.length > 0 && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5" role="group" aria-label="Emoji ten tonu seçici">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--orb-text-muted)]">
+                  Ten Tonu:
+                </span>
+                {EMOJI_SKIN_TONES.map((tone) => {
+                  const active = skinTone === tone.id;
+                  return (
+                    <button
+                      key={tone.id}
+                      type="button"
+                      title={tone.label}
+                      aria-label={tone.label}
+                      onClick={() => handleSelectSkinTone(tone.id)}
+                      style={{ backgroundColor: tone.swatch }}
+                      className={`w-4 h-4 rounded-full transition-transform cursor-pointer border ${
+                        active
+                          ? 'scale-115 border-[var(--orb-text-primary)] ring-2 ring-[var(--orb-accent)]'
+                          : 'border-black/30 hover:scale-110'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+              <span className="text-[10px] font-medium text-[var(--orb-text-muted)] tabular-nums">
+                {emojis.length + (emojiCategory === 'all' || emojiCategory === 'server' ? filteredServerEmojis.length : 0)} emoji
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1 overflow-x-auto pb-0.5 orbit-scroll">
               <button
                 type="button"
-                onClick={() => setEmojiCategory('server')}
-                className={`px-2.5 py-1 rounded-[var(--orb-radius-sm)] text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                  emojiCategory === 'server'
+                onClick={() => setEmojiCategory('recent')}
+                className={`px-2 py-1 rounded-[var(--orb-radius-sm)] text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors inline-flex items-center gap-1 ${
+                  emojiCategory === 'recent'
                     ? 'bg-[var(--orb-bg-active)] text-[var(--orb-text-primary)]'
                     : 'text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)]'
                 }`}
               >
-                Sunucu ({serverEmojis.length})
+                <span>🕒</span>
+                <span>Son</span>
               </button>
-            )}
-            {EMOJI_CATEGORIES.map((cat) => (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => setEmojiCategory(cat.id)}
-                className={`px-2.5 py-1 rounded-[var(--orb-radius-sm)] text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                  emojiCategory === cat.id
-                    ? 'bg-[var(--orb-bg-active)] text-[var(--orb-text-primary)]'
-                    : 'text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)]'
-                }`}
-              >
-                {cat.label}
-              </button>
-            ))}
+              {allowCustomTokens && serverEmojis.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setEmojiCategory('server')}
+                  className={`px-2 py-1 rounded-[var(--orb-radius-sm)] text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    emojiCategory === 'server'
+                      ? 'bg-[var(--orb-bg-active)] text-[var(--orb-text-primary)]'
+                      : 'text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)]'
+                  }`}
+                >
+                  Sunucu ({serverEmojis.length})
+                </button>
+              )}
+              {EMOJI_CATEGORIES.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setEmojiCategory(cat.id)}
+                  className={`px-2 py-1 rounded-[var(--orb-radius-sm)] text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors inline-flex items-center gap-1 ${
+                    emojiCategory === cat.id
+                      ? 'bg-[var(--orb-bg-active)] text-[var(--orb-text-primary)]'
+                      : 'text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)]'
+                  }`}
+                >
+                  <span>{cat.icon}</span>
+                  <span>{cat.label}</span>
+                </button>
+              ))}
+            </div>
           </div>
         ) : mode === 'sticker' ? (
           <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
@@ -887,7 +970,7 @@ export function OrbitMediaPicker({
         )}
       </div>
 
-      <div className="px-3 pb-3 max-h-72 overflow-y-auto orbit-scroll">
+      <div className="px-3 pb-3 max-h-80 overflow-y-auto orbit-scroll">
         {mode === 'emoji' ? (
           emojis.length === 0 && filteredServerEmojis.length === 0 ? (
             <OrbitSearchEmptyState
@@ -896,12 +979,54 @@ export function OrbitMediaPicker({
               onClear={searchQuery ? () => setSearchQuery('') : undefined}
             />
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-3.5">
+              {emojiCategory === 'all' && !searchQuery.trim() && recentEmojis.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)] px-1 flex items-center justify-between">
+                    <span>Sık &amp; Son Kullanılanlar</span>
+                    <span>{recentEmojis.slice(0, 8).length}</span>
+                  </p>
+                  <div className="grid grid-cols-8 gap-1">
+                    {recentEmojis.slice(0, 8).map((glyph) => (
+                      <button
+                        key={`rec-${glyph}`}
+                        type="button"
+                        onClick={() => handlePickEmoji(glyph)}
+                        onMouseEnter={() =>
+                          setHoveredEmoji({
+                            glyph,
+                            name: 'Son Kullanılan',
+                            shortcode: ':son_kullanilan:',
+                            categoryLabel: 'Sık Kullanılanlar',
+                            tags: ['hızlı erişim'],
+                          })
+                        }
+                        onFocus={() =>
+                          setHoveredEmoji({
+                            glyph,
+                            name: 'Son Kullanılan',
+                            shortcode: ':son_kullanilan:',
+                            categoryLabel: 'Sık Kullanılanlar',
+                            tags: ['hızlı erişim'],
+                          })
+                        }
+                        title={glyph}
+                        aria-label={`Son kullanılan ${glyph}`}
+                        className="h-9 rounded-[var(--orb-radius-md)] hover:bg-[var(--orb-bg-hover)] hover:ring-1 hover:ring-[var(--orb-accent)]/40 active:scale-90 text-xl flex items-center justify-center transition-all cursor-pointer"
+                      >
+                        {glyph}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {(emojiCategory === 'server' || emojiCategory === 'all') &&
                 filteredServerEmojis.length > 0 && (
                   <div className="space-y-1.5">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)] px-1">
-                      Sunucu Emojileri
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)] px-1 flex items-center justify-between">
+                      <span>Sunucu Emojileri</span>
+                      <span>{filteredServerEmojis.length}</span>
                     </p>
                     <div className="grid grid-cols-8 gap-1">
                       {filteredServerEmojis.map((em) => (
@@ -909,9 +1034,29 @@ export function OrbitMediaPicker({
                           key={em.id}
                           type="button"
                           onClick={() => onSelectEmoji(`:${em.name}:`)}
+                          onMouseEnter={() =>
+                            setHoveredEmoji({
+                              glyph: '',
+                              name: em.name,
+                              shortcode: `:${em.name}:`,
+                              categoryLabel: 'Özel Sunucu Emojisi',
+                              tags: ['sunucu', 'özel'],
+                              imageUrl: em.imageUrl,
+                            })
+                          }
+                          onFocus={() =>
+                            setHoveredEmoji({
+                              glyph: '',
+                              name: em.name,
+                              shortcode: `:${em.name}:`,
+                              categoryLabel: 'Özel Sunucu Emojisi',
+                              tags: ['sunucu', 'özel'],
+                              imageUrl: em.imageUrl,
+                            })
+                          }
                           title={`:${em.name}:`}
                           aria-label={`:${em.name}:`}
-                          className="h-9 rounded-[var(--orb-radius-md)] hover:bg-[var(--orb-bg-hover)] active:scale-90 flex items-center justify-center transition-transform cursor-pointer p-1"
+                          className="h-9 rounded-[var(--orb-radius-md)] hover:bg-[var(--orb-bg-hover)] hover:ring-1 hover:ring-[var(--orb-accent)]/40 active:scale-90 flex items-center justify-center transition-all cursor-pointer p-1"
                         >
                           <img
                             src={em.imageUrl}
@@ -924,21 +1069,67 @@ export function OrbitMediaPicker({
                   </div>
                 )}
 
-              {emojis.length > 0 && (
-                <div className="grid grid-cols-8 gap-1">
-                  {emojis.map((item) => (
-                    <button
-                      key={item.emoji}
-                      type="button"
-                      onClick={() => handlePickEmoji(item.emoji)}
-                      title={item.name}
-                      aria-label={item.name}
-                      className="h-9 rounded-[var(--orb-radius-md)] hover:bg-[var(--orb-bg-hover)] active:scale-90 text-xl flex items-center justify-center transition-transform cursor-pointer"
-                    >
-                      {item.emoji}
-                    </button>
-                  ))}
-                </div>
+              {groupedEmojiSections.length > 0 ? (
+                groupedEmojiSections.map((section) => (
+                  <div key={section.id} className="space-y-1.5">
+                    <p className="sticky top-0 z-10 bg-[var(--orb-bg-surface)]/95 backdrop-blur-sm py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)] px-1 flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1">
+                        <span>{section.icon}</span>
+                        <span>{section.label}</span>
+                      </span>
+                      <span>{section.items.length}</span>
+                    </p>
+                    <div className="grid grid-cols-8 gap-1">
+                      {section.items.map((item) => {
+                        const rendered = applyEmojiSkinTone(
+                          item.emoji,
+                          skinTone,
+                          item.supportsSkinTone
+                        );
+                        return (
+                          <button
+                            key={item.emoji}
+                            type="button"
+                            onClick={() => handlePickEmoji(rendered)}
+                            onMouseEnter={() => inspectStandardEmoji(item, rendered)}
+                            onFocus={() => inspectStandardEmoji(item, rendered)}
+                            title={`${item.name} (${item.shortcode})`}
+                            aria-label={item.name}
+                            className="h-9 rounded-[var(--orb-radius-md)] hover:bg-[var(--orb-bg-hover)] hover:ring-1 hover:ring-[var(--orb-accent)]/40 active:scale-90 text-xl flex items-center justify-center transition-all cursor-pointer"
+                          >
+                            {rendered}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))
+              ) : (
+                emojis.length > 0 && (
+                  <div className="grid grid-cols-8 gap-1">
+                    {emojis.map((item) => {
+                      const rendered = applyEmojiSkinTone(
+                        item.emoji,
+                        skinTone,
+                        item.supportsSkinTone
+                      );
+                      return (
+                        <button
+                          key={item.emoji}
+                          type="button"
+                          onClick={() => handlePickEmoji(rendered)}
+                          onMouseEnter={() => inspectStandardEmoji(item, rendered)}
+                          onFocus={() => inspectStandardEmoji(item, rendered)}
+                          title={`${item.name} (${item.shortcode})`}
+                          aria-label={item.name}
+                          className="h-9 rounded-[var(--orb-radius-md)] hover:bg-[var(--orb-bg-hover)] hover:ring-1 hover:ring-[var(--orb-accent)]/40 active:scale-90 text-xl flex items-center justify-center transition-all cursor-pointer"
+                        >
+                          {rendered}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )
               )}
             </div>
           )
@@ -1084,6 +1275,46 @@ export function OrbitMediaPicker({
           </div>
         )}
       </div>
+
+      {mode === 'emoji' && (
+        <div className="px-3 py-2 border-t border-[var(--orb-divider)] bg-[var(--orb-bg-dock)] flex items-center gap-3">
+          {hoveredEmoji ? (
+            <>
+              <div className="w-9 h-9 rounded-[var(--orb-radius-md)] bg-[var(--orb-bg-surface)] border border-[var(--orb-border-subtle)] flex items-center justify-center shrink-0">
+                {hoveredEmoji.imageUrl ? (
+                  <img
+                    src={hoveredEmoji.imageUrl}
+                    alt={hoveredEmoji.name}
+                    className="w-7 h-7 object-contain"
+                  />
+                ) : (
+                  <span className="text-2xl leading-none">{hoveredEmoji.glyph}</span>
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 min-w-0">
+                  <p className="text-xs font-bold text-[var(--orb-text-primary)] truncate">
+                    {hoveredEmoji.name}
+                  </p>
+                  <span className="text-[10px] font-mono text-[var(--orb-accent-text)] bg-[var(--orb-accent-soft)] px-1.5 py-0.5 rounded-[var(--orb-radius-xs)] shrink-0">
+                    {hoveredEmoji.shortcode}
+                  </span>
+                </div>
+                <p className="text-[10px] text-[var(--orb-text-muted)] truncate">
+                  {hoveredEmoji.categoryLabel} · {hoveredEmoji.tags.map((t) => `#${t}`).join(' ')}
+                </p>
+              </div>
+            </>
+          ) : (
+            <div className="flex items-center gap-2.5 text-xs text-[var(--orb-text-muted)]">
+              <span className="text-xl leading-none">✨</span>
+              <span className="truncate">
+                Detaylarını ve kısa kodunu görmek için bir emojinin üzerine gel.
+              </span>
+            </div>
+          )}
+        </div>
+      )}
     </motion.div>
   );
 }

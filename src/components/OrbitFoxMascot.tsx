@@ -105,26 +105,11 @@ export function OrbitFoxMascot({
           </linearGradient>
         </defs>
 
-        {/* Orbital background ring for orbit / celebrate / maintenance */}
-        {(pose === 'orbit' || pose === 'celebrate' || pose === 'happy' || pose === 'blink') && (
-          <ellipse
-            cx="60"
-            cy="68"
-            rx="51"
-            ry="18"
-            transform="rotate(-16 60 68)"
-            stroke="url(#orbFoxRing)"
-            strokeOpacity={pose === 'orbit' ? '0.85' : '0.42'}
-            strokeWidth={pose === 'orbit' ? '2.4' : '1.6'}
-            strokeDasharray={pose === 'orbit' ? undefined : '4 5'}
-          />
-        )}
-
-        {/* Orbiting star dots */}
+        {/* Subtle aurora sparkles without orbital rings */}
         {pose === 'orbit' && (
           <>
-            <circle cx="15" cy="48" r="3" fill="#38BDF8" />
-            <circle cx="105" cy="76" r="2.5" fill="#A5B4FC" />
+            <path d="M16 44L17.8 47.5L21.5 49L17.8 50.5L16 54L14.2 50.5L10.5 49L14.2 47.5Z" fill="#38BDF8" opacity="0.85" />
+            <path d="M104 72L105.5 75L108.5 76.5L105.5 78L104 81L102.5 78L99.5 76.5L102.5 75Z" fill="#A5B4FC" opacity="0.85" />
             <path d="M98 22L100 26L104 28L100 30L98 34L96 30L92 28L96 26Z" fill="#FDE68A" />
           </>
         )}
@@ -134,8 +119,8 @@ export function OrbitFoxMascot({
           <>
             <path d="M18 24L20 28L24 30L20 32L18 36L16 32L12 30L16 28Z" fill="#FACC15" />
             <path d="M101 22L103 26L107 28L103 30L101 34L99 30L95 28L99 26Z" fill="#38BDF8" />
-            <circle cx="24" cy="46" r="2.2" fill="#F472B6" />
-            <circle cx="98" cy="48" r="2.2" fill="#34D399" />
+            <path d="M24 44L25.5 46.5L28 48L25.5 49.5L24 52L22.5 49.5L20 48L22.5 46.5Z" fill="#F472B6" />
+            <path d="M98 46L99.5 48.5L102 50L99.5 51.5L98 54L96.5 51.5L94 50L96.5 48.5Z" fill="#34D399" />
           </>
         )}
 
@@ -360,8 +345,8 @@ export function OrbitFoxMascot({
           </>
         )}
 
-        {/* Orbit Badge / Collar Charm */}
-        <circle cx="60" cy="84" r="3.4" fill="#6366F1" stroke="#FFFFFF" strokeWidth="1.1" />
+        {/* Diamond Collar Charm */}
+        <path d="M60 80.5L63.5 84L60 87.5L56.5 84Z" fill="#6366F1" stroke="#FFFFFF" strokeWidth="1.1" />
       </svg>
     </motion.div>
   );

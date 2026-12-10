@@ -172,6 +172,7 @@ function MessageRow({
   onSaveEdit,
   onCancelEdit,
   authorColor,
+  authorCustomAvatarUrl,
   spoilerHidden,
   authorHidden,
   onRevealAuthorHidden,
@@ -215,6 +216,7 @@ function MessageRow({
   onSaveEdit: () => void;
   onCancelEdit: () => void;
   authorColor?: string;
+  authorCustomAvatarUrl?: string;
   spoilerHidden: boolean;
   authorHidden: boolean;
   onRevealAuthorHidden: () => void;
@@ -330,7 +332,12 @@ function MessageRow({
           {isOrbitSystemOrBot ? (
             <OrbitBotAvatar size="md" />
           ) : (
-            <OrbitAvatar avatarId={msg.authorAvatarId} displayName={msg.authorName} size="md" />
+            <OrbitAvatar
+              avatarId={msg.authorAvatarId}
+              customUrl={authorCustomAvatarUrl}
+              displayName={msg.authorName}
+              size="md"
+            />
           )}
         </button>
       )}
@@ -1419,7 +1426,7 @@ export function ChannelStage({
 
     return (
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
-        <header className="h-12 px-3 sm:px-4 border-b border-[var(--orb-divider)] flex items-center justify-between gap-2 shrink-0">
+        <header className="h-12 px-3 sm:px-4 border-b border-[var(--orb-divider)] bg-[var(--orb-bg-surface)]/45 backdrop-blur-sm flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             {onOpenMobileMenu && (
               <IconButton
@@ -1540,6 +1547,11 @@ export function ChannelStage({
                           )}
                           <OrbitAvatar
                             avatarId={m.avatarId}
+                            customUrl={
+                              m.serverAvatarUrl ||
+                              m.customAvatarUrl ||
+                              (m.uid === profile.uid ? profile.customAvatarUrl : undefined)
+                            }
                             displayName={m.displayName}
                             size="lg"
                             frame={m.avatarFrame}
@@ -2221,7 +2233,7 @@ export function ChannelStage({
             className="w-full max-w-md"
           >
             <Card surface="surface" elevation={2} padding="lg" className="text-center space-y-5">
-              <div className="w-16 h-16 rounded-full bg-[var(--orb-accent-soft)] border border-[var(--orb-accent)] flex items-center justify-center mx-auto">
+              <div className="w-16 h-16 rounded-[var(--orb-radius-xl)] bg-[var(--orb-accent-soft)] border border-[var(--orb-accent)]/60 flex items-center justify-center mx-auto rotate-3">
                 <Icon icon={MessageSquareText} size="xl" tone="accent" />
               </div>
               <div className="space-y-1.5">
@@ -2295,7 +2307,7 @@ export function ChannelStage({
 
       <div className="flex-1 flex flex-col min-w-0 min-h-0 relative">
         {/* Unified 48px Header */}
-        <header className="h-12 px-3 sm:px-4 border-b border-[var(--orb-divider)] flex items-center justify-between gap-2 shrink-0">
+        <header className="h-12 px-3 sm:px-4 border-b border-[var(--orb-divider)] bg-[var(--orb-bg-surface)]/45 backdrop-blur-sm flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             {onOpenMobileMenu && (
               <IconButton
@@ -2311,6 +2323,7 @@ export function ChannelStage({
               <>
                 <OrbitAvatar
                   avatarId={peerMeta.avatarId}
+                  customUrl={peerMeta.customAvatarUrl}
                   displayName={peerMeta.displayName}
                   size="xs"
                   frame={peerMeta.avatarFrame}
@@ -2714,6 +2727,15 @@ export function ChannelStage({
                             setEditingDraft('');
                           }}
                           authorColor={authorHighestRole?.color}
+                          authorCustomAvatarUrl={
+                            dmThread
+                              ? isAuthor
+                                ? profile.customAvatarUrl
+                                : peerMeta?.customAvatarUrl
+                              : authorMember?.serverAvatarUrl ||
+                                authorMember?.customAvatarUrl ||
+                                (isAuthor ? profile.customAvatarUrl : undefined)
+                          }
                           spoilerHidden={Boolean(spoilerHidden)}
                           authorHidden={authorHidden}
                           onRevealAuthorHidden={() =>
@@ -2990,7 +3012,7 @@ export function ChannelStage({
             {/* Searchable Emoji, Sticker & GIF Picker (Composer) */}
             <AnimatePresence>
               {pickerMode !== 'closed' && (
-                <div className="flex justify-end">
+                <div className={`flex ${pickerMode === 'emoji' ? 'justify-start' : 'justify-end'}`}>
                   <OrbitMediaPicker
                     mode={pickerMode}
                     allowGifTab={effectiveCanAttach}
@@ -3123,7 +3145,19 @@ export function ChannelStage({
                 </Button>
               </div>
             ) : (
-              <div className="orbit-input rounded-[var(--orb-radius-lg)] px-2.5 py-1.5 flex items-center gap-1 sm:gap-1.5">
+              <div className="orbit-input rounded-[var(--orb-radius-lg)] px-2.5 py-1.5 flex items-center gap-1 sm:gap-1.5 border border-[var(--orb-border-subtle)] focus-within:border-[var(--orb-accent)]/60 shadow-[var(--orb-shadow-1)] transition-colors">
+                <IconButton
+                  icon={SmilePlus}
+                  label="Emoji seç"
+                  size="sm"
+                  tone={pickerMode === 'emoji' ? 'primary' : 'ghost'}
+                  onClick={() => {
+                    setPlusMenuOpen(false);
+                    setReactionTargetMsg(null);
+                    setPickerMode((prev) => (prev === 'emoji' ? 'closed' : 'emoji'));
+                  }}
+                />
+
                 <IconButton
                   icon={Plus}
                   label="Ek Seçenekler"
@@ -3188,18 +3222,6 @@ export function ChannelStage({
                     </Button>
                   </>
                 )}
-
-                <IconButton
-                  icon={SmilePlus}
-                  label="Emoji seç"
-                  size="sm"
-                  tone={pickerMode === 'emoji' ? 'primary' : 'ghost'}
-                  onClick={() => {
-                    setPlusMenuOpen(false);
-                    setReactionTargetMsg(null);
-                    setPickerMode((prev) => (prev === 'emoji' ? 'closed' : 'emoji'));
-                  }}
-                />
 
                 {effectiveCanAttach && (
                   <IconButton

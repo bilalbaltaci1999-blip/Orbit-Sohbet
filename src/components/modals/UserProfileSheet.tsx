@@ -217,7 +217,15 @@ export function SetStatusModal({
       <div className="space-y-4">
         {/* Live Mini Preview Card */}
         <Card padding="none" surface="dock" className="overflow-hidden border border-[var(--orb-border-subtle)]">
-          <div className={`h-20 bg-gradient-to-br ${bannerGrad} relative`}>
+          <div className={`h-20 bg-gradient-to-br ${bannerGrad} relative overflow-hidden`}>
+            {profile.customBannerUrl && (
+              <img
+                src={profile.customBannerUrl}
+                alt={`${profile.displayName} afişi`}
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+            )}
             <OrbitProfileEffectOverlay effectId={profile.profileEffect} />
           </div>
           <div className="px-4 pb-4 relative">
@@ -225,6 +233,7 @@ export function SetStatusModal({
               <div className="relative p-1 rounded-full bg-[var(--orb-bg-dock)] shrink-0">
                 <OrbitAvatar
                   avatarId={profile.avatarId}
+                  customUrl={profile.customAvatarUrl}
                   displayName={profile.displayName}
                   size="lg"
                   frame={profile.avatarFrame || 'orbit_pulse'}
@@ -493,8 +502,10 @@ export function UserProfileSheet({
         serverMember.serverBio ||
         serverMember.serverPronouns ||
         serverMember.serverBannerStyle ||
+        serverMember.serverBannerUrl ||
         serverMember.serverNameplate ||
         serverMember.serverAvatarId ||
+        serverMember.serverAvatarUrl ||
         (serverMember.displayNameStyle && serverMember.displayNameStyle !== 'default'))
   );
 
@@ -564,12 +575,16 @@ export function UserProfileSheet({
     (showingServerProfile && serverMember?.nickname) || targetUser.displayName;
   const shownAvatarId =
     (showingServerProfile && serverMember?.serverAvatarId) || targetUser.avatarId;
+  const shownCustomAvatarUrl =
+    (showingServerProfile && serverMember?.serverAvatarUrl) || targetUser.customAvatarUrl || '';
   const shownBio =
     (showingServerProfile && serverMember?.serverBio) || targetUser.bio;
   const shownPronouns =
     (showingServerProfile && serverMember?.serverPronouns) || targetUser.pronouns;
   const shownBannerId =
     (showingServerProfile && serverMember?.serverBannerStyle) || targetUser.bannerStyle || 'nebula';
+  const shownCustomBannerUrl =
+    (showingServerProfile && serverMember?.serverBannerUrl) || targetUser.customBannerUrl || '';
   const shownFrame =
     (showingServerProfile && serverMember?.avatarFrame) || targetUser.avatarFrame || 'orbit_pulse';
   const shownDecoration =
@@ -807,6 +822,14 @@ export function UserProfileSheet({
     >
       {/* Banner + Profile Effect */}
       <div className={`h-28 bg-gradient-to-br ${bannerGrad} relative shrink-0 overflow-hidden`}>
+        {shownCustomBannerUrl && (
+          <img
+            src={shownCustomBannerUrl}
+            alt={`${shownDisplayName} profil afişi`}
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 w-full h-full object-cover"
+          />
+        )}
         <OrbitProfileEffectOverlay effectId={targetUser.profileEffect} />
         <div
           className="absolute inset-0 bg-gradient-to-t from-[var(--orb-backdrop)] to-transparent"
@@ -847,6 +870,7 @@ export function UserProfileSheet({
               <div className="relative p-1 rounded-full bg-[var(--orb-bg-surface)] shrink-0">
                 <OrbitAvatar
                   avatarId={shownAvatarId}
+                  customUrl={shownCustomAvatarUrl}
                   displayName={shownDisplayName}
                   size="xl"
                   frame={shownFrame}
@@ -1302,11 +1326,20 @@ export function UserProfileSheet({
                           className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-[var(--orb-bg-hover)] text-left cursor-pointer transition-colors"
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <div
-                              className={`w-7 h-7 rounded-[var(--orb-radius-md)] bg-gradient-to-br ${srv.iconColor} flex items-center justify-center text-[11px] font-bold text-white shrink-0`}
-                            >
-                              {srv.initials}
-                            </div>
+                            {srv.iconUrl ? (
+                              <img
+                                src={srv.iconUrl}
+                                alt={srv.name}
+                                referrerPolicy="no-referrer"
+                                className="w-7 h-7 rounded-[var(--orb-radius-md)] object-cover border border-[var(--orb-border-subtle)] shrink-0"
+                              />
+                            ) : (
+                              <div
+                                className={`w-7 h-7 rounded-[var(--orb-radius-md)] bg-gradient-to-br ${srv.iconColor} flex items-center justify-center text-[11px] font-bold text-white shrink-0`}
+                              >
+                                {srv.initials}
+                              </div>
+                            )}
                             <div className="min-w-0">
                               <p className="text-xs font-semibold text-[var(--orb-text-primary)] truncate">
                                 {srv.name}

@@ -93,6 +93,87 @@ export async function compressImageFileToDataUrl(
   };
 }
 
+async function compressCoverCropToDataUrl(
+  file: File,
+  targetWidth: number,
+  targetHeight: number,
+  maxChars: number
+): Promise<string> {
+  const allowed = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+  if (!allowed.includes(file.type)) {
+    throw new Error('Desteklenen görsel formatları: PNG, JPG, WEBP veya GIF.');
+  }
+  if (file.size > 12 * 1024 * 1024) {
+    throw new Error('Görsel boyutu 12 MB sınırını aşamaz.');
+  }
+
+  const rawDataUrl = await readFileAsDataUrl(file);
+  if (file.type === 'image/gif' && rawDataUrl.length <= maxChars) {
+    return rawDataUrl;
+  }
+
+  const img = await loadImageElement(rawDataUrl);
+  const srcW = img.naturalWidth || targetWidth;
+  const srcH = img.naturalHeight || targetHeight;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = targetWidth;
+  canvas.height = targetHeight;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Görsel işleme tuvali başlatılamadı.');
+  }
+
+  const targetRatio = targetWidth / targetHeight;
+  const srcRatio = srcW / srcH;
+  let sx = 0;
+  let sy = 0;
+  let sw = srcW;
+  let sh = srcH;
+
+  if (srcRatio > targetRatio) {
+    sw = Math.round(srcH * targetRatio);
+    sx = Math.round((srcW - sw) / 2);
+  } else {
+    sh = Math.round(srcW / targetRatio);
+    sy = Math.round((srcH - sh) / 2);
+  }
+
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, targetWidth, targetHeight);
+
+  const mime = canvas.toDataURL('image/webp').startsWith('data:image/webp')
+    ? 'image/webp'
+    : 'image/jpeg';
+
+  let quality = 0.86;
+  let encoded = canvas.toDataURL(mime, quality);
+  while (encoded.length > maxChars && quality > 0.42) {
+    quality -= 0.08;
+    encoded = canvas.toDataURL(mime, quality);
+  }
+
+  if (encoded.length > maxChars) {
+    canvas.width = Math.max(64, Math.round(targetWidth * 0.72));
+    canvas.height = Math.max(64, Math.round(targetHeight * 0.72));
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    encoded = canvas.toDataURL(mime, 0.7);
+  }
+
+  if (encoded.length > maxChars) {
+    throw new Error('Görsel sıkıştırıldıktan sonra bile boyut sınırını aşıyor.');
+  }
+
+  return encoded;
+}
+
+export async function compressAvatarFileToDataUrl(file: File): Promise<string> {
+  return compressCoverCropToDataUrl(file, 256, 256, 95000);
+}
+
+export async function compressBannerFileToDataUrl(file: File): Promise<string> {
+  return compressCoverCropToDataUrl(file, 720, 225, 150000);
+}
+
 export interface ExportedVoiceNote {
   dataUrl: string;
   durationSec: number;

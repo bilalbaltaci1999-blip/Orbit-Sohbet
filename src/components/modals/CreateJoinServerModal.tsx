@@ -509,7 +509,15 @@ export function CreateJoinServerModal({
             const inviteCheck = isInviteUsable(previewInvite);
             return (
               <div className="relative overflow-hidden">
-                <div className={`h-24 bg-gradient-to-br ${previewInvite.iconColor} relative`}>
+                <div className={`h-24 bg-gradient-to-br ${previewInvite.iconColor} relative overflow-hidden`}>
+                  {previewInvite.bannerUrl && (
+                    <img
+                      src={previewInvite.bannerUrl}
+                      alt={`${previewInvite.serverName} afişi`}
+                      referrerPolicy="no-referrer"
+                      className="absolute inset-0 w-full h-full object-cover"
+                    />
+                  )}
                   <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-black/15" />
                   <div className="absolute top-3 right-3">
                     <IconButton
@@ -524,9 +532,18 @@ export function CreateJoinServerModal({
 
                 <div className="px-5 pb-5 -mt-8 relative z-10 text-center space-y-4">
                   <div
-                    className={`w-16 h-16 mx-auto rounded-[var(--orb-radius-xl)] bg-gradient-to-br ${previewInvite.iconColor} ring-4 ring-[var(--orb-bg-surface)] shadow-[var(--orb-shadow-3)] flex items-center justify-center text-xl font-bold text-white`}
+                    className={`w-16 h-16 mx-auto rounded-[var(--orb-radius-xl)] bg-gradient-to-br ${previewInvite.iconColor} ring-4 ring-[var(--orb-bg-surface)] shadow-[var(--orb-shadow-3)] flex items-center justify-center text-xl font-bold text-white overflow-hidden`}
                   >
-                    {previewInvite.serverInitials}
+                    {previewInvite.iconUrl ? (
+                      <img
+                        src={previewInvite.iconUrl}
+                        alt={previewInvite.serverName}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      previewInvite.serverInitials
+                    )}
                   </div>
 
                   <div className="space-y-1">
@@ -582,6 +599,7 @@ export function CreateJoinServerModal({
                     >
                       <OrbitAvatar
                         avatarId={profile.avatarId}
+                        customUrl={profile.customAvatarUrl}
                         displayName={profile.displayName}
                         size="xs"
                       />

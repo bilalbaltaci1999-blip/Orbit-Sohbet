@@ -32,7 +32,6 @@ import {
 } from '../lib/orbitValidation';
 import { LegalModal } from './LegalModal';
 import {
-  OrbitalGeometryRings,
   OrbitAvatar,
   OrbitBetaEmblem,
   OrbitWordmark,
@@ -221,7 +220,10 @@ export function OnboardingScreen() {
 
   return (
     <div className="min-h-screen bg-[var(--orb-bg-primary)] text-[var(--orb-text-primary)] flex flex-col justify-between p-6 sm:p-10 relative overflow-hidden">
-      <OrbitalGeometryRings className="fixed -top-40 -right-40 w-[680px] h-[680px] opacity-35" />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_top_right,var(--orb-accent-soft)_0%,transparent_55%)] opacity-60"
+      />
 
       <header className="max-w-5xl w-full mx-auto flex items-center justify-between gap-4 relative z-10">
         <OrbitWordmark />

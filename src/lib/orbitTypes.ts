@@ -96,6 +96,8 @@ export interface UserPublicProfile {
   displayName: string;
   displayNameStyle?: string;
   avatarId: OrbitAvatarId;
+  customAvatarUrl?: string;
+  customBannerUrl?: string;
   status: OrbitPresenceStatus;
   bio: string;
   betaCohort?: OrbitBetaCohort;
@@ -249,6 +251,9 @@ export interface JoinedServerRef {
   name: string;
   initials: string;
   iconColor: string;
+  iconUrl?: string;
+  bannerStyle?: string;
+  bannerUrl?: string;
   template: string;
   role: 'owner' | 'admin' | 'member';
   isVerified?: boolean;
@@ -271,10 +276,15 @@ export interface OrbitServer {
   name: string;
   initials: string;
   iconColor: string;
+  iconUrl?: string;
+  bannerStyle?: string;
+  bannerUrl?: string;
   template: string;
   ownerUid: string;
   isDiscoverable: boolean;
   isVerified: boolean;
+  verificationLevel?: 'none' | 'low' | 'medium' | 'high';
+  defaultNotifications?: 'all' | 'mentions';
   boostLevel: number;
   memberCount: number;
   onlineCount: number;
@@ -294,8 +304,11 @@ export interface ServerMemberItem {
   serverBio?: string;
   serverPronouns?: string;
   serverBannerStyle?: string;
+  serverBannerUrl?: string;
   serverNameplate?: string;
   serverAvatarId?: OrbitAvatarId;
+  serverAvatarUrl?: string;
+  customAvatarUrl?: string;
   avatarId: OrbitAvatarId;
   avatarFrame?: string;
   avatarDecoration?: string;
@@ -396,6 +409,9 @@ export interface ServerInviteItem {
   serverName: string;
   serverInitials: string;
   iconColor: string;
+  iconUrl?: string;
+  bannerStyle?: string;
+  bannerUrl?: string;
   template: string;
   verified: boolean;
   onlineCount: number;
@@ -452,6 +468,7 @@ export interface DmParticipantMeta {
   username: string;
   displayName: string;
   avatarId: OrbitAvatarId;
+  customAvatarUrl?: string;
   status: OrbitPresenceStatus;
   bannerStyle?: string;
   avatarFrame?: string;

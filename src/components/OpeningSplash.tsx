@@ -66,39 +66,21 @@ export function OpeningSplash({
           />
 
           <div className="relative flex items-center justify-center w-44 h-44">
-            <motion.svg
-              viewBox="0 0 180 180"
-              fill="none"
+            <motion.div
               aria-hidden="true"
-              className="w-44 h-44"
-              initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, rotate: -18, scale: 0.9 }}
+              initial={shouldReduceMotion ? { opacity: 0.7 } : { opacity: 0, scale: 0.85, rotate: 45 }}
               animate={
                 shouldReduceMotion
-                  ? { opacity: 1 }
-                  : { opacity: 1, rotate: 0, scale: 1 }
+                  ? { opacity: 0.7 }
+                  : { opacity: 0.8, scale: 1, rotate: 45 }
               }
               transition={{ duration: 0.44, ease: EASE_OUT }}
-            >
-              <ellipse
-                cx="90"
-                cy="90"
-                rx="78"
-                ry="32"
-                transform="rotate(-22 90 90)"
-                stroke={meta.ringColor}
-                strokeOpacity="0.6"
-                strokeWidth="1.6"
-              />
-              <ellipse
-                cx="90"
-                cy="90"
-                rx="62"
-                ry="62"
-                stroke="var(--orb-border-subtle)"
-                strokeWidth="1"
-              />
-              <circle cx="155" cy="62" r="3.5" fill={meta.dotColor} />
-            </motion.svg>
+              className="w-28 h-28 rounded-[var(--orb-radius-2xl)] border border-[var(--orb-border-subtle)] shadow-[var(--orb-shadow-3)]"
+              style={{
+                background: meta.bgStyle,
+                opacity: 0.22,
+              }}
+            />
 
             <motion.div
               initial={

@@ -53,10 +53,10 @@ import {
   ORBIT_HOME_DESCRIPTION,
   ORBIT_HOME_TITLE,
 } from '../lib/orbitSeo';
+import authBackdropImg from '../assets/images/auth_lounge_backdrop_1796933244319.jpg';
 import { LegalModal } from './LegalModal';
 import {
   GoogleGIcon,
-  OrbitalGeometryRings,
   OrbitAvatar,
   OrbitBetaEmblem,
   OrbitNameplateBackdrop,
@@ -680,50 +680,22 @@ export function AuthScreen() {
 
   return (
     <div className="min-h-screen bg-[var(--orb-bg-primary)] text-[var(--orb-text-primary)] grid lg:grid-cols-12 items-stretch relative overflow-x-hidden">
+      {/* Tüm ekrana yayılan uyumlu atmosferik arka plan */}
+      <div className="fixed inset-0 pointer-events-none select-none overflow-hidden" aria-hidden="true">
+        <motion.img
+          src={authBackdropImg}
+          alt=""
+          initial={shouldReduceMotion ? undefined : { scale: 1.05, opacity: 0.85 }}
+          animate={shouldReduceMotion ? undefined : { scale: 1.01, opacity: 1 }}
+          transition={{ duration: 1.2, ease: EASE_OUT }}
+          className="w-full h-full object-cover"
+        />
+        <div className="absolute inset-0 bg-gradient-to-br from-[var(--orb-bg-primary)]/68 via-[var(--orb-bg-primary)]/62 to-[var(--orb-bg-primary)]/84" />
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_24%_22%,var(--orb-accent-soft)_0%,transparent_58%)]" />
+      </div>
+
       {/* Sol Mimari & Animasyonlu Tanıtım Sütunu */}
       <aside className="hidden lg:flex lg:col-span-6 xl:col-span-7 relative overflow-hidden border-r border-[var(--orb-divider)]">
-        <motion.img
-          src="/src/assets/images/orbit_auth_backdrop_1796247501798.jpg"
-          alt="Orbit gözlemevi çalışma alanı"
-          referrerPolicy="no-referrer"
-          initial={shouldReduceMotion ? undefined : { scale: 1.06, opacity: 0.7 }}
-          animate={shouldReduceMotion ? undefined : { scale: 1.01, opacity: 0.85 }}
-          transition={{ duration: 1.2, ease: EASE_OUT }}
-          className="absolute inset-0 w-full h-full object-cover"
-        />
-
-        <div
-          className="absolute inset-0 bg-gradient-to-t from-[var(--orb-bg-primary)] via-[var(--orb-bg-primary)]/75 to-[var(--orb-bg-primary)]/40"
-          aria-hidden="true"
-        />
-        <div
-          className="absolute inset-0 bg-[radial-gradient(circle_at_24%_22%,var(--orb-accent-soft)_0%,transparent_54%)]"
-          aria-hidden="true"
-        />
-
-        <OrbitalGeometryRings className="absolute -top-28 -right-28 w-[560px] h-[560px] opacity-65" />
-
-        {!shouldReduceMotion && (
-          <motion.div
-            aria-hidden="true"
-            animate={{ rotate: -360 }}
-            transition={{ duration: 95, repeat: Infinity, ease: 'linear' }}
-            className="pointer-events-none absolute -bottom-36 -left-24 w-[420px] h-[420px] opacity-25"
-          >
-            <svg viewBox="0 0 400 400" fill="none" className="w-full h-full">
-              <circle
-                cx="200"
-                cy="200"
-                r="170"
-                stroke="var(--orb-accent-text)"
-                strokeWidth="1"
-                strokeDasharray="6 10"
-              />
-              <circle cx="200" cy="30" r="4" fill="var(--orb-accent-text)" />
-            </svg>
-          </motion.div>
-        )}
-
         <div className="relative z-10 flex flex-col justify-between w-full p-10 xl:p-14 gap-8">
           <motion.div
             initial={shouldReduceMotion ? undefined : { opacity: 0, y: -10 }}
@@ -799,9 +771,8 @@ export function AuthScreen() {
       <main className="lg:col-span-6 xl:col-span-5 flex flex-col justify-between p-5 sm:p-8 lg:p-10 xl:p-12 relative overflow-hidden">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -top-24 right-0 w-[380px] h-[380px] bg-[radial-gradient(circle,var(--orb-accent-soft)_0%,transparent_70%)] opacity-70"
+          className="pointer-events-none absolute -top-24 right-0 w-[380px] h-[380px] bg-[radial-gradient(circle,var(--orb-accent-soft)_0%,transparent_70%)] opacity-60"
         />
-        <OrbitalGeometryRings className="lg:hidden absolute -top-24 -right-24 w-72 h-72 opacity-35" />
 
         <motion.div
           initial={shouldReduceMotion ? undefined : { opacity: 0, y: -8 }}
@@ -828,7 +799,7 @@ export function AuthScreen() {
             elevation={4}
             padding="lg"
             surface="surface"
-            className="sm:p-8 space-y-5 backdrop-blur-sm"
+            className="sm:p-8 space-y-5 bg-[var(--orb-bg-surface)]/92 backdrop-blur-xl shadow-[var(--orb-shadow-4)]"
           >
             {mode !== 'reset' ? (
               <>

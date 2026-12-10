@@ -63,11 +63,16 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/servers/$(serverId)/members/$(request.auth.uid)).data.role == 'admin');
     }
 
+    function isValidImageUrlOrEmpty(val, maxLen) {
+      return val is string && val.size() <= maxLen && (val.size() == 0 || val.matches('^data:image/.*') || val.matches('^https://.*'));
+    }
+
     // Entity Validators (synchronized with firebase-blueprint.json)
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'username', 'displayName', 'avatarId', 'status', 'bio', 'betaCohort', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
-          'uid', 'username', 'displayName', 'displayNameStyle', 'avatarId', 'status', 'bio', 'betaCohort',
+          'uid', 'username', 'displayName', 'displayNameStyle', 'avatarId', 'customAvatarUrl', 'customBannerUrl',
+          'status', 'bio', 'betaCohort',
           'pronouns', 'bannerStyle', 'avatarFrame', 'nameplateStyle', 'profileEffect',
           'avatarDecoration', 'serverTagServerId', 'serverTagLabel', 'orbsBalance', 'isNova',
           'customStatus', 'customStatusEmoji', 'customStatusExpiresAtMs', 'boardNote',
@@ -86,6 +91,8 @@ service cloud.firestore {
         && (!('displayNameStyle' in data) || (data.displayNameStyle is string && data.displayNameStyle.size() <= 32))
         && data.avatarId is string
         && data.avatarId in ['eclipse', 'horizon', 'acoustics', 'monogram']
+        && (!('customAvatarUrl' in data) || isValidImageUrlOrEmpty(data.customAvatarUrl, 180000))
+        && (!('customBannerUrl' in data) || isValidImageUrlOrEmpty(data.customBannerUrl, 220000))
         && data.status is string
         && data.status in ['online', 'idle', 'dnd', 'offline']
         && data.bio is string
@@ -221,7 +228,7 @@ service cloud.firestore {
     function isValidJoinedServerRef(data, userId, serverId) {
       return data.keys().hasAll(['uid', 'serverId', 'name', 'initials', 'iconColor', 'template', 'role', 'joinedAt', 'updatedAt'])
         && data.keys().hasOnly([
-          'uid', 'serverId', 'name', 'initials', 'iconColor', 'template', 'role',
+          'uid', 'serverId', 'name', 'initials', 'iconColor', 'iconUrl', 'bannerStyle', 'bannerUrl', 'template', 'role',
           'isVerified', 'unreadCount', 'muted', 'showAllChannels', 'hideMutedChannels',
           'allowDms', 'allowMessageRequests', 'favoriteChannelIds', 'pinnedChannelIds',
           'mutedChannelIds', 'channelNotifications', 'joinedAt', 'updatedAt'
@@ -240,6 +247,9 @@ service cloud.firestore {
         && data.initials.size() <= 4
         && data.iconColor is string
         && data.iconColor.size() <= 32
+        && (!('iconUrl' in data) || isValidImageUrlOrEmpty(data.iconUrl, 180000))
+        && (!('bannerStyle' in data) || (data.bannerStyle is string && data.bannerStyle.size() <= 32))
+        && (!('bannerUrl' in data) || isValidImageUrlOrEmpty(data.bannerUrl, 220000))
         && data.template is string
         && data.template.size() <= 32
         && data.role is string
@@ -322,8 +332,9 @@ service cloud.firestore {
           'description', 'inviteCode', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id', 'name', 'initials', 'iconColor', 'template', 'ownerUid',
-          'isDiscoverable', 'isVerified', 'boostLevel', 'memberCount', 'onlineCount',
+          'id', 'name', 'initials', 'iconColor', 'iconUrl', 'bannerStyle', 'bannerUrl', 'template', 'ownerUid',
+          'isDiscoverable', 'isVerified', 'verificationLevel', 'defaultNotifications',
+          'boostLevel', 'memberCount', 'onlineCount',
           'description', 'inviteCode', 'createdAt', 'updatedAt'
         ])
         && data.id is string
@@ -337,12 +348,17 @@ service cloud.firestore {
         && data.initials.size() <= 4
         && data.iconColor is string
         && data.iconColor.size() <= 32
+        && (!('iconUrl' in data) || isValidImageUrlOrEmpty(data.iconUrl, 180000))
+        && (!('bannerStyle' in data) || (data.bannerStyle is string && data.bannerStyle.size() <= 32))
+        && (!('bannerUrl' in data) || isValidImageUrlOrEmpty(data.bannerUrl, 220000))
         && data.template is string
         && data.template.size() <= 32
         && data.ownerUid is string
         && isValidId(data.ownerUid)
         && data.isDiscoverable is bool
         && data.isVerified is bool
+        && (!('verificationLevel' in data) || (data.verificationLevel is string && data.verificationLevel in ['none', 'low', 'medium', 'high']))
+        && (!('defaultNotifications' in data) || (data.defaultNotifications is string && data.defaultNotifications in ['all', 'mentions']))
         && data.boostLevel is int && data.boostLevel >= 0 && data.boostLevel <= 10
         && data.memberCount is int && data.memberCount >= 1 && data.memberCount <= 1000000
         && data.onlineCount is int && data.onlineCount >= 0 && data.onlineCount <= 1000000
@@ -356,8 +372,8 @@ service cloud.firestore {
       return data.keys().hasAll(['uid', 'serverId', 'username', 'displayName', 'avatarId', 'status', 'role', 'joinedAt'])
         && data.keys().hasOnly([
           'uid', 'serverId', 'username', 'displayName', 'displayNameStyle', 'nickname', 'serverBio',
-          'serverPronouns', 'serverBannerStyle', 'serverNameplate', 'serverAvatarId',
-          'avatarId', 'avatarFrame', 'avatarDecoration', 'status', 'role', 'roleIds',
+          'serverPronouns', 'serverBannerStyle', 'serverBannerUrl', 'serverNameplate', 'serverAvatarId', 'serverAvatarUrl',
+          'customAvatarUrl', 'avatarId', 'avatarFrame', 'avatarDecoration', 'status', 'role', 'roleIds',
           'voiceChannelId', 'voiceMuted', 'voiceDeafened', 'isSpeaking', 'joinedAt'
         ])
         && data.uid is string
@@ -374,8 +390,11 @@ service cloud.firestore {
         && (!('serverBio' in data) || (data.serverBio is string && data.serverBio.size() <= 160))
         && (!('serverPronouns' in data) || (data.serverPronouns is string && data.serverPronouns.size() <= 32))
         && (!('serverBannerStyle' in data) || (data.serverBannerStyle is string && data.serverBannerStyle.size() <= 32))
+        && (!('serverBannerUrl' in data) || isValidImageUrlOrEmpty(data.serverBannerUrl, 220000))
         && (!('serverNameplate' in data) || (data.serverNameplate is string && data.serverNameplate.size() <= 32))
         && (!('serverAvatarId' in data) || (data.serverAvatarId is string && data.serverAvatarId in ['eclipse', 'horizon', 'acoustics', 'monogram']))
+        && (!('serverAvatarUrl' in data) || isValidImageUrlOrEmpty(data.serverAvatarUrl, 180000))
+        && (!('customAvatarUrl' in data) || isValidImageUrlOrEmpty(data.customAvatarUrl, 180000))
         && data.avatarId is string && data.avatarId in ['eclipse', 'horizon', 'acoustics', 'monogram']
         && (!('avatarFrame' in data) || (data.avatarFrame is string && data.avatarFrame.size() <= 32))
         && (!('avatarDecoration' in data) || (data.avatarDecoration is string && data.avatarDecoration.size() <= 32))
@@ -507,12 +526,15 @@ service cloud.firestore {
 
     function isValidInvite(data, inviteCode) {
       return data.keys().hasAll(['code', 'serverId', 'serverName', 'serverInitials', 'iconColor', 'template', 'verified', 'onlineCount', 'memberCount', 'createdBy', 'createdAt'])
-        && data.keys().hasOnly(['code', 'serverId', 'serverName', 'serverInitials', 'iconColor', 'template', 'verified', 'onlineCount', 'memberCount', 'expiresAtMs', 'maxUses', 'usesCount', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['code', 'serverId', 'serverName', 'serverInitials', 'iconColor', 'iconUrl', 'bannerStyle', 'bannerUrl', 'template', 'verified', 'onlineCount', 'memberCount', 'expiresAtMs', 'maxUses', 'usesCount', 'createdBy', 'createdAt'])
         && data.code is string && data.code == inviteCode && data.code.size() >= 2 && data.code.size() <= 24
         && data.serverId is string && isValidId(data.serverId)
         && data.serverName is string && data.serverName.size() >= 2 && data.serverName.size() <= 48
         && data.serverInitials is string && data.serverInitials.size() >= 1 && data.serverInitials.size() <= 4
         && data.iconColor is string && data.iconColor.size() <= 32
+        && (!('iconUrl' in data) || isValidImageUrlOrEmpty(data.iconUrl, 180000))
+        && (!('bannerStyle' in data) || (data.bannerStyle is string && data.bannerStyle.size() <= 32))
+        && (!('bannerUrl' in data) || isValidImageUrlOrEmpty(data.bannerUrl, 220000))
         && data.template is string && data.template.size() <= 32
         && data.verified is bool
         && data.onlineCount is int && data.onlineCount >= 0
@@ -642,7 +664,8 @@ service cloud.firestore {
         && (
           (
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName', 'displayNameStyle', 'avatarId', 'status', 'bio', 'pronouns', 'bannerStyle',
+              'displayName', 'displayNameStyle', 'avatarId', 'customAvatarUrl', 'customBannerUrl',
+              'status', 'bio', 'pronouns', 'bannerStyle',
               'avatarFrame', 'nameplateStyle', 'profileEffect', 'avatarDecoration',
               'serverTagServerId', 'serverTagLabel', 'orbsBalance', 'isNova',
               'customStatus', 'customStatusEmoji', 'customStatusExpiresAtMs', 'boardNote',
@@ -650,7 +673,8 @@ service cloud.firestore {
             ])
           ) || (
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'username', 'displayName', 'displayNameStyle', 'avatarId', 'status', 'bio', 'pronouns', 'bannerStyle',
+              'username', 'displayName', 'displayNameStyle', 'avatarId', 'customAvatarUrl', 'customBannerUrl',
+              'status', 'bio', 'pronouns', 'bannerStyle',
               'avatarFrame', 'nameplateStyle', 'profileEffect', 'avatarDecoration',
               'serverTagServerId', 'serverTagLabel', 'orbsBalance', 'isNova',
               'customStatus', 'customStatusEmoji', 'customStatusExpiresAtMs', 'boardNote',
@@ -871,7 +895,9 @@ service cloud.firestore {
           (
             existing().ownerUid == request.auth.uid
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'name', 'initials', 'iconColor', 'description', 'boostLevel', 'isDiscoverable', 'memberCount', 'onlineCount', 'updatedAt'
+              'name', 'initials', 'iconColor', 'iconUrl', 'bannerStyle', 'bannerUrl', 'description',
+              'verificationLevel', 'defaultNotifications',
+              'boostLevel', 'isDiscoverable', 'memberCount', 'onlineCount', 'updatedAt'
             ])
           ) || (
             (isServerMember(serverId) || existing().isDiscoverable == true)
@@ -915,7 +941,8 @@ service cloud.firestore {
               && incoming().role == existing().role
               && incoming().diff(existing()).affectedKeys().hasOnly([
                 'displayName', 'displayNameStyle', 'nickname', 'serverBio', 'serverPronouns', 'serverBannerStyle',
-                'serverNameplate', 'serverAvatarId', 'avatarId', 'avatarFrame', 'avatarDecoration',
+                'serverBannerUrl', 'serverNameplate', 'serverAvatarId', 'serverAvatarUrl', 'customAvatarUrl',
+                'avatarId', 'avatarFrame', 'avatarDecoration',
                 'status', 'voiceChannelId', 'voiceMuted', 'voiceDeafened', 'isSpeaking'
               ])
             ) || (
@@ -1013,7 +1040,7 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'topic', 'categoryId', 'isPrivate', 'slowmodeSeconds',
+            'name', 'topic', 'type', 'categoryId', 'isPrivate', 'slowmodeSeconds',
             'threadAutoArchiveMinutes', 'permissionOverrides', 'position', 'updatedAt'
           ]);
 

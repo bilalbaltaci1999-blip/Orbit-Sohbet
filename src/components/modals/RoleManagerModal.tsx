@@ -511,8 +511,13 @@ export function RoleManagerModal({
                       <div className="flex items-center justify-between gap-3">
                         <div className="flex items-center gap-2.5 min-w-0">
                           <OrbitAvatar
-                            avatarId={m.avatarId}
-                            displayName={m.displayName}
+                            avatarId={m.serverAvatarId || m.avatarId}
+                            customUrl={
+                              m.serverAvatarUrl ||
+                              m.customAvatarUrl ||
+                              (m.uid === profile.uid ? profile.customAvatarUrl : undefined)
+                            }
+                            displayName={m.nickname || m.displayName}
                             size="sm"
                             frame={m.avatarFrame}
                           />

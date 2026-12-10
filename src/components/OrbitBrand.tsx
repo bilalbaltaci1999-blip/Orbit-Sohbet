@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { Avatar, Badge } from '../design-system';
 import {
@@ -14,7 +15,7 @@ export const APP_ICON_META: Record<
   { label: string; bgStyle: string; strokeColor: string; dotColor: string; ringColor: string }
 > = {
   aurora_limited: {
-    label: 'Aurora Nova (Sınırlı Süreli)',
+    label: 'Aurora Prizması (Sınırlı Süreli)',
     bgStyle: 'linear-gradient(135deg, #4C1D95 0%, #6D28D9 48%, #1E1B4B 100%)',
     strokeColor: '#FFFFFF',
     ringColor: '#C4B5FD',
@@ -28,7 +29,7 @@ export const APP_ICON_META: Record<
     dotColor: '#FFFFFF',
   },
   rainbow: {
-    label: 'Gökkuşağının Altında',
+    label: 'Gökkuşağı Kristali',
     bgStyle: 'linear-gradient(135deg, #F472B6 0%, #FACC15 50%, #38BDF8 100%)',
     strokeColor: '#FFFFFF',
     ringColor: '#FEF9C3',
@@ -56,7 +57,7 @@ export const APP_ICON_META: Record<
     dotColor: '#FDE68A',
   },
   gothic: {
-    label: 'Gotik',
+    label: 'Gotik Kristal',
     bgStyle: 'linear-gradient(135deg, #0F172A 0%, #020617 100%)',
     strokeColor: '#F8FAFC',
     ringColor: '#64748B',
@@ -79,18 +80,22 @@ export function OrbitAppIconBadge({
       className={`${sizeClass} ${roundedClass} flex items-center justify-center shrink-0 relative overflow-hidden border border-[var(--orb-border-subtle)] shadow-[var(--orb-shadow-2)]`}
       style={{ background: meta.bgStyle }}
     >
-      <svg viewBox="0 0 36 36" fill="none" className="w-full h-full p-1" aria-hidden="true">
-        <circle cx="18" cy="18" r="8.2" stroke={meta.strokeColor} strokeWidth="2.2" />
-        <ellipse
-          cx="18"
-          cy="18"
-          rx="13.5"
-          ry="5.1"
-          transform="rotate(-24 18 18)"
-          stroke={meta.ringColor}
-          strokeWidth="1.6"
+      <svg viewBox="0 0 36 36" fill="none" className="w-full h-full p-1.5" aria-hidden="true">
+        <path
+          d="M18 4L30 12.5L26 27.5L18 32L10 27.5L6 12.5L18 4Z"
+          stroke={meta.strokeColor}
+          strokeWidth="2"
+          strokeLinejoin="round"
         />
-        <circle cx="24.5" cy="11.5" r="2.3" fill={meta.dotColor} />
+        <path
+          d="M18 9L25.5 16L18 26.5L10.5 16L18 9Z"
+          fill={meta.ringColor}
+          fillOpacity="0.28"
+          stroke={meta.ringColor}
+          strokeWidth="1.4"
+          strokeLinejoin="round"
+        />
+        <path d="M18 9V26.5M10.5 16H25.5" stroke={meta.dotColor} strokeWidth="1.3" strokeOpacity="0.85" />
       </svg>
     </div>
   );
@@ -109,13 +114,13 @@ export function OrbitWordmark({
   return (
     <div className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 group select-none">
       <motion.div
-        whileHover={{ rotate: 14, scale: 1.04 }}
-        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+        whileHover={{ y: -1, scale: 1.04 }}
+        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
       >
         <OrbitAppIconBadge variant={iconVariant} sizeClass={iconSize} />
       </motion.div>
       <span className={`${textSize} font-bold tracking-tight text-[var(--orb-text-primary)] font-display`}>
-        Orbit
+        Topluluk
       </span>
     </div>
   );
@@ -131,6 +136,8 @@ export function OrbitBetaEmblem({
   rarityLabel?: string;
 }) {
   const isFounding = cohort === 'founding_beta';
+  const primaryStroke = isFounding ? 'var(--orb-warning-text)' : 'var(--orb-accent-text)';
+  const accentStroke = isFounding ? 'var(--orb-warning-text)' : 'var(--orb-info-text)';
 
   const content = (
     <>
@@ -140,30 +147,22 @@ export function OrbitBetaEmblem({
         xmlns="http://www.w3.org/2000/svg"
         className="w-4 h-4 shrink-0"
         aria-hidden="true"
-        animate={onClick ? { rotate: [0, 8, -4, 0] } : undefined}
-        transition={onClick ? { duration: 4.5, repeat: Infinity, ease: 'easeInOut' } : undefined}
+        animate={onClick ? { scale: [1, 1.07, 1] } : undefined}
+        transition={onClick ? { duration: 3.6, repeat: Infinity, ease: 'easeInOut' } : undefined}
       >
-        <circle
-          cx="10"
-          cy="10"
-          r="7.5"
-          stroke={isFounding ? 'var(--orb-warning-text)' : 'var(--orb-accent-text)'}
+        <path
+          d="M10 2L17 7L14.5 16L10 18.5L5.5 16L3 7L10 2Z"
+          stroke={primaryStroke}
           strokeWidth="1.5"
+          strokeLinejoin="round"
         />
-        <ellipse
-          cx="10"
-          cy="10"
-          rx="9"
-          ry="3.4"
-          transform="rotate(-25 10 10)"
-          stroke={isFounding ? 'var(--orb-warning-text)' : 'var(--orb-info-text)'}
+        <path
+          d="M10 5.5L13.5 10L10 14.5L6.5 10L10 5.5Z"
+          fill={accentStroke}
+          fillOpacity="0.28"
+          stroke={accentStroke}
           strokeWidth="1.2"
-        />
-        <circle
-          cx="10"
-          cy="10"
-          r="2.2"
-          fill={isFounding ? 'var(--orb-warning-text)' : 'var(--orb-accent-text)'}
+          strokeLinejoin="round"
         />
       </motion.svg>
       <span
@@ -210,27 +209,7 @@ export function OrbitBetaEmblem({
 export function OrbitalGeometryRings({ className = '' }: { className?: string }) {
   return (
     <div className={`pointer-events-none select-none overflow-hidden ${className}`} aria-hidden="true">
-      <motion.svg
-        viewBox="0 0 600 600"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        className="w-full h-full opacity-35"
-        animate={{ rotate: 360 }}
-        transition={{ duration: 120, repeat: Infinity, ease: 'linear' }}
-      >
-        <circle cx="300" cy="300" r="140" stroke="var(--orb-border-subtle)" strokeWidth="1" />
-        <circle
-          cx="300"
-          cy="300"
-          r="210"
-          stroke="var(--orb-border-subtle)"
-          strokeWidth="1"
-          strokeDasharray="4 8"
-        />
-        <circle cx="300" cy="300" r="280" stroke="var(--orb-accent-soft)" strokeWidth="1.5" />
-        <circle cx="300" cy="90" r="3" fill="var(--orb-info-text)" />
-        <circle cx="510" cy="300" r="2.5" fill="var(--orb-warning-text)" />
-      </motion.svg>
+      <div className="w-full h-full opacity-40 bg-[radial-gradient(ellipse_at_top_right,var(--orb-accent-soft)_0%,transparent_68%)]" />
     </div>
   );
 }
@@ -268,17 +247,31 @@ export const AVATAR_FRAME_CLASSES: Record<string, string> = {
 
 export function OrbitAvatar({
   avatarId,
+  customUrl,
   displayName,
   size = 'md',
   frame = 'none',
   decoration = 'none',
 }: {
   avatarId: OrbitAvatarId;
+  customUrl?: string | null;
   displayName: string;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   frame?: string;
   decoration?: string;
 }) {
+  const [customFailed, setCustomFailed] = useState(false);
+
+  useEffect(() => {
+    setCustomFailed(false);
+  }, [customUrl]);
+
+  const cleanCustom = typeof customUrl === 'string' ? customUrl.trim() : '';
+  const hasValidCustom =
+    Boolean(cleanCustom) &&
+    !customFailed &&
+    (cleanCustom.startsWith('data:image/') || cleanCustom.startsWith('https://'));
+
   const asset =
     avatarId === 'monogram' || !avatarId
       ? undefined
@@ -287,14 +280,33 @@ export function OrbitAvatar({
 
   return (
     <span className="relative inline-flex items-center justify-center shrink-0">
-      <Avatar
-        displayName={displayName}
-        src={asset?.src}
-        size={size}
-        frame={frame}
-        showStatus={false}
-        fallbackNode={<OrbitDefaultFoxAvatar size={size} className="w-full h-full border-0" />}
-      />
+      {hasValidCustom ? (
+        <Avatar
+          displayName={displayName}
+          src={cleanCustom}
+          size={size}
+          frame={frame}
+          showStatus={false}
+          fallbackNode={
+            <img
+              src={cleanCustom}
+              alt={displayName}
+              onError={() => setCustomFailed(true)}
+              referrerPolicy="no-referrer"
+              className="hidden"
+            />
+          }
+        />
+      ) : (
+        <Avatar
+          displayName={displayName}
+          src={asset?.src}
+          size={size}
+          frame={frame}
+          showStatus={false}
+          fallbackNode={<OrbitDefaultFoxAvatar size={size} className="w-full h-full border-0" />}
+        />
+      )}
       {activeDec === 'planet_ring' && (
         <svg
           viewBox="0 0 64 64"
@@ -302,17 +314,13 @@ export function OrbitAvatar({
           aria-hidden="true"
           className="pointer-events-none absolute -inset-1.5 w-[calc(100%+12px)] h-[calc(100%+12px)]"
         >
-          <ellipse
-            cx="32"
-            cy="32"
-            rx="29"
-            ry="11"
-            transform="rotate(-22 32 32)"
+          <path
+            d="M32 3L40 9L52 10L55 22L61 32L55 42L52 54L40 55L32 61L24 55L12 54L9 42L3 32L9 22L12 10L24 9L32 3Z"
             stroke="var(--orb-accent-text)"
-            strokeWidth="2.2"
-            strokeOpacity="0.9"
+            strokeWidth="1.6"
+            strokeOpacity="0.82"
           />
-          <circle cx="53" cy="21" r="3" fill="var(--orb-info-text)" />
+          <path d="M51 9L53 13L57 15L53 17L51 21L49 17L45 15L49 13L51 9Z" fill="var(--orb-info-text)" />
         </svg>
       )}
       {activeDec === 'star_crown' && (
@@ -322,20 +330,14 @@ export function OrbitAvatar({
           aria-hidden="true"
           className="pointer-events-none absolute -inset-1.5 w-[calc(100%+12px)] h-[calc(100%+12px)]"
         >
-          <circle
-            cx="32"
-            cy="32"
-            r="27"
-            stroke="var(--orb-warning-text)"
-            strokeWidth="1.6"
-            strokeDasharray="6 4"
-            strokeOpacity="0.75"
-          />
           <path
             d="M15 9L17 13L21 15L17 17L15 21L13 17L9 15L13 13L15 9Z"
             fill="var(--orb-warning-text)"
           />
-          <circle cx="51" cy="14" r="2.2" fill="var(--orb-accent-text)" />
+          <path
+            d="M50 11L51.5 14L54.5 15.5L51.5 17L50 20L48.5 17L45.5 15.5L48.5 14L50 11Z"
+            fill="var(--orb-accent-text)"
+          />
         </svg>
       )}
       {activeDec === 'cyber_halo' && (
@@ -364,11 +366,8 @@ export function OrbitNameplateBackdrop({
         className={`pointer-events-none absolute inset-0 overflow-hidden bg-gradient-to-r from-[#090B11] via-[#131726] to-[#0C0F1A] ${className}`}
       >
         <svg viewBox="0 0 260 64" fill="none" className="w-full h-full opacity-90" preserveAspectRatio="xMidYMid slice">
-          <circle cx="38" cy="16" r="1.2" fill="#E2E8F0" opacity="0.75" />
-          <circle cx="96" cy="44" r="1.1" fill="#C7D2FE" opacity="0.6" />
-          <circle cx="144" cy="18" r="1.6" fill="#F8FAFC" opacity="0.85" />
-          <circle cx="176" cy="40" r="1.2" fill="#A5B4FC" opacity="0.65" />
-          <circle cx="242" cy="16" r="1.5" fill="#FFFFFF" opacity="0.8" />
+          <path d="M38 14L39.5 17L42.5 18.5L39.5 20L38 23L36.5 20L33.5 18.5L36.5 17L38 14Z" fill="#E2E8F0" opacity="0.75" />
+          <path d="M144 15L145.5 18L148.5 19.5L145.5 21L144 24L142.5 21L139.5 19.5L142.5 18L144 15Z" fill="#F8FAFC" opacity="0.85" />
           <path
             d="M214 13C206.5 15 201 21.8 201 30C201 39.4 208.6 47 218 47C222.8 47 227.1 45 230.2 41.8C221.4 42.3 214 35.3 214 26.4C214 21 216.6 16.3 220.6 13.4C218.5 12.8 216.2 12.6 214 13Z"
             fill="#F8FAFC"
@@ -403,8 +402,8 @@ export function OrbitNameplateBackdrop({
         className={`pointer-events-none absolute inset-0 overflow-hidden bg-gradient-to-r from-[#17132B] via-[#271F52] to-[#111827] ${className}`}
       >
         <svg viewBox="0 0 260 64" fill="none" className="w-full h-full opacity-45" preserveAspectRatio="xMidYMid slice">
-          <circle cx="220" cy="32" r="26" stroke="#818CF8" strokeWidth="1" />
-          <ellipse cx="220" cy="32" rx="44" ry="13" transform="rotate(-18 220 32)" stroke="#38BDF8" strokeWidth="1.2" />
+          <path d="M160 0L210 64M188 0L238 64M216 0L266 64" stroke="#818CF8" strokeWidth="1" strokeOpacity="0.45" />
+          <path d="M140 24L260 24M150 44L260 44" stroke="#38BDF8" strokeWidth="1" strokeOpacity="0.35" />
         </svg>
       </div>
     );
@@ -426,10 +425,8 @@ export function OrbitProfileEffectOverlay({
     return (
       <div aria-hidden="true" className={`pointer-events-none absolute inset-0 overflow-hidden ${className}`}>
         <svg viewBox="0 0 320 120" fill="none" className="w-full h-full opacity-75" preserveAspectRatio="xMidYMid slice">
-          <circle cx="42" cy="24" r="1.8" fill="#FFFFFF" />
-          <circle cx="110" cy="48" r="1.4" fill="#E0E7FF" />
-          <circle cx="195" cy="22" r="2.2" fill="#FDE68A" />
-          <circle cx="272" cy="42" r="1.6" fill="#FFFFFF" />
+          <path d="M42 20L43.5 23L46.5 24.5L43.5 26L42 29L40.5 26L37.5 24.5L40.5 23L42 20Z" fill="#FFFFFF" />
+          <path d="M195 18L197 22L201 24L197 26L195 30L193 26L189 24L193 22L195 18Z" fill="#FDE68A" />
           <path d="M245 14L204 54" stroke="#C7D2FE" strokeWidth="1.4" strokeLinecap="round" strokeOpacity="0.65" />
           <path d="M98 12L66 44" stroke="#FFFFFF" strokeWidth="1.2" strokeLinecap="round" strokeOpacity="0.55" />
         </svg>

@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { doc, getDoc } from 'firebase/firestore';
 import {
   Accessibility,
   ArrowLeft,
   Bell,
   BellOff,
+  Camera,
   Check,
   ChevronRight,
   Code2,
@@ -14,6 +15,7 @@ import {
   Download,
   Globe,
   HelpCircle,
+  Image as ImageIcon,
   Info,
   Languages,
   Laptop,
@@ -34,6 +36,7 @@ import {
   Tag,
   Target,
   Trash2,
+  Upload,
   UserCheck,
   UserCog,
   X,
@@ -59,10 +62,15 @@ import {
 import { db } from '../lib/firebase';
 import {
   checkUsernameAvailable,
+  syncUserAvatarToJoinedServers,
   updateOrbitProfile,
   updateServerMemberProfile,
   updateUserEconomyOrCosmetic,
 } from '../lib/orbitFirestore';
+import {
+  compressAvatarFileToDataUrl,
+  compressBannerFileToDataUrl,
+} from '../lib/orbitMediaUtils';
 import {
   ORBIT_AVATAR_ASSETS,
   ORBIT_AVATAR_DECORATION_PRESETS,
@@ -179,6 +187,12 @@ export function SettingsModal({
   );
   const [username, setUsername] = useState(profile?.username || '');
   const [avatarId, setAvatarId] = useState<OrbitAvatarId>(profile?.avatarId || 'eclipse');
+  const [customAvatarUrl, setCustomAvatarUrl] = useState(profile?.customAvatarUrl || '');
+  const [customBannerUrl, setCustomBannerUrl] = useState(profile?.customBannerUrl || '');
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [bannerUploading, setBannerUploading] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const bannerInputRef = useRef<HTMLInputElement | null>(null);
   const [bio, setBio] = useState(profile?.bio || '');
   const [pronouns, setPronouns] = useState(profile?.pronouns || '');
   const [bannerStyle, setBannerStyle] = useState(profile?.bannerStyle || 'nebula');
@@ -205,7 +219,13 @@ export function SettingsModal({
   const [serverPronouns, setServerPronouns] = useState('');
   const [serverBio, setServerBio] = useState('');
   const [serverAvatarId, setServerAvatarId] = useState<OrbitAvatarId>(profile?.avatarId || 'eclipse');
+  const [serverAvatarUrl, setServerAvatarUrl] = useState('');
   const [serverBannerStyle, setServerBannerStyle] = useState('');
+  const [serverBannerUrl, setServerBannerUrl] = useState('');
+  const [serverAvatarUploading, setServerAvatarUploading] = useState(false);
+  const [serverBannerUploading, setServerBannerUploading] = useState(false);
+  const serverAvatarInputRef = useRef<HTMLInputElement | null>(null);
+  const serverBannerInputRef = useRef<HTMLInputElement | null>(null);
   const [serverFrame, setServerFrame] = useState('none');
   const [serverDecoration, setServerDecoration] = useState('none');
   const [serverNameplate, setServerNameplate] = useState('none');
@@ -251,6 +271,8 @@ export function SettingsModal({
     setDisplayNameStyle(sanitizeDisplayNameStyle(profile.displayNameStyle));
     setUsername(profile.username);
     setAvatarId(profile.avatarId);
+    setCustomAvatarUrl(profile.customAvatarUrl || '');
+    setCustomBannerUrl(profile.customBannerUrl || '');
     setBio(profile.bio || '');
     setPronouns(profile.pronouns || '');
     setBannerStyle(profile.bannerStyle || 'nebula');
@@ -280,7 +302,9 @@ export function SettingsModal({
         setServerPronouns(m?.serverPronouns || '');
         setServerBio(m?.serverBio || '');
         setServerAvatarId(m?.serverAvatarId || m?.avatarId || profile.avatarId);
+        setServerAvatarUrl(m?.serverAvatarUrl || '');
         setServerBannerStyle(m?.serverBannerStyle || '');
+        setServerBannerUrl(m?.serverBannerUrl || '');
         setServerFrame(m?.avatarFrame || 'none');
         setServerDecoration(m?.avatarDecoration || 'none');
         setServerNameplate(m?.serverNameplate || 'none');
@@ -292,7 +316,9 @@ export function SettingsModal({
         setServerPronouns('');
         setServerBio('');
         setServerAvatarId(profile.avatarId);
+        setServerAvatarUrl('');
         setServerBannerStyle('');
+        setServerBannerUrl('');
         setServerFrame('none');
         setServerDecoration('none');
         setServerNameplate('none');
@@ -363,6 +389,74 @@ export function SettingsModal({
 
   const handleToggleMicTest = () => setMicTesting((v) => !v);
 
+  const handleUploadMainAvatar = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setAvatarUploading(true);
+    setProfileNotice(null);
+    try {
+      const dataUrl = await compressAvatarFileToDataUrl(file);
+      setCustomAvatarUrl(dataUrl);
+      setProfileNotice('Yeni profil fotoğrafı hazırlandı. Kalıcı olması için Kaydet butonuna bas.');
+    } catch (err) {
+      setProfileNotice(err instanceof Error ? err.message : 'Profil fotoğrafı yüklenemedi.');
+    } finally {
+      setAvatarUploading(false);
+    }
+  };
+
+  const handleUploadMainBanner = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBannerUploading(true);
+    setProfileNotice(null);
+    try {
+      const dataUrl = await compressBannerFileToDataUrl(file);
+      setCustomBannerUrl(dataUrl);
+      setProfileNotice('Yeni profil afişi hazırlandı. Kalıcı olması için Kaydet butonuna bas.');
+    } catch (err) {
+      setProfileNotice(err instanceof Error ? err.message : 'Profil afişi yüklenemedi.');
+    } finally {
+      setBannerUploading(false);
+    }
+  };
+
+  const handleUploadServerAvatar = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setServerAvatarUploading(true);
+    setServerProfileNotice(null);
+    try {
+      const dataUrl = await compressAvatarFileToDataUrl(file);
+      setServerAvatarUrl(dataUrl);
+      setServerProfileNotice('Sunucuya özel avatar hazırlandı. Kaydet butonuna basarak uygula.');
+    } catch (err) {
+      setServerProfileNotice(err instanceof Error ? err.message : 'Sunucu avatarı yüklenemedi.');
+    } finally {
+      setServerAvatarUploading(false);
+    }
+  };
+
+  const handleUploadServerBanner = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setServerBannerUploading(true);
+    setServerProfileNotice(null);
+    try {
+      const dataUrl = await compressBannerFileToDataUrl(file);
+      setServerBannerUrl(dataUrl);
+      setServerProfileNotice('Sunucuya özel afiş hazırlandı. Kaydet butonuna basarak uygula.');
+    } catch (err) {
+      setServerProfileNotice(err instanceof Error ? err.message : 'Sunucu afişi yüklenemedi.');
+    } finally {
+      setServerBannerUploading(false);
+    }
+  };
+
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setProfileNotice(null);
@@ -393,6 +487,8 @@ export function SettingsModal({
         displayName,
         displayNameStyle,
         avatarId,
+        customAvatarUrl,
+        customBannerUrl,
         status: profile.status,
         bio: bio.slice(0, ORBIT_LIMITS.BIO_MAX),
         pronouns: pronouns.slice(0, 32),
@@ -405,7 +501,12 @@ export function SettingsModal({
         serverTagLabel,
       });
       await updateUserEconomyOrCosmetic(profile.uid, { showBadges });
-      setProfileNotice('Profil değişikliklerin kaydedildi.');
+      await syncUserAvatarToJoinedServers(
+        profile.uid,
+        joinedServers.map((s) => s.serverId),
+        customAvatarUrl
+      );
+      setProfileNotice('Profil değişikliklerin başarıyla kaydedildi.');
     } catch {
       setProfileNotice('Profil güncellenirken bir hata oluştu. Lütfen tekrar dene.');
     } finally {
@@ -432,7 +533,9 @@ export function SettingsModal({
         serverBio,
         serverPronouns,
         serverAvatarId,
+        serverAvatarUrl,
         serverBannerStyle,
+        serverBannerUrl,
         serverNameplate,
         avatarFrame: serverFrame,
         avatarDecoration: serverDecoration,
@@ -879,6 +982,7 @@ export function SettingsModal({
                         <div className="flex items-center gap-3 min-w-0">
                           <OrbitAvatar
                             avatarId={profile.avatarId}
+                            customUrl={profile.customAvatarUrl}
                             displayName={profile.displayName}
                             size="md"
                             frame={profile.avatarFrame}
@@ -1006,7 +1110,7 @@ export function SettingsModal({
                 )}
 
                 {page === 'profile' && (
-                  <div className="space-y-4">
+                  <div className="space-y-5">
                     {joinedServers.length > 0 && (
                       <Tabs
                         variant="underline"
@@ -1015,38 +1119,73 @@ export function SettingsModal({
                         ariaLabel="Profil düzenleme sekmeleri"
                         items={[
                           { id: 'main', label: 'Ana Profil' },
-                          { id: 'server', label: 'Sunucu başına profiller' },
+                          { id: 'server', label: 'Sunucu Başına Profiller' },
                         ]}
                       />
                     )}
 
                     {profileTab === 'main' && (
-                      <form onSubmit={handleSaveProfile} className="space-y-4">
-                        {/* Canlı Profil Önizleme */}
-                        <Card padding="none" surface="dock" className="overflow-hidden">
-                          <div className={`relative h-24 bg-gradient-to-r ${getBannerGradient(bannerStyle)}`}>
+                      <form onSubmit={handleSaveProfile} className="space-y-5">
+                        {/* 1. Canlı Profil Önizleme Kartı */}
+                        <Card padding="none" surface="dock" className="overflow-hidden border border-[var(--orb-border-subtle)] shadow-[var(--orb-shadow-2)]">
+                          <div className={`relative h-28 bg-gradient-to-r ${getBannerGradient(bannerStyle)} overflow-hidden`}>
+                            {customBannerUrl && (
+                              <img
+                                src={customBannerUrl}
+                                alt="Profil afişi önizlemesi"
+                                referrerPolicy="no-referrer"
+                                className="absolute inset-0 w-full h-full object-cover"
+                              />
+                            )}
                             <OrbitProfileEffectOverlay effectId={profileEffect} />
+                            <div
+                              aria-hidden="true"
+                              className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/10 to-transparent"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => bannerInputRef.current?.click()}
+                              disabled={bannerUploading}
+                              className="absolute top-2.5 right-2.5 px-2.5 py-1.5 rounded-[var(--orb-radius-md)] bg-black/55 hover:bg-black/75 border border-white/15 text-[11px] font-semibold text-white inline-flex items-center gap-1.5 backdrop-blur-xs cursor-pointer transition-colors"
+                            >
+                              <Icon icon={Camera} size="xs" />
+                              <span>{bannerUploading ? 'Yükleniyor...' : 'Afişi Değiştir'}</span>
+                            </button>
                           </div>
-                          <div className="px-4 pb-4 -mt-8 space-y-2.5">
-                            <div className="flex items-end gap-3 min-w-0">
-                              <div className="rounded-[var(--orb-radius-xl)] p-1 bg-[var(--orb-bg-primary)] shrink-0">
-                                <OrbitAvatar
-                                  avatarId={avatarId}
-                                  displayName={displayName || profile.displayName}
-                                  size="lg"
-                                  frame={avatarFrame}
-                                  decoration={avatarDecoration}
-                                />
+                          <div className="px-4 sm:px-5 pb-4 -mt-9 relative z-10 space-y-3">
+                            <div className="flex items-end justify-between gap-3">
+                              <div className="flex items-end gap-3 min-w-0">
+                                <button
+                                  type="button"
+                                  onClick={() => avatarInputRef.current?.click()}
+                                  aria-label="Profil fotoğrafı yükle"
+                                  className="relative rounded-[var(--orb-radius-xl)] p-1 bg-[var(--orb-bg-primary)] shadow-[var(--orb-shadow-2)] shrink-0 group cursor-pointer"
+                                >
+                                  <OrbitAvatar
+                                    avatarId={avatarId}
+                                    customUrl={customAvatarUrl}
+                                    displayName={displayName || profile.displayName}
+                                    size="lg"
+                                    frame={avatarFrame}
+                                    decoration={avatarDecoration}
+                                  />
+                                  <span className="absolute inset-1 rounded-full bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity">
+                                    <Icon icon={Camera} size="sm" />
+                                  </span>
+                                </button>
+                                {activeCustomStatus && (
+                                  <div className="mb-1 px-2.5 py-1 rounded-[var(--orb-radius-lg)] bg-[var(--orb-bg-elevated)] border border-[var(--orb-border-subtle)] text-xs text-[var(--orb-text-primary)] truncate max-w-[220px]">
+                                    {activeCustomStatus.emoji ? `${activeCustomStatus.emoji} ` : ''}
+                                    {activeCustomStatus.text}
+                                  </div>
+                                )}
                               </div>
-                              {activeCustomStatus && (
-                                <div className="mb-1 px-2.5 py-1 rounded-[var(--orb-radius-lg)] bg-[var(--orb-bg-elevated)] border border-[var(--orb-border-subtle)] text-xs text-[var(--orb-text-primary)] truncate max-w-[220px]">
-                                  {activeCustomStatus.emoji ? `${activeCustomStatus.emoji} ` : ''}
-                                  {activeCustomStatus.text}
-                                </div>
-                              )}
+                              <Badge tone="neutral" size="sm">
+                                Canlı Önizleme
+                              </Badge>
                             </div>
 
-                            <div className="min-w-0">
+                            <div className="min-w-0 space-y-0.5">
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <p className="text-base font-bold text-[var(--orb-text-primary)] truncate">
                                   <OrbitDisplayName
@@ -1064,6 +1203,11 @@ export function SettingsModal({
                                 @{username || profile.username}
                                 {pronouns.trim() ? ` · ${pronouns.trim()}` : ''}
                               </p>
+                              {bio.trim() && (
+                                <p className="text-xs text-[var(--orb-text-secondary)] pt-1 line-clamp-2">
+                                  {bio.trim()}
+                                </p>
+                              )}
                             </div>
 
                             {nameplateStyle !== 'none' && (
@@ -1077,324 +1221,447 @@ export function SettingsModal({
                           </div>
                         </Card>
 
-                        {/* Avatar */}
-                        <div className="space-y-1.5">
-                          <span className="block text-xs font-semibold text-[var(--orb-text-muted)]">
-                            Avatar
-                          </span>
-                          <div className="grid grid-cols-4 gap-2">
-                            {(['eclipse', 'horizon', 'acoustics', 'monogram'] as const).map((id) => (
-                              <button
-                                key={id}
-                                type="button"
-                                onClick={() => setAvatarId(id)}
-                                className={`p-2 rounded-[var(--orb-radius-lg)] border flex flex-col items-center gap-1.5 cursor-pointer transition-colors ${
-                                  avatarId === id
-                                    ? 'border-[var(--orb-accent)] bg-[var(--orb-accent-soft)]'
-                                    : 'border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)] hover:bg-[var(--orb-bg-hover)]'
-                                }`}
-                              >
-                                <OrbitAvatar
-                                  avatarId={id}
-                                  displayName={displayName || profile.displayName}
-                                  size="sm"
-                                  frame={avatarFrame}
-                                  decoration={avatarDecoration}
-                                />
-                                <span className="text-[11px] text-[var(--orb-text-muted)]">
-                                  {id === 'monogram' ? 'Baş Harf' : ORBIT_AVATAR_ASSETS[id].label}
-                                </span>
-                              </button>
-                            ))}
+                        {/* 2. Profil Fotoğrafı & Afiş (Banner) */}
+                        <Card padding="md" surface="dock" className="space-y-4">
+                          <div className="border-b border-[var(--orb-divider)] pb-2.5">
+                            <h3 className="text-sm font-bold text-[var(--orb-text-primary)]">
+                              Profil Fotoğrafı ve Afiş
+                            </h3>
+                            <p className="text-xs text-[var(--orb-text-muted)]">
+                              Cihazından kendi profil fotoğrafını ve afiş görselini yükleyebilir ya da hazır temaları kullanabilirsin.
+                            </p>
                           </div>
-                        </div>
 
-                        {/* Profil Afişi */}
-                        <div className="space-y-1.5">
-                          <span className="block text-xs font-semibold text-[var(--orb-text-muted)]">
-                            Profil Afişi
-                          </span>
-                          <div className="grid grid-cols-5 gap-1.5">
-                            {ORBIT_BANNER_PRESETS.map((b) => (
-                              <button
-                                key={b.id}
-                                type="button"
-                                onClick={() => setBannerStyle(b.id)}
-                                className={`rounded-[var(--orb-radius-md)] p-1 border text-center cursor-pointer ${
-                                  bannerStyle === b.id
-                                    ? 'border-[var(--orb-accent)] bg-[var(--orb-accent-soft)]'
-                                    : 'border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)]'
-                                }`}
-                              >
-                                <div className={`h-5 rounded bg-gradient-to-r ${b.grad}`} />
-                                <span className="text-[11px] text-[var(--orb-text-muted)] block mt-1 truncate">
-                                  {b.label}
-                                </span>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
+                          <input
+                            ref={avatarInputRef}
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp,image/gif"
+                            onChange={(e) => void handleUploadMainAvatar(e)}
+                            className="hidden"
+                          />
+                          <input
+                            ref={bannerInputRef}
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp,image/gif"
+                            onChange={(e) => void handleUploadMainBanner(e)}
+                            className="hidden"
+                          />
 
-                        {/* Kozmetik Özelleştirmeler (IMG_1821 — Nitro yok!) */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div className="space-y-1.5">
-                            <span className="block text-xs font-semibold text-[var(--orb-text-muted)]">
-                              Avatar Dekorasyonu
-                            </span>
-                            <div className="grid grid-cols-2 gap-1.5">
-                              {ORBIT_AVATAR_DECORATION_PRESETS.map((d) => (
+                          {/* Profil Fotoğrafı */}
+                          <div className="space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-xs font-semibold text-[var(--orb-text-primary)]">
+                                Profil Fotoğrafı
+                              </span>
+                              <div className="flex items-center gap-2">
                                 <Button
-                                  key={d.id}
                                   type="button"
-                                  variant={avatarDecoration === d.id ? 'primary' : 'secondary'}
+                                  variant="secondary"
                                   size="sm"
-                                  onClick={() => setAvatarDecoration(d.id)}
+                                  leftIcon={Upload}
+                                  loading={avatarUploading}
+                                  onClick={() => avatarInputRef.current?.click()}
                                 >
-                                  {d.label}
+                                  {avatarUploading ? 'Hazırlanıyor...' : 'Fotoğraf Yükle'}
                                 </Button>
-                              ))}
+                                {customAvatarUrl && (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    leftIcon={Trash2}
+                                    onClick={() => setCustomAvatarUrl('')}
+                                    className="text-[var(--orb-danger-text)]"
+                                  >
+                                    Kaldır
+                                  </Button>
+                                )}
+                              </div>
                             </div>
-                          </div>
 
-                          <div className="space-y-1.5">
-                            <span className="block text-xs font-semibold text-[var(--orb-text-muted)]">
-                              Profil Efekti
-                            </span>
-                            <div className="grid grid-cols-2 gap-1.5">
-                              {ORBIT_PROFILE_EFFECT_PRESETS.map((ef) => (
-                                <Button
-                                  key={ef.id}
-                                  type="button"
-                                  variant={profileEffect === ef.id ? 'primary' : 'secondary'}
-                                  size="sm"
-                                  onClick={() => setProfileEffect(ef.id)}
-                                >
-                                  {ef.label}
-                                </Button>
-                              ))}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <span className="block text-xs font-semibold text-[var(--orb-text-muted)]">
-                            Profil Çerçeveleri
-                          </span>
-                          <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
-                            {ORBIT_AVATAR_FRAME_PRESETS.map((f) => (
-                              <Button
-                                key={f.id}
-                                type="button"
-                                variant={avatarFrame === f.id ? 'primary' : 'secondary'}
-                                size="sm"
-                                onClick={() => setAvatarFrame(f.id)}
-                              >
-                                {f.label}
-                              </Button>
-                            ))}
-                          </div>
-                        </div>
-
-                        {/* İsim Plakası (IMG_1821) */}
-                        <div className="space-y-1.5">
-                          <span className="block text-xs font-semibold text-[var(--orb-text-muted)]">
-                            İsim Plakası
-                          </span>
-                          <div className="grid grid-cols-2 gap-2">
-                            {ORBIT_NAMEPLATE_PRESETS.map((np) => {
-                              const selected = nameplateStyle === np.id;
-                              return (
-                                <button
-                                  key={np.id}
-                                  type="button"
-                                  onClick={() => setNameplateStyle(np.id)}
-                                  className={`relative h-12 rounded-[var(--orb-radius-lg)] border overflow-hidden px-3 flex items-center justify-between gap-2 text-left cursor-pointer transition-colors ${
-                                    selected
-                                      ? 'border-[var(--orb-accent)] ring-1 ring-[var(--orb-focus-ring)]'
-                                      : 'border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)] hover:bg-[var(--orb-bg-hover)]'
-                                  }`}
-                                >
-                                  {np.id !== 'none' && <OrbitNameplateBackdrop styleId={np.id} />}
-                                  <span
-                                    className={`relative z-10 text-xs font-semibold truncate ${
-                                      np.id === 'none'
-                                        ? 'text-[var(--orb-text-primary)]'
-                                        : 'text-white'
+                            <div className="grid grid-cols-4 gap-2">
+                              {(['eclipse', 'horizon', 'acoustics', 'monogram'] as const).map((id) => {
+                                const selected = !customAvatarUrl && avatarId === id;
+                                return (
+                                  <button
+                                    key={id}
+                                    type="button"
+                                    onClick={() => {
+                                      setCustomAvatarUrl('');
+                                      setAvatarId(id);
+                                    }}
+                                    className={`p-2 rounded-[var(--orb-radius-lg)] border flex flex-col items-center gap-1.5 cursor-pointer transition-colors ${
+                                      selected
+                                        ? 'border-[var(--orb-accent)] bg-[var(--orb-accent-soft)]'
+                                        : 'border-[var(--orb-border-subtle)] bg-[var(--orb-bg-primary)]/40 hover:bg-[var(--orb-bg-hover)]'
                                     }`}
                                   >
-                                    {np.label}
-                                  </span>
-                                  {selected && (
-                                    <Icon
-                                      icon={Check}
+                                    <OrbitAvatar
+                                      avatarId={id}
+                                      displayName={displayName || profile.displayName}
                                       size="sm"
-                                      tone={np.id === 'none' ? 'accent' : 'onAccent'}
-                                      className="relative z-10 shrink-0"
+                                      frame={avatarFrame}
+                                      decoration={avatarDecoration}
                                     />
-                                  )}
-                                </button>
-                              );
-                            })}
+                                    <span className="text-[11px] text-[var(--orb-text-muted)]">
+                                      {id === 'monogram' ? 'Baş Harf' : ORBIT_AVATAR_ASSETS[id].label}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
                           </div>
-                        </div>
 
-                        {/* Sunucu Etiketi */}
-                        {joinedServers.length > 0 && (
-                          <div className="space-y-1.5">
-                            <span className="block text-xs font-semibold text-[var(--orb-text-muted)]">
-                              Sunucu Etiketi
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setTagModalOpen(true)}
-                              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-[var(--orb-radius-lg)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between gap-2 cursor-pointer"
-                            >
-                              <span className="inline-flex items-center gap-2 text-xs font-medium text-[var(--orb-text-primary)]">
-                                <Icon icon={Tag} size="sm" tone="accent" />
-                                <span>
-                                  {serverTagLabel
-                                    ? `Seçili etiket: ${serverTagLabel}`
-                                    : 'Bir sunucu etiketi seç'}
-                                </span>
+                          {/* Profil Afişi */}
+                          <div className="space-y-2.5 pt-2 border-t border-[var(--orb-divider)]">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-xs font-semibold text-[var(--orb-text-primary)]">
+                                Profil Afişi (Banner)
                               </span>
-                              <Icon icon={ChevronRight} size="sm" tone="muted" />
-                            </button>
-                          </div>
-                        )}
+                              <div className="flex items-center gap-2">
+                                <Button
+                                  type="button"
+                                  variant="secondary"
+                                  size="sm"
+                                  leftIcon={ImageIcon}
+                                  loading={bannerUploading}
+                                  onClick={() => bannerInputRef.current?.click()}
+                                >
+                                  {bannerUploading ? 'Hazırlanıyor...' : 'Özel Afiş Yükle'}
+                                </Button>
+                                {customBannerUrl && (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    leftIcon={Trash2}
+                                    onClick={() => setCustomBannerUrl('')}
+                                    className="text-[var(--orb-danger-text)]"
+                                  >
+                                    Kaldır
+                                  </Button>
+                                )}
+                              </div>
+                            </div>
 
-                        <div className="relative">
+                            <div className="grid grid-cols-5 gap-1.5">
+                              {ORBIT_BANNER_PRESETS.map((b) => {
+                                const selected = !customBannerUrl && bannerStyle === b.id;
+                                return (
+                                  <button
+                                    key={b.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setCustomBannerUrl('');
+                                      setBannerStyle(b.id);
+                                    }}
+                                    className={`rounded-[var(--orb-radius-md)] p-1 border text-center cursor-pointer transition-colors ${
+                                      selected
+                                        ? 'border-[var(--orb-accent)] bg-[var(--orb-accent-soft)]'
+                                        : 'border-[var(--orb-border-subtle)] bg-[var(--orb-bg-primary)]/40 hover:bg-[var(--orb-bg-hover)]'
+                                    }`}
+                                  >
+                                    <div className={`h-5 rounded bg-gradient-to-r ${b.grad}`} />
+                                    <span className="text-[11px] text-[var(--orb-text-muted)] block mt-1 truncate">
+                                      {b.label}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </Card>
+
+                        {/* 3. Kimlik & Hakkında */}
+                        <Card padding="md" surface="dock" className="space-y-4">
+                          <div className="border-b border-[var(--orb-divider)] pb-2.5">
+                            <h3 className="text-sm font-bold text-[var(--orb-text-primary)]">
+                              Kimlik ve Hakkında
+                            </h3>
+                            <p className="text-xs text-[var(--orb-text-muted)]">
+                              Görünen adın, yazı stilin, kullanıcı adın ve biyografin.
+                            </p>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className="relative">
+                              <Input
+                                label="Görünen Ad"
+                                type="text"
+                                maxLength={32}
+                                value={displayName}
+                                onChange={(e) => setDisplayName(e.target.value)}
+                                className="pr-9"
+                              />
+                              {displayName && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDisplayName('')}
+                                  aria-label="Görünen adı temizle"
+                                  className="absolute right-2.5 bottom-2 p-1 text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)] cursor-pointer"
+                                >
+                                  <Icon icon={X} size="sm" />
+                                </button>
+                              )}
+                            </div>
+
+                            <Input
+                              label="Kullanıcı Adı"
+                              type="text"
+                              maxLength={24}
+                              value={username}
+                              onChange={(e) => setUsername(normalizeUsernameInput(e.target.value))}
+                              className="font-mono"
+                            />
+                          </div>
+
                           <Input
-                            label="Görünen Ad"
+                            label="Hitaplar / Unvan"
                             type="text"
                             maxLength={32}
-                            value={displayName}
-                            onChange={(e) => setDisplayName(e.target.value)}
-                            className="pr-9"
+                            value={pronouns}
+                            onChange={(e) => setPronouns(e.target.value)}
+                            placeholder="Örn. Tasarımcı, Geliştirici veya he/they"
                           />
-                          {displayName && (
-                            <button
-                              type="button"
-                              onClick={() => setDisplayName('')}
-                              aria-label="Görünen adı temizle"
-                              className="absolute right-2.5 bottom-2 p-1 text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)] cursor-pointer"
-                            >
-                              <Icon icon={X} size="sm" />
-                            </button>
-                          )}
-                        </div>
 
-                        {/* Görünen Ad Stilleri */}
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between">
-                            <span className="block text-xs font-semibold text-[var(--orb-text-muted)]">
-                              Görünen Ad Stilleri
-                            </span>
-                            <Badge tone="accent" size="sm">
-                              {ORBIT_DISPLAY_NAME_STYLES.find((s) => s.id === displayNameStyle)?.label ||
-                                'Standart'}
-                            </Badge>
-                          </div>
-                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                            {ORBIT_DISPLAY_NAME_STYLES.map((st) => {
-                              const selected = displayNameStyle === st.id;
-                              return (
-                                <button
-                                  key={st.id}
-                                  type="button"
-                                  onClick={() => setDisplayNameStyle(st.id)}
-                                  className={`px-3 py-2 rounded-[var(--orb-radius-lg)] border text-left transition-colors cursor-pointer ${
-                                    selected
-                                      ? 'border-[var(--orb-accent)] bg-[var(--orb-accent-soft)]'
-                                      : 'border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)] hover:bg-[var(--orb-bg-hover)]'
-                                  }`}
-                                >
-                                  <p className="text-xs font-bold truncate">
-                                    <OrbitDisplayName
-                                      name={displayName || profile.displayName}
-                                      styleId={st.id}
-                                    />
-                                  </p>
-                                  <p className="text-[11px] text-[var(--orb-text-muted)] truncate mt-0.5">
-                                    {st.label}
-                                  </p>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        <Input
-                          label="Kullanıcı Adı"
-                          type="text"
-                          maxLength={24}
-                          value={username}
-                          onChange={(e) => setUsername(normalizeUsernameInput(e.target.value))}
-                          className="font-mono"
-                        />
-
-                        <Input
-                          label="Hitaplar"
-                          type="text"
-                          maxLength={32}
-                          value={pronouns}
-                          onChange={(e) => setPronouns(e.target.value)}
-                          placeholder="Örn. he/him veya Geliştirici"
-                        />
-
-                        <Textarea
-                          label="Biyografi"
-                          rows={3}
-                          maxLength={ORBIT_LIMITS.BIO_MAX}
-                          value={bio}
-                          onChange={(e) => setBio(e.target.value)}
-                        />
-
-                        <Card padding="none" surface="dock" className="divide-y divide-[var(--orb-divider)] overflow-hidden">
-                          <Switch
-                            label="Rozetler"
-                            description="Profil kartında Beta ve NOVA rozetlerini göster."
-                            checked={showBadges}
-                            onChange={setShowBadges}
+                          <Textarea
+                            label="Biyografi"
+                            rows={3}
+                            maxLength={ORBIT_LIMITS.BIO_MAX}
+                            value={bio}
+                            onChange={(e) => setBio(e.target.value)}
+                            placeholder="Kendinden, ilgi alanlarından veya projelerinden kısaca bahset..."
                           />
-                          <div className="px-4 py-3 flex items-center justify-between gap-3">
-                            <div className="min-w-0">
-                              <p className="text-sm font-medium text-[var(--orb-text-primary)]">
-                                İstek Listesi Öğeleri
-                              </p>
-                              <p className="text-xs text-[var(--orb-text-muted)]">
-                                Profilinin İstek Listesi sekmesinde{' '}
-                                {profile.wishlistIds?.length || 0} kozmetik öğe bulunuyor.
-                              </p>
+
+                          {/* Görünen Ad Stilleri */}
+                          <div className="space-y-1.5 pt-1">
+                            <div className="flex items-center justify-between">
+                              <span className="block text-xs font-semibold text-[var(--orb-text-muted)]">
+                                Görünen Ad Stili
+                              </span>
+                              <Badge tone="accent" size="sm">
+                                {ORBIT_DISPLAY_NAME_STYLES.find((s) => s.id === displayNameStyle)
+                                  ?.label || 'Standart'}
+                              </Badge>
                             </div>
-                            {(profile.wishlistIds?.length || 0) > 0 && (
-                              <Button
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                              {ORBIT_DISPLAY_NAME_STYLES.map((st) => {
+                                const selected = displayNameStyle === st.id;
+                                return (
+                                  <button
+                                    key={st.id}
+                                    type="button"
+                                    onClick={() => setDisplayNameStyle(st.id)}
+                                    className={`px-3 py-2 rounded-[var(--orb-radius-lg)] border text-left transition-colors cursor-pointer ${
+                                      selected
+                                        ? 'border-[var(--orb-accent)] bg-[var(--orb-accent-soft)]'
+                                        : 'border-[var(--orb-border-subtle)] bg-[var(--orb-bg-primary)]/40 hover:bg-[var(--orb-bg-hover)]'
+                                    }`}
+                                  >
+                                    <p className="text-xs font-bold truncate">
+                                      <OrbitDisplayName
+                                        name={displayName || profile.displayName}
+                                        styleId={st.id}
+                                      />
+                                    </p>
+                                    <p className="text-[11px] text-[var(--orb-text-muted)] truncate mt-0.5">
+                                      {st.label}
+                                    </p>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {/* Sunucu Etiketi */}
+                          {joinedServers.length > 0 && (
+                            <div className="space-y-1.5 pt-1">
+                              <span className="block text-xs font-semibold text-[var(--orb-text-muted)]">
+                                Sunucu Etiketi
+                              </span>
+                              <button
                                 type="button"
-                                variant="ghost"
-                                size="sm"
-                                onClick={() =>
-                                  void updateUserEconomyOrCosmetic(profile.uid, { wishlistIds: [] })
-                                }
-                                className="text-[var(--orb-danger-text)]"
+                                onClick={() => setTagModalOpen(true)}
+                                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-[var(--orb-radius-lg)] bg-[var(--orb-bg-primary)]/40 border border-[var(--orb-border-subtle)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between gap-2 cursor-pointer"
                               >
-                                Listeyi Temizle
-                              </Button>
-                            )}
+                                <span className="inline-flex items-center gap-2 text-xs font-medium text-[var(--orb-text-primary)]">
+                                  <Icon icon={Tag} size="sm" tone="accent" />
+                                  <span>
+                                    {serverTagLabel
+                                      ? `Seçili etiket: ${serverTagLabel}`
+                                      : 'Bir sunucu etiketi seç'}
+                                  </span>
+                                </span>
+                                <Icon icon={ChevronRight} size="sm" tone="muted" />
+                              </button>
+                            </div>
+                          )}
+                        </Card>
+
+                        {/* 4. Görünüm Kozmetikleri & Rozetler */}
+                        <Card padding="md" surface="dock" className="space-y-4">
+                          <div className="border-b border-[var(--orb-divider)] pb-2.5">
+                            <h3 className="text-sm font-bold text-[var(--orb-text-primary)]">
+                              Görünüm Kozmetikleri ve Rozetler
+                            </h3>
+                            <p className="text-xs text-[var(--orb-text-muted)]">
+                              Çerçeve, dekorasyon, afiş efekti ve isim plakası özelleştirmeleri.
+                            </p>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className="space-y-1.5">
+                              <span className="block text-xs font-semibold text-[var(--orb-text-muted)]">
+                                Avatar Dekorasyonu
+                              </span>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                {ORBIT_AVATAR_DECORATION_PRESETS.map((d) => (
+                                  <Button
+                                    key={d.id}
+                                    type="button"
+                                    variant={avatarDecoration === d.id ? 'primary' : 'secondary'}
+                                    size="sm"
+                                    onClick={() => setAvatarDecoration(d.id)}
+                                  >
+                                    {d.label}
+                                  </Button>
+                                ))}
+                              </div>
+                            </div>
+
+                            <div className="space-y-1.5">
+                              <span className="block text-xs font-semibold text-[var(--orb-text-muted)]">
+                                Profil Efekti
+                              </span>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                {ORBIT_PROFILE_EFFECT_PRESETS.map((ef) => (
+                                  <Button
+                                    key={ef.id}
+                                    type="button"
+                                    variant={profileEffect === ef.id ? 'primary' : 'secondary'}
+                                    size="sm"
+                                    onClick={() => setProfileEffect(ef.id)}
+                                  >
+                                    {ef.label}
+                                  </Button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <span className="block text-xs font-semibold text-[var(--orb-text-muted)]">
+                              Profil Çerçeveleri
+                            </span>
+                            <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+                              {ORBIT_AVATAR_FRAME_PRESETS.map((f) => (
+                                <Button
+                                  key={f.id}
+                                  type="button"
+                                  variant={avatarFrame === f.id ? 'primary' : 'secondary'}
+                                  size="sm"
+                                  onClick={() => setAvatarFrame(f.id)}
+                                >
+                                  {f.label}
+                                </Button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <span className="block text-xs font-semibold text-[var(--orb-text-muted)]">
+                              İsim Plakası
+                            </span>
+                            <div className="grid grid-cols-2 gap-2">
+                              {ORBIT_NAMEPLATE_PRESETS.map((np) => {
+                                const selected = nameplateStyle === np.id;
+                                return (
+                                  <button
+                                    key={np.id}
+                                    type="button"
+                                    onClick={() => setNameplateStyle(np.id)}
+                                    className={`relative h-12 rounded-[var(--orb-radius-lg)] border overflow-hidden px-3 flex items-center justify-between gap-2 text-left cursor-pointer transition-colors ${
+                                      selected
+                                        ? 'border-[var(--orb-accent)] ring-1 ring-[var(--orb-focus-ring)]'
+                                        : 'border-[var(--orb-border-subtle)] bg-[var(--orb-bg-primary)]/40 hover:bg-[var(--orb-bg-hover)]'
+                                    }`}
+                                  >
+                                    {np.id !== 'none' && <OrbitNameplateBackdrop styleId={np.id} />}
+                                    <span
+                                      className={`relative z-10 text-xs font-semibold truncate ${
+                                        np.id === 'none'
+                                          ? 'text-[var(--orb-text-primary)]'
+                                          : 'text-white'
+                                      }`}
+                                    >
+                                      {np.label}
+                                    </span>
+                                    {selected && (
+                                      <Icon
+                                        icon={Check}
+                                        size="sm"
+                                        tone={np.id === 'none' ? 'accent' : 'onAccent'}
+                                        className="relative z-10 shrink-0"
+                                      />
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div className="pt-2 border-t border-[var(--orb-divider)] divide-y divide-[var(--orb-divider)]">
+                            <Switch
+                              label="Rozetleri Göster"
+                              description="Profil kartında Beta ve NOVA rozetlerini görünür kıl."
+                              checked={showBadges}
+                              onChange={setShowBadges}
+                            />
+                            <div className="pt-3 flex items-center justify-between gap-3">
+                              <div className="min-w-0">
+                                <p className="text-sm font-medium text-[var(--orb-text-primary)]">
+                                  İstek Listesi Öğeleri
+                                </p>
+                                <p className="text-xs text-[var(--orb-text-muted)]">
+                                  Profilinin İstek Listesi sekmesinde{' '}
+                                  {profile.wishlistIds?.length || 0} kozmetik öğe bulunuyor.
+                                </p>
+                              </div>
+                              {(profile.wishlistIds?.length || 0) > 0 && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() =>
+                                    void updateUserEconomyOrCosmetic(profile.uid, { wishlistIds: [] })
+                                  }
+                                  className="text-[var(--orb-danger-text)]"
+                                >
+                                  Listeyi Temizle
+                                </Button>
+                              )}
+                            </div>
                           </div>
                         </Card>
 
                         {profileNotice && (
-                          <p className="text-xs text-[var(--orb-accent-text)]">{profileNotice}</p>
+                          <div
+                            role="status"
+                            className="rounded-[var(--orb-radius-lg)] border border-[var(--orb-border-subtle)] bg-[var(--orb-accent-soft)] px-3.5 py-2.5 text-xs font-medium text-[var(--orb-accent-text)]"
+                          >
+                            {profileNotice}
+                          </div>
                         )}
 
                         <Button type="submit" variant="primary" size="lg" fullWidth loading={profileSaving}>
-                          {profileSaving ? 'Kaydediliyor...' : 'Kaydet'}
+                          {profileSaving ? 'Kaydediliyor...' : 'Profil Değişikliklerini Kaydet'}
                         </Button>
                       </form>
                     )}
 
-                    {/* Sunucu başına profiller (IMG_1822 - IMG_1824) */}
+                    {/* Sunucu başına profiller */}
                     {profileTab === 'server' && selectedServerObj && (
-                      <form onSubmit={handleSaveServerProfile} className="space-y-4">
+                      <form onSubmit={handleSaveServerProfile} className="space-y-5">
                         <button
                           type="button"
                           onClick={() => {
@@ -1404,32 +1671,57 @@ export function SettingsModal({
                           className="w-full px-3.5 py-2.5 rounded-[var(--orb-radius-lg)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between gap-3 cursor-pointer"
                         >
                           <span className="flex items-center gap-2.5 min-w-0">
-                            <span
-                              className={`w-7 h-7 rounded-[var(--orb-radius-md)] bg-gradient-to-br ${selectedServerObj.iconColor} flex items-center justify-center text-[11px] font-bold text-white shrink-0`}
-                            >
-                              {selectedServerObj.initials}
-                            </span>
+                            {selectedServerObj.iconUrl ? (
+                              <img
+                                src={selectedServerObj.iconUrl}
+                                alt={selectedServerObj.name}
+                                referrerPolicy="no-referrer"
+                                className="w-7 h-7 rounded-[var(--orb-radius-md)] object-cover border border-[var(--orb-border-subtle)] shrink-0"
+                              />
+                            ) : (
+                              <span
+                                className={`w-7 h-7 rounded-[var(--orb-radius-md)] bg-gradient-to-br ${selectedServerObj.iconColor} flex items-center justify-center text-[11px] font-bold text-white shrink-0`}
+                              >
+                                {selectedServerObj.initials}
+                              </span>
+                            )}
                             <span className="text-sm font-semibold text-[var(--orb-text-primary)] truncate">
                               {selectedServerObj.name}
                             </span>
                           </span>
-                          <Icon icon={ChevronRight} size="sm" tone="muted" />
+                          <span className="inline-flex items-center gap-1.5 text-xs text-[var(--orb-text-muted)]">
+                            <span>Sunucu Değiştir</span>
+                            <Icon icon={ChevronRight} size="sm" tone="muted" />
+                          </span>
                         </button>
 
-                        {/* Sunucu Profili Önizleme */}
-                        <Card padding="none" surface="dock" className="overflow-hidden">
+                        {/* Sunucu Profili Canlı Önizleme */}
+                        <Card padding="none" surface="dock" className="overflow-hidden border border-[var(--orb-border-subtle)]">
                           <div
-                            className={`relative h-20 bg-gradient-to-r ${getBannerGradient(
+                            className={`relative h-24 bg-gradient-to-r ${getBannerGradient(
                               serverBannerStyle || bannerStyle
-                            )}`}
+                            )} overflow-hidden`}
                           >
+                            {(serverBannerUrl || customBannerUrl) && (
+                              <img
+                                src={serverBannerUrl || customBannerUrl}
+                                alt={`${selectedServerObj.name} sunucu profil afişi`}
+                                referrerPolicy="no-referrer"
+                                className="absolute inset-0 w-full h-full object-cover"
+                              />
+                            )}
                             <OrbitProfileEffectOverlay effectId={profileEffect} />
+                            <div
+                              aria-hidden="true"
+                              className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent"
+                            />
                           </div>
-                          <div className="px-4 pb-4 -mt-7 space-y-2">
+                          <div className="px-4 pb-4 -mt-8 relative z-10 space-y-2">
                             <div className="flex items-end gap-3 min-w-0">
-                              <div className="rounded-[var(--orb-radius-xl)] p-1 bg-[var(--orb-bg-primary)] shrink-0">
+                              <div className="rounded-[var(--orb-radius-xl)] p-1 bg-[var(--orb-bg-primary)] shadow-[var(--orb-shadow-2)] shrink-0">
                                 <OrbitAvatar
                                   avatarId={serverAvatarId}
+                                  customUrl={serverAvatarUrl || customAvatarUrl}
                                   displayName={serverNickname.trim() || profile.displayName}
                                   size="lg"
                                   frame={serverFrame !== 'none' ? serverFrame : avatarFrame}
@@ -1470,217 +1762,311 @@ export function SettingsModal({
                           </Card>
                         ) : (
                           <>
-                            <Input
-                              label="Sunucu Takma Adı"
-                              type="text"
-                              maxLength={32}
-                              value={serverNickname}
-                              onChange={(e) => setServerNickname(e.target.value)}
-                              placeholder={profile.displayName}
+                            <input
+                              ref={serverAvatarInputRef}
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp,image/gif"
+                              onChange={(e) => void handleUploadServerAvatar(e)}
+                              className="hidden"
+                            />
+                            <input
+                              ref={serverBannerInputRef}
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp,image/gif"
+                              onChange={(e) => void handleUploadServerBanner(e)}
+                              className="hidden"
                             />
 
-                            <div className="space-y-1.5">
-                              <span className="block text-xs font-semibold text-[var(--orb-text-muted)]">
-                                Sunucu İçi Görünen Ad Stili
-                              </span>
-                              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                                {ORBIT_DISPLAY_NAME_STYLES.map((st) => {
-                                  const selected = serverDisplayNameStyle === st.id;
-                                  return (
-                                    <button
-                                      key={st.id}
-                                      type="button"
-                                      onClick={() => setServerDisplayNameStyle(st.id)}
-                                      className={`px-3 py-2 rounded-[var(--orb-radius-lg)] border text-left transition-colors cursor-pointer ${
-                                        selected
-                                          ? 'border-[var(--orb-accent)] bg-[var(--orb-accent-soft)]'
-                                          : 'border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)] hover:bg-[var(--orb-bg-hover)]'
-                                      }`}
-                                    >
-                                      <p className="text-xs font-bold truncate">
-                                        <OrbitDisplayName
-                                          name={serverNickname.trim() || profile.displayName}
-                                          styleId={st.id}
-                                        />
-                                      </p>
-                                      <p className="text-[11px] text-[var(--orb-text-muted)] truncate mt-0.5">
-                                        {st.id === 'default' ? 'Varsayılan' : st.label}
-                                      </p>
-                                    </button>
-                                  );
-                                })}
+                            {/* Sunucu Fotoğraf & Afişi */}
+                            <Card padding="md" surface="dock" className="space-y-4">
+                              <div className="border-b border-[var(--orb-divider)] pb-2">
+                                <h3 className="text-sm font-bold text-[var(--orb-text-primary)]">
+                                  Sunucuya Özel Fotoğraf ve Afiş
+                                </h3>
+                                <p className="text-xs text-[var(--orb-text-muted)]">
+                                  Yalnızca {selectedServerObj.name} sunucusunda görünecek özel görseller yükle.
+                                </p>
                               </div>
-                            </div>
 
-                            <Input
-                              label="Hitaplar"
-                              type="text"
-                              maxLength={32}
-                              value={serverPronouns}
-                              onChange={(e) => setServerPronouns(e.target.value)}
-                              placeholder={pronouns || 'he/him'}
-                              hint="Boş bırakıldığında varsayılan hitaplar kullanılır."
-                            />
-
-                            <Textarea
-                              label="Sunucuya Özel Hakkımda"
-                              rows={2}
-                              maxLength={160}
-                              value={serverBio}
-                              onChange={(e) => setServerBio(e.target.value)}
-                              placeholder="Bu sunucudaki üyelerin göreceği kısa tanıtım..."
-                            />
-
-                            <div className="space-y-1.5">
-                              <span className="block text-xs font-semibold text-[var(--orb-text-muted)]">
-                                Sunucuya Özel Avatar
-                              </span>
-                              <div className="grid grid-cols-4 gap-2">
-                                {(['eclipse', 'horizon', 'acoustics', 'monogram'] as const).map(
-                                  (id) => (
-                                    <button
-                                      key={id}
+                              <div className="space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="text-xs font-semibold text-[var(--orb-text-primary)]">
+                                    Sunucu Avatarı
+                                  </span>
+                                  <div className="flex items-center gap-2">
+                                    <Button
                                       type="button"
-                                      onClick={() => setServerAvatarId(id)}
-                                      className={`p-2 rounded-[var(--orb-radius-lg)] border flex flex-col items-center gap-1.5 cursor-pointer ${
-                                        serverAvatarId === id
-                                          ? 'border-[var(--orb-accent)] bg-[var(--orb-accent-soft)]'
-                                          : 'border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)] hover:bg-[var(--orb-bg-hover)]'
-                                      }`}
+                                      variant="secondary"
+                                      size="sm"
+                                      leftIcon={Upload}
+                                      loading={serverAvatarUploading}
+                                      onClick={() => serverAvatarInputRef.current?.click()}
                                     >
-                                      <OrbitAvatar
-                                        avatarId={id}
-                                        displayName={serverNickname.trim() || profile.displayName}
+                                      {serverAvatarUploading ? 'Yükleniyor...' : 'Fotoğraf Yükle'}
+                                    </Button>
+                                    {serverAvatarUrl && (
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
                                         size="sm"
-                                      />
-                                      <span className="text-[11px] text-[var(--orb-text-muted)]">
-                                        {id === 'monogram'
-                                          ? 'Baş Harf'
-                                          : ORBIT_AVATAR_ASSETS[id].label}
-                                      </span>
-                                    </button>
-                                  )
-                                )}
-                              </div>
-                            </div>
-
-                            <div className="space-y-1.5">
-                              <span className="block text-xs font-semibold text-[var(--orb-text-muted)]">
-                                Sunucu Afişi
-                              </span>
-                              <div className="grid grid-cols-5 gap-1.5">
-                                {ORBIT_BANNER_PRESETS.map((b) => (
-                                  <button
-                                    key={b.id}
-                                    type="button"
-                                    onClick={() =>
-                                      setServerBannerStyle(
-                                        serverBannerStyle === b.id ? '' : b.id
-                                      )
-                                    }
-                                    className={`rounded-[var(--orb-radius-md)] p-1 border text-center cursor-pointer ${
-                                      serverBannerStyle === b.id
-                                        ? 'border-[var(--orb-accent)] bg-[var(--orb-accent-soft)]'
-                                        : 'border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)]'
-                                    }`}
-                                  >
-                                    <div className={`h-5 rounded bg-gradient-to-r ${b.grad}`} />
-                                    <span className="text-[11px] text-[var(--orb-text-muted)] block mt-1 truncate">
-                                      {b.label}
-                                    </span>
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                              <div className="space-y-1.5">
-                                <span className="block text-xs font-semibold text-[var(--orb-text-muted)]">
-                                  Avatar Dekorasyonu
-                                </span>
-                                <div className="grid grid-cols-2 gap-1.5">
-                                  {ORBIT_AVATAR_DECORATION_PRESETS.map((d) => (
-                                    <Button
-                                      key={d.id}
-                                      type="button"
-                                      variant={serverDecoration === d.id ? 'primary' : 'secondary'}
-                                      size="sm"
-                                      onClick={() => setServerDecoration(d.id)}
-                                    >
-                                      {d.id === 'none' ? 'Varsayılan' : d.label}
-                                    </Button>
-                                  ))}
+                                        leftIcon={Trash2}
+                                        onClick={() => setServerAvatarUrl('')}
+                                        className="text-[var(--orb-danger-text)]"
+                                      >
+                                        Kaldır
+                                      </Button>
+                                    )}
+                                  </div>
                                 </div>
-                              </div>
 
-                              <div className="space-y-1.5">
-                                <span className="block text-xs font-semibold text-[var(--orb-text-muted)]">
-                                  Profil Çerçeveleri
-                                </span>
-                                <div className="grid grid-cols-2 gap-1.5">
-                                  {ORBIT_AVATAR_FRAME_PRESETS.slice(0, 4).map((f) => (
-                                    <Button
-                                      key={f.id}
-                                      type="button"
-                                      variant={serverFrame === f.id ? 'primary' : 'secondary'}
-                                      size="sm"
-                                      onClick={() => setServerFrame(f.id)}
-                                    >
-                                      {f.id === 'none' ? 'Varsayılan' : f.label}
-                                    </Button>
-                                  ))}
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="space-y-1.5">
-                              <span className="block text-xs font-semibold text-[var(--orb-text-muted)]">
-                                İsim Plakası
-                              </span>
-                              <div className="grid grid-cols-2 gap-2">
-                                {ORBIT_NAMEPLATE_PRESETS.map((np) => {
-                                  const selected = serverNameplate === np.id;
-                                  return (
-                                    <button
-                                      key={np.id}
-                                      type="button"
-                                      onClick={() => setServerNameplate(np.id)}
-                                      className={`relative h-11 rounded-[var(--orb-radius-lg)] border overflow-hidden px-3 flex items-center justify-between gap-2 text-left cursor-pointer ${
-                                        selected
-                                          ? 'border-[var(--orb-accent)] ring-1 ring-[var(--orb-focus-ring)]'
-                                          : 'border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)]'
-                                      }`}
-                                    >
-                                      {np.id !== 'none' && (
-                                        <OrbitNameplateBackdrop styleId={np.id} />
-                                      )}
-                                      <span
-                                        className={`relative z-10 text-xs font-semibold truncate ${
-                                          np.id === 'none'
-                                            ? 'text-[var(--orb-text-primary)]'
-                                            : 'text-white'
+                                <div className="grid grid-cols-4 gap-2">
+                                  {(['eclipse', 'horizon', 'acoustics', 'monogram'] as const).map(
+                                    (id) => (
+                                      <button
+                                        key={id}
+                                        type="button"
+                                        onClick={() => {
+                                          setServerAvatarUrl('');
+                                          setServerAvatarId(id);
+                                        }}
+                                        className={`p-2 rounded-[var(--orb-radius-lg)] border flex flex-col items-center gap-1.5 cursor-pointer ${
+                                          !serverAvatarUrl && serverAvatarId === id
+                                            ? 'border-[var(--orb-accent)] bg-[var(--orb-accent-soft)]'
+                                            : 'border-[var(--orb-border-subtle)] bg-[var(--orb-bg-primary)]/40 hover:bg-[var(--orb-bg-hover)]'
                                         }`}
                                       >
-                                        {np.id === 'none' ? 'Varsayılan' : np.label}
-                                      </span>
-                                      {selected && (
-                                        <Icon
-                                          icon={Check}
+                                        <OrbitAvatar
+                                          avatarId={id}
+                                          displayName={serverNickname.trim() || profile.displayName}
                                           size="sm"
-                                          tone={np.id === 'none' ? 'accent' : 'onAccent'}
-                                          className="relative z-10 shrink-0"
                                         />
-                                      )}
-                                    </button>
-                                  );
-                                })}
+                                        <span className="text-[11px] text-[var(--orb-text-muted)]">
+                                          {id === 'monogram'
+                                            ? 'Baş Harf'
+                                            : ORBIT_AVATAR_ASSETS[id].label}
+                                        </span>
+                                      </button>
+                                    )
+                                  )}
+                                </div>
                               </div>
-                            </div>
+
+                              <div className="space-y-2 pt-2 border-t border-[var(--orb-divider)]">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="text-xs font-semibold text-[var(--orb-text-primary)]">
+                                    Sunucu Profil Afişi
+                                  </span>
+                                  <div className="flex items-center gap-2">
+                                    <Button
+                                      type="button"
+                                      variant="secondary"
+                                      size="sm"
+                                      leftIcon={ImageIcon}
+                                      loading={serverBannerUploading}
+                                      onClick={() => serverBannerInputRef.current?.click()}
+                                    >
+                                      {serverBannerUploading ? 'Yükleniyor...' : 'Afiş Yükle'}
+                                    </Button>
+                                    {serverBannerUrl && (
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        leftIcon={Trash2}
+                                        onClick={() => setServerBannerUrl('')}
+                                        className="text-[var(--orb-danger-text)]"
+                                      >
+                                        Kaldır
+                                      </Button>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="grid grid-cols-5 gap-1.5">
+                                  {ORBIT_BANNER_PRESETS.map((b) => (
+                                    <button
+                                      key={b.id}
+                                      type="button"
+                                      onClick={() => {
+                                        setServerBannerUrl('');
+                                        setServerBannerStyle(
+                                          serverBannerStyle === b.id ? '' : b.id
+                                        );
+                                      }}
+                                      className={`rounded-[var(--orb-radius-md)] p-1 border text-center cursor-pointer ${
+                                        !serverBannerUrl && serverBannerStyle === b.id
+                                          ? 'border-[var(--orb-accent)] bg-[var(--orb-accent-soft)]'
+                                          : 'border-[var(--orb-border-subtle)] bg-[var(--orb-bg-primary)]/40'
+                                      }`}
+                                    >
+                                      <div className={`h-5 rounded bg-gradient-to-r ${b.grad}`} />
+                                      <span className="text-[11px] text-[var(--orb-text-muted)] block mt-1 truncate">
+                                        {b.label}
+                                      </span>
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            </Card>
+
+                            {/* Sunucu Kimlik Bilgileri */}
+                            <Card padding="md" surface="dock" className="space-y-4">
+                              <Input
+                                label="Sunucu Takma Adı"
+                                type="text"
+                                maxLength={32}
+                                value={serverNickname}
+                                onChange={(e) => setServerNickname(e.target.value)}
+                                placeholder={profile.displayName}
+                              />
+
+                              <div className="space-y-1.5">
+                                <span className="block text-xs font-semibold text-[var(--orb-text-muted)]">
+                                  Sunucu İçi Görünen Ad Stili
+                                </span>
+                                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                                  {ORBIT_DISPLAY_NAME_STYLES.map((st) => {
+                                    const selected = serverDisplayNameStyle === st.id;
+                                    return (
+                                      <button
+                                        key={st.id}
+                                        type="button"
+                                        onClick={() => setServerDisplayNameStyle(st.id)}
+                                        className={`px-3 py-2 rounded-[var(--orb-radius-lg)] border text-left transition-colors cursor-pointer ${
+                                          selected
+                                            ? 'border-[var(--orb-accent)] bg-[var(--orb-accent-soft)]'
+                                            : 'border-[var(--orb-border-subtle)] bg-[var(--orb-bg-primary)]/40 hover:bg-[var(--orb-bg-hover)]'
+                                        }`}
+                                      >
+                                        <p className="text-xs font-bold truncate">
+                                          <OrbitDisplayName
+                                            name={serverNickname.trim() || profile.displayName}
+                                            styleId={st.id}
+                                          />
+                                        </p>
+                                        <p className="text-[11px] text-[var(--orb-text-muted)] truncate mt-0.5">
+                                          {st.id === 'default' ? 'Varsayılan' : st.label}
+                                        </p>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              <Input
+                                label="Hitaplar"
+                                type="text"
+                                maxLength={32}
+                                value={serverPronouns}
+                                onChange={(e) => setServerPronouns(e.target.value)}
+                                placeholder={pronouns || 'he/they'}
+                                hint="Boş bırakıldığında ana profilindeki hitaplar kullanılır."
+                              />
+
+                              <Textarea
+                                label="Sunucuya Özel Hakkımda"
+                                rows={2}
+                                maxLength={160}
+                                value={serverBio}
+                                onChange={(e) => setServerBio(e.target.value)}
+                                placeholder="Bu sunucudaki üyelerin göreceği kısa tanıtım..."
+                              />
+                            </Card>
+
+                            {/* Sunucu Kozmetikleri */}
+                            <Card padding="md" surface="dock" className="space-y-4">
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div className="space-y-1.5">
+                                  <span className="block text-xs font-semibold text-[var(--orb-text-muted)]">
+                                    Avatar Dekorasyonu
+                                  </span>
+                                  <div className="grid grid-cols-2 gap-1.5">
+                                    {ORBIT_AVATAR_DECORATION_PRESETS.map((d) => (
+                                      <Button
+                                        key={d.id}
+                                        type="button"
+                                        variant={serverDecoration === d.id ? 'primary' : 'secondary'}
+                                        size="sm"
+                                        onClick={() => setServerDecoration(d.id)}
+                                      >
+                                        {d.id === 'none' ? 'Varsayılan' : d.label}
+                                      </Button>
+                                    ))}
+                                  </div>
+                                </div>
+
+                                <div className="space-y-1.5">
+                                  <span className="block text-xs font-semibold text-[var(--orb-text-muted)]">
+                                    Profil Çerçeveleri
+                                  </span>
+                                  <div className="grid grid-cols-2 gap-1.5">
+                                    {ORBIT_AVATAR_FRAME_PRESETS.slice(0, 4).map((f) => (
+                                      <Button
+                                        key={f.id}
+                                        type="button"
+                                        variant={serverFrame === f.id ? 'primary' : 'secondary'}
+                                        size="sm"
+                                        onClick={() => setServerFrame(f.id)}
+                                      >
+                                        {f.id === 'none' ? 'Varsayılan' : f.label}
+                                      </Button>
+                                    ))}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="space-y-1.5">
+                                <span className="block text-xs font-semibold text-[var(--orb-text-muted)]">
+                                  İsim Plakası
+                                </span>
+                                <div className="grid grid-cols-2 gap-2">
+                                  {ORBIT_NAMEPLATE_PRESETS.map((np) => {
+                                    const selected = serverNameplate === np.id;
+                                    return (
+                                      <button
+                                        key={np.id}
+                                        type="button"
+                                        onClick={() => setServerNameplate(np.id)}
+                                        className={`relative h-11 rounded-[var(--orb-radius-lg)] border overflow-hidden px-3 flex items-center justify-between gap-2 text-left cursor-pointer ${
+                                          selected
+                                            ? 'border-[var(--orb-accent)] ring-1 ring-[var(--orb-focus-ring)]'
+                                            : 'border-[var(--orb-border-subtle)] bg-[var(--orb-bg-primary)]/40'
+                                        }`}
+                                      >
+                                        {np.id !== 'none' && (
+                                          <OrbitNameplateBackdrop styleId={np.id} />
+                                        )}
+                                        <span
+                                          className={`relative z-10 text-xs font-semibold truncate ${
+                                            np.id === 'none'
+                                              ? 'text-[var(--orb-text-primary)]'
+                                              : 'text-white'
+                                          }`}
+                                        >
+                                          {np.id === 'none' ? 'Varsayılan' : np.label}
+                                        </span>
+                                        {selected && (
+                                          <Icon
+                                            icon={Check}
+                                            size="sm"
+                                            tone={np.id === 'none' ? 'accent' : 'onAccent'}
+                                            className="relative z-10 shrink-0"
+                                          />
+                                        )}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            </Card>
 
                             {serverProfileNotice && (
-                              <p className="text-xs text-[var(--orb-accent-text)]">
+                              <div
+                                role="status"
+                                className="rounded-[var(--orb-radius-lg)] border border-[var(--orb-border-subtle)] bg-[var(--orb-accent-soft)] px-3.5 py-2.5 text-xs font-medium text-[var(--orb-accent-text)]"
+                              >
                                 {serverProfileNotice}
-                              </p>
+                              </div>
                             )}
 
                             <Button
@@ -3129,11 +3515,20 @@ export function SettingsModal({
                   className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-[var(--orb-bg-hover)] cursor-pointer text-left"
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
-                    <span
-                      className={`w-8 h-8 rounded-[var(--orb-radius-md)] bg-gradient-to-br ${srv.iconColor} flex items-center justify-center text-xs font-bold text-white shrink-0`}
-                    >
-                      {srv.initials}
-                    </span>
+                    {srv.iconUrl ? (
+                      <img
+                        src={srv.iconUrl}
+                        alt={srv.name}
+                        referrerPolicy="no-referrer"
+                        className="w-8 h-8 rounded-[var(--orb-radius-md)] object-cover border border-[var(--orb-border-subtle)] shrink-0"
+                      />
+                    ) : (
+                      <span
+                        className={`w-8 h-8 rounded-[var(--orb-radius-md)] bg-gradient-to-br ${srv.iconColor} flex items-center justify-center text-xs font-bold text-white shrink-0`}
+                      >
+                        {srv.initials}
+                      </span>
+                    )}
                     <span className="text-sm font-medium text-[var(--orb-text-primary)] truncate">
                       {srv.name}
                     </span>
@@ -3181,11 +3576,20 @@ export function SettingsModal({
                 className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-[var(--orb-bg-hover)] cursor-pointer text-left"
               >
                 <span className="flex items-center gap-2.5 min-w-0">
-                  <span
-                    className={`w-7 h-7 rounded-[var(--orb-radius-md)] bg-gradient-to-br ${srv.iconColor} flex items-center justify-center text-[11px] font-bold text-white shrink-0`}
-                  >
-                    {srv.initials}
-                  </span>
+                  {srv.iconUrl ? (
+                    <img
+                      src={srv.iconUrl}
+                      alt={srv.name}
+                      referrerPolicy="no-referrer"
+                      className="w-7 h-7 rounded-[var(--orb-radius-md)] object-cover border border-[var(--orb-border-subtle)] shrink-0"
+                    />
+                  ) : (
+                    <span
+                      className={`w-7 h-7 rounded-[var(--orb-radius-md)] bg-gradient-to-br ${srv.iconColor} flex items-center justify-center text-[11px] font-bold text-white shrink-0`}
+                    >
+                      {srv.initials}
+                    </span>
+                  )}
                   <span className="text-sm font-medium text-[var(--orb-text-primary)] truncate">
                     {srv.name}
                   </span>
