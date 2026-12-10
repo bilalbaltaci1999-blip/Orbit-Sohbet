@@ -26,8 +26,16 @@ export function EmailVerificationScreen() {
   const [checkingLink, setCheckingLink] = useState(false);
   const [resendingCode, setResendingCode] = useState(false);
   const [sendingLink, setSendingLink] = useState(false);
-  const [showLinkFallback, setShowLinkFallback] = useState(false);
-  const [cooldown, setCooldown] = useState(() => (verificationNotice?.type === 'info' ? 60 : 0));
+  const [showLinkFallback, setShowLinkFallback] = useState(
+    () =>
+      Boolean(verificationNotice?.text?.includes('bağlantı')) ||
+      Boolean(verificationNotice?.text?.includes('SMTP'))
+  );
+  const [cooldown, setCooldown] = useState(() =>
+    verificationNotice?.type === 'info' && !verificationNotice.text.includes('Doğrulama bağlantısı')
+      ? 60
+      : 0
+  );
   const [feedback, setFeedback] = useState<{ type: 'error' | 'info'; text: string } | null>(
     () => verificationNotice
   );

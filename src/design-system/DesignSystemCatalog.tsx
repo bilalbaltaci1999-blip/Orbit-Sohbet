@@ -92,9 +92,9 @@ export function DesignSystemCatalog({ onBack }: { onBack?: () => void }) {
                 onClick={onBack}
               />
             )}
-            <span className="text-lg font-bold font-display tracking-tight whitespace-nowrap shrink-0">
+            <h1 className="text-lg font-bold font-display tracking-tight whitespace-nowrap shrink-0">
               Orbit Tasarım Sistemi
-            </span>
+            </h1>
           </div>
 
           <nav aria-label="Katalog bölümleri" className="hidden md:flex items-center gap-6 text-sm font-medium">

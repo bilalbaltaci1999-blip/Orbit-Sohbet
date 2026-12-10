@@ -110,6 +110,7 @@ import {
   resolveMemberChannelPermissions,
   resolveMemberServerPermissions,
 } from '../lib/orbitPermissions';
+import { applyOrbitPageMeta } from '../lib/orbitSeo';
 import { formatOrbsBalance, resolveActiveCustomStatus } from '../lib/orbitValidation';
 import { useLongPress } from '../lib/useLongPress';
 import { useVoiceAudio } from '../lib/useVoiceAudio';
@@ -909,6 +910,46 @@ export function OrbitWorkspace() {
     () => dmThreads.find((t) => t.id === activeDmThreadId) || dmThreads[0] || null,
     [dmThreads, activeDmThreadId]
   );
+
+  useEffect(() => {
+    let pageTitle = 'Orbit';
+    if (mainMode === 'dm') {
+      const otherUid = activeDmThread?.participantUids.find((uid) => uid !== user?.uid);
+      const peer = otherUid ? activeDmThread?.participantProfiles?.[otherUid] : undefined;
+      pageTitle = peer?.displayName
+        ? `@${peer.username || peer.displayName} · Mesajlar | Orbit`
+        : 'Doğrudan Mesajlar | Orbit';
+    } else if (mainMode === 'discover') {
+      pageTitle = 'Toplulukları Keşfet | Orbit';
+    } else if (mainMode === 'quests') {
+      pageTitle = 'Görevler | Orbit';
+    } else if (mainMode === 'shop') {
+      pageTitle = 'Orbit Mağaza | Orbit';
+    } else if (mainMode === 'wallet') {
+      pageTitle = 'Orbit Cüzdan | Orbit';
+    } else if (mainMode === 'beta') {
+      pageTitle = 'Beta Ayrıcalıkları | Orbit';
+    } else if (activeChannel?.name && activeServer?.name) {
+      pageTitle = `#${activeChannel.name} · ${activeServer.name} | Orbit`;
+    } else if (activeServer?.name) {
+      pageTitle = `${activeServer.name} | Orbit`;
+    } else {
+      pageTitle = 'Sohbet Alanı | Orbit';
+    }
+
+    applyOrbitPageMeta({
+      title: pageTitle,
+      description: 'Orbit topluluk, sesli oda ve gerçek zamanlı iletişim çalışma alanı.',
+      robots: 'noindex, nofollow',
+      canonicalPath: null,
+    });
+  }, [
+    mainMode,
+    user?.uid,
+    activeServer?.name,
+    activeChannel?.name,
+    activeDmThread,
+  ]);
 
   const favoriteChannels = useMemo(() => {
     const favIds = activeMembership?.favoriteChannelIds || [];

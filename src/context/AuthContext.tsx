@@ -54,6 +54,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profileLoading, setProfileLoading] = useState(true);
   const [, setAuthRevision] = useState(0);
   const [authRedirectError, setAuthRedirectError] = useState<string | null>(null);
+  const [profileFatalError, setProfileFatalError] = useState<Error | null>(null);
   const [verificationNotice, setVerificationNotice] = useState<VerificationNoticeState | null>(null);
   const [pendingDraft, setPendingDraft] = useState<PendingRegistrationDraft | null>(() =>
     loadDraftFromStorage()
@@ -87,7 +88,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       })
       .catch((err) => {
         if (!active) return;
-        const translated = translateFirebaseAuthError(err);
+        console.error('[Orbit Auth] Google redirect result failed:', err);
+        const translated = translateFirebaseAuthError(err, undefined, 'google');
         setAuthRedirectError(translated.message);
       });
 
@@ -131,12 +133,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       },
       (error) => {
         setProfileLoading(false);
-        handleFirestoreError(error, OperationType.GET, profilePath);
+        try {
+          handleFirestoreError(error, OperationType.GET, profilePath);
+        } catch (wrapped) {
+          setProfileFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+        }
       }
     );
 
     return () => unsubscribeProfile();
   }, [authReady, user, savePendingDraft]);
+
+  if (profileFatalError) {
+    throw profileFatalError;
+  }
 
   useEffect(() => {
     if (!authReady || !user || !profile) {

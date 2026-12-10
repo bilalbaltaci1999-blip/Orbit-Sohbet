@@ -14,6 +14,7 @@ import { OrbitWorkspace } from './components/OrbitWorkspace';
 import { DesignSystemCatalog } from './design-system/DesignSystemCatalog';
 import { Icon } from './design-system/components/Icon';
 import { ToastProvider } from './design-system/components/Overlays';
+import { applyOrbitPageMeta } from './lib/orbitSeo';
 
 type OrbitRouteKind = 'app' | 'design-system' | 'not-found';
 
@@ -42,6 +43,67 @@ function OrbitRouter() {
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
+
+  const isAppReady = authReady && (!user || !profileLoading);
+
+  const viewKey = !user
+    ? 'auth'
+    : !user.emailVerified
+      ? 'verify'
+      : !profile
+        ? 'onboarding'
+        : 'workspace';
+
+  useEffect(() => {
+    if (MAINTENANCE_MODE) {
+      applyOrbitPageMeta({
+        title: 'Planlı Bakım | Orbit',
+        description:
+          'Orbit şu anda kısa süreli bir güncelleme ve bakım çalışmasından geçiyor. Kısa süre içinde tekrar yayında olacağız.',
+        robots: 'noindex, nofollow',
+        canonicalPath: null,
+      });
+      return;
+    }
+
+    if (routeKind === 'design-system') {
+      applyOrbitPageMeta({
+        title: 'Tasarım Sistemi | Orbit',
+        description: 'Orbit arayüz tasarım tokenları, tipografi ve bileşen kataloğu.',
+        robots: 'noindex, nofollow',
+        canonicalPath: null,
+      });
+      return;
+    }
+
+    if (routeKind === 'not-found') {
+      applyOrbitPageMeta({
+        title: 'Sayfa Bulunamadı (404) | Orbit',
+        description: 'Aradığın sayfa Orbit üzerinde bulunamadı veya taşınmış olabilir.',
+        robots: 'noindex, nofollow',
+        canonicalPath: null,
+      });
+      return;
+    }
+
+    if (!isAppReady) return;
+
+    if (viewKey === 'verify') {
+      applyOrbitPageMeta({
+        title: 'E-posta Doğrulama | Orbit',
+        description: 'Orbit hesabını güvenle etkinleştirmek için e-posta doğrulama adımını tamamla.',
+        robots: 'noindex, nofollow',
+        canonicalPath: null,
+      });
+    } else if (viewKey === 'onboarding') {
+      applyOrbitPageMeta({
+        title: 'Profil Kurulumu | Orbit',
+        description: 'Orbit profilini, kullanıcı adını ve topluluk tercihlerini tamamla.',
+        robots: 'noindex, nofollow',
+        canonicalPath: null,
+      });
+    }
+  }, [routeKind, isAppReady, viewKey]);
 
   if (MAINTENANCE_MODE) {
     return <OrbitMaintenanceScreen onRetry={() => window.location.reload()} />;
@@ -76,16 +138,6 @@ function OrbitRouter() {
       />
     );
   }
-
-  const isAppReady = authReady && (!user || !profileLoading);
-
-  const viewKey = !user
-    ? 'auth'
-    : !user.emailVerified
-      ? 'verify'
-      : !profile
-        ? 'onboarding'
-        : 'workspace';
 
   return (
     <>

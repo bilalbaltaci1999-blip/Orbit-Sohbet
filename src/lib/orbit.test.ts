@@ -399,6 +399,22 @@ test('Google OAuth error translator provides redirect fallback and hostname diag
 
   const cancelled = translateFirebaseAuthError({ code: 'auth/cancelled-popup-request' });
   assert.match(cancelled.message, /yeni bir pencereyle değiştirildi/i);
+
+  const googleDisabled = translateFirebaseAuthError(
+    { code: 'auth/operation-not-allowed' },
+    undefined,
+    'google'
+  );
+  assert.equal(googleDisabled.needsEmailProviderSetup, true);
+  assert.match(googleDisabled.message, /Google ile giriş sağlayıcısı/i);
+
+  const envUnsupported = translateFirebaseAuthError({
+    code: 'auth/operation-not-supported-in-this-environment',
+  });
+  assert.equal(envUnsupported.canOpenInNewTab, true);
+
+  const unknownWithCode = translateFirebaseAuthError({ code: 'auth/custom-oauth-failure' });
+  assert.match(unknownWithCode.message, /auth\/custom-oauth-failure/);
 });
 
 test('SMTP config parser, header injection guards, and HTML escaping behave securely', () => {

@@ -351,11 +351,14 @@ export function evaluatePasswordStrength(password: string): PasswordStrength {
 
 export function translateFirebaseAuthError(
   error: unknown,
-  currentHostname?: string
+  currentHostname?: string,
+  provider?: 'google' | 'password'
 ): {
   message: string;
+  code?: string;
   needsEmailProviderSetup?: boolean;
   canUseRedirectFallback?: boolean;
+  canOpenInNewTab?: boolean;
 } {
   const code =
     typeof error === 'object' && error !== null && 'code' in error
@@ -364,102 +367,170 @@ export function translateFirebaseAuthError(
   const activeHost =
     currentHostname ||
     (typeof window !== 'undefined' && window.location?.hostname ? window.location.hostname : '');
+  const isInsideIframe =
+    typeof window !== 'undefined' &&
+    (() => {
+      try {
+        return window.self !== window.top;
+      } catch {
+        return true;
+      }
+    })();
 
   switch (code) {
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
     case 'auth/user-not-found':
-      return { message: 'E-posta adresi veya şifre hatalı. Bilgilerinizi kontrol edin.' };
+      return {
+        code,
+        message: 'E-posta adresi veya şifre hatalı. Bilgilerinizi kontrol edin.',
+      };
     case 'auth/missing-password':
-      return { message: 'Lütfen şifrenizi girin.' };
+      return { code, message: 'Lütfen şifrenizi girin.' };
     case 'auth/invalid-email':
-      return { message: 'Geçersiz e-posta adresi formatı.' };
+      return { code, message: 'Geçersiz e-posta adresi formatı.' };
     case 'auth/email-already-in-use':
       return {
+        code,
         message:
           'Bu e-posta adresi zaten kayıtlı. Giriş Yap sekmesinden devam edebilirsiniz.',
       };
     case 'auth/weak-password':
-      return { message: 'Şifreniz en az 6 karakterden oluşmalı ve daha güçlü olmalıdır.' };
+      return { code, message: 'Şifreniz en az 6 karakterden oluşmalı ve daha güçlü olmalıdır.' };
     case 'auth/too-many-requests':
     case 'auth/quota-exceeded':
       return {
-        message: 'Çok fazla deneme veya geçici kota sınırı oluştu. Lütfen biraz bekleyip tekrar deneyin.',
+        code,
+        message:
+          'Çok fazla deneme veya geçici kota sınırı oluştu. Lütfen biraz bekleyip tekrar deneyin.',
       };
     case 'auth/user-token-expired':
     case 'auth/requires-recent-login':
       return {
-        message: 'Güvenlik nedeniyle oturumunuzun yenilenmesi gerekiyor. Çıkış yapıp tekrar giriş yapın.',
+        code,
+        message:
+          'Güvenlik nedeniyle oturumunuzun yenilenmesi gerekiyor. Çıkış yapıp tekrar giriş yapın.',
       };
     case 'auth/unauthorized-continue-uri':
     case 'auth/invalid-continue-uri':
       return {
+        code,
         needsEmailProviderSetup: true,
         message: 'Doğrulama bağlantısı yönlendirme adresi Firebase ayarlarında yetkili değil.',
       };
     case 'auth/popup-closed-by-user':
     case 'auth/user-cancelled':
-      return { message: 'Google oturum açma penceresi tamamlanmadan kapatıldı.' };
+      return {
+        code,
+        canOpenInNewTab: isInsideIframe,
+        message: isInsideIframe
+          ? 'Google oturum açma penceresi tamamlanmadan kapatıldı. Tarayıcı gömülü pencerede oturumu kesiyorsa uygulamayı yeni sekmede açarak deneyin.'
+          : 'Google oturum açma penceresi tamamlanmadan kapatıldı.',
+      };
     case 'auth/cancelled-popup-request':
       return {
+        code,
         message:
           'Önceki Google giriş isteği yeni bir pencereyle değiştirildi. Lütfen tekrar deneyin.',
       };
+    case 'auth/redirect-operation-pending':
+      return {
+        code,
+        canOpenInNewTab: isInsideIframe,
+        message:
+          'Önceki Google yönlendirme girişi hâlâ bekliyor. Sayfayı yenileyin veya yeni sekmede tekrar deneyin.',
+      };
+    case 'auth/redirect-cancelled-by-user':
+      return {
+        code,
+        message: 'Google yönlendirme oturum açma işlemi tamamlanmadan iptal edildi.',
+      };
     case 'auth/popup-blocked':
       return {
-        canUseRedirectFallback: true,
+        code,
+        canUseRedirectFallback: !isInsideIframe,
+        canOpenInNewTab: isInsideIframe,
+        message: isInsideIframe
+          ? 'Tarayıcınız gömülü pencere içindeki Google açılır penceresini engelledi. Açılır pencerelere izin verin veya uygulamayı yeni sekmede açın.'
+          : 'Tarayıcınız açılır pencereyi engelledi. İzin verin veya yönlendirme ile Google girişini kullanın.',
+      };
+    case 'auth/operation-not-supported-in-this-environment':
+    case 'auth/web-storage-unsupported':
+      return {
+        code,
+        canOpenInNewTab: true,
         message:
-          'Tarayıcınız açılır pencereyi engelledi. İzin verin veya yönlendirme ile Google girişini kullanın.',
+          'Tarayıcınız gömülü pencerede üçüncü taraf çerezleri veya yerel depolamayı kısıtlıyor. Uygulamayı yeni sekmede açıp Google ile giriş yapın.',
       };
     case 'auth/unauthorized-domain':
       return {
+        code,
         needsEmailProviderSetup: true,
         message: activeHost
           ? `Bu alan adı (${activeHost}) Firebase Authentication → Settings → Authorized domains listesinde yetkili değil. Firebase Console üzerinden "${activeHost}" alan adını ekleyin.`
           : 'Bu alan adı Firebase Authentication → Settings → Authorized domains listesinde yetkili değil.',
       };
-    case 'auth/web-storage-unsupported':
-      return {
-        message:
-          'Tarayıcınızda çerezler veya yerel depolama kapalı görünüyor. Gömülü pencerede üçüncü taraf çerezlere izin verip tekrar deneyin.',
-      };
     case 'auth/invalid-api-key':
     case 'auth/api-key-not-valid.-please-pass-a-valid-api-key.':
       return {
+        code,
         needsEmailProviderSetup: true,
         message:
           'Firebase API anahtarı geçersiz görünüyor. Ortam değişkenlerindeki VITE_FIREBASE_API_KEY değerini kontrol edin.',
       };
     case 'auth/credential-already-in-use':
       return {
+        code,
         message: 'Bu Google hesabı zaten başka bir Orbit hesabına bağlı.',
       };
     case 'auth/account-exists-with-different-credential':
       return {
+        code,
         message:
           'Bu e-posta adresi farklı bir giriş yöntemiyle kayıtlı. E-posta ve şifrenizle giriş yapmayı deneyin.',
       };
     case 'auth/user-disabled':
-      return { message: 'Bu hesap yönetici tarafından devre dışı bırakılmış.' };
+      return { code, message: 'Bu hesap yönetici tarafından devre dışı bırakılmış.' };
     case 'auth/admin-restricted-operation':
       return {
+        code,
         needsEmailProviderSetup: true,
         message: 'Bu kayıt veya giriş işlemi proje yöneticisi ayarları tarafından kısıtlanmış.',
       };
+    case 'auth/missing-or-invalid-nonce':
+    case 'auth/invalid-oauth-provider':
+    case 'auth/invalid-oauth-client-id':
+      return {
+        code,
+        needsEmailProviderSetup: true,
+        canOpenInNewTab: isInsideIframe,
+        message: `Google OAuth yapılandırması doğrulamayı tamamlayamadı (${code}). Firebase Console → Sign-in method → Google sağlayıcısını kontrol edin.`,
+      };
     case 'auth/internal-error':
       return {
+        code,
         needsEmailProviderSetup: true,
+        canOpenInNewTab: isInsideIframe,
         message:
-          'Kimlik doğrulama servisinde iç hata oluştu. Sağlayıcı ayarlarını ve yetkili alan adlarını kontrol edip tekrar deneyin.',
+          provider === 'google'
+            ? 'Google kimlik doğrulama penceresi iç hata verdi (auth/internal-error). Gömülü pencere engellenmiş olabilir veya Google sağlayıcısı/OAuth izinleri eksik olabilir.'
+            : 'Kimlik doğrulama servisinde iç hata oluştu. Sağlayıcı ayarlarını ve yetkili alan adlarını kontrol edip tekrar deneyin.',
       };
     case 'auth/network-request-failed':
-      return { message: 'Ağ bağlantısı kurulamadı. İnternet bağlantınızı kontrol edin.' };
+    case 'auth/timeout':
+      return {
+        code,
+        message: 'Ağ bağlantısı kurulamadı veya zaman aşımına uğradı. İnternet bağlantınızı kontrol edin.',
+      };
     case 'auth/operation-not-allowed':
     case 'auth/configuration-not-found':
       return {
+        code,
         needsEmailProviderSetup: true,
         message:
-          'E-posta/Şifre ile giriş ve kayıt sağlayıcısı henüz Firebase Console → Authentication → Sign-in method bölümünden etkinleştirilmemiş.',
+          provider === 'google'
+            ? 'Google ile giriş sağlayıcısı henüz Firebase Console → Authentication → Sign-in method bölümünden etkinleştirilmemiş.'
+            : 'E-posta/Şifre ile giriş ve kayıt sağlayıcısı henüz Firebase Console → Authentication → Sign-in method bölümünden etkinleştirilmemiş.',
       };
     default: {
       const rawMsg = error instanceof Error ? error.message : String(error);
@@ -469,13 +540,17 @@ export function translateFirebaseAuthError(
         rawMsg.includes('PASSWORD_LOGIN_DISABLED')
       ) {
         return {
+          code,
           needsEmailProviderSetup: true,
           message:
-            'E-posta/Şifre ile giriş ve kayıt sağlayıcısı Firebase Console → Authentication → Sign-in method adımında aktif değil.',
+            provider === 'google'
+              ? 'Google ile giriş sağlayıcısı Firebase Console → Authentication → Sign-in method adımında aktif değil.'
+              : 'E-posta/Şifre ile giriş ve kayıt sağlayıcısı Firebase Console → Authentication → Sign-in method adımında aktif değil.',
         };
       }
       if (rawMsg.includes('EMAIL_EXISTS')) {
         return {
+          code,
           message:
             'Bu e-posta adresi zaten kayıtlı. Giriş Yap sekmesinden devam edebilirsiniz.',
         };
@@ -485,22 +560,30 @@ export function translateFirebaseAuthError(
         rawMsg.includes('INVALID_PASSWORD') ||
         rawMsg.includes('EMAIL_NOT_FOUND')
       ) {
-        return { message: 'E-posta adresi veya şifre hatalı. Bilgilerinizi kontrol edin.' };
+        return { code, message: 'E-posta adresi veya şifre hatalı. Bilgilerinizi kontrol edin.' };
       }
       if (rawMsg.includes('TOO_MANY_ATTEMPTS_TRY_LATER')) {
         return {
+          code,
           message: 'Çok fazla başarısız deneme yapıldı. Lütfen biraz bekleyip tekrar deneyin.',
         };
       }
       if (rawMsg.includes('UNAUTHORIZED_DOMAIN') || rawMsg.includes('unauthorized-domain')) {
         return {
+          code,
           needsEmailProviderSetup: true,
           message: activeHost
             ? `Bu alan adı (${activeHost}) Firebase Console → Authorized domains listesinde yer almıyor.`
             : 'Bu alan adı Firebase Console → Authorized domains listesinde yer almıyor.',
         };
       }
-      return { message: 'İşlem sırasında beklenmeyen bir kimlik doğrulama hatası oluştu.' };
+      return {
+        code,
+        canOpenInNewTab: provider === 'google' && isInsideIframe,
+        message: code
+          ? `İşlem sırasında beklenmeyen bir kimlik doğrulama hatası oluştu (${code}).`
+          : 'İşlem sırasında beklenmeyen bir kimlik doğrulama hatası oluştu.',
+      };
     }
   }
 }

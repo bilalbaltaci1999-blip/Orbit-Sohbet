@@ -10,11 +10,8 @@ import {
 
 export { cleanFirebaseEnvValue, resolveFirebaseClientConfig, type FirebaseClientConfigInput };
 
-const hasProvisionedConfig =
-  Boolean(firebaseConfig.projectId) && firebaseConfig.projectId !== 'remixed-project-id';
-const env = hasProvisionedConfig
-  ? {}
-  : (import.meta as unknown as { env?: Record<string, string | undefined> }).env || {};
+const env =
+  (import.meta as unknown as { env?: Record<string, string | undefined> }).env || {};
 const { firebaseOptions: resolvedFirebaseConfig, databaseId: resolvedDatabaseId } =
   resolveFirebaseClientConfig(env, firebaseConfig);
 

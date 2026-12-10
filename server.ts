@@ -106,9 +106,9 @@ function getFirebaseAdminApp(): FirebaseAdminApp {
   const env = resolveCombinedEnv();
   const defaultProjectId = resolveDefaultFirebaseProjectId();
   const projectId =
-    (defaultProjectId && defaultProjectId !== 'remixed-project-id' ? defaultProjectId : '') ||
     cleanEnvString(env.VITE_FIREBASE_PROJECT_ID) ||
-    cleanEnvString(env.FIREBASE_PROJECT_ID);
+    cleanEnvString(env.FIREBASE_PROJECT_ID) ||
+    (defaultProjectId && defaultProjectId !== 'remixed-project-id' ? defaultProjectId : '');
 
   const existing = getApps().find((a) => a.name === `orbit-${projectId}`);
   if (existing) return existing;
@@ -674,8 +674,26 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
+    app.use(
+      express.static(distDir, {
+        setHeaders(res, filePath) {
+          if (filePath.endsWith('.webmanifest')) {
+            res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+          }
+        },
+      })
+    );
+    app.get('*', (req, res) => {
+      const normalized = req.path.replace(/\/+$/, '') || '/';
+      if (/\.[a-z0-9]{2,12}$/i.test(normalized) && normalized !== '/index.html') {
+        res.status(404).end();
+        return;
+      }
+      const isKnownRoute = normalized === '/' || normalized === '/index.html' || normalized === '/design-system';
+      if (!isKnownRoute) {
+        res.status(404).sendFile(path.join(distDir, 'index.html'));
+        return;
+      }
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

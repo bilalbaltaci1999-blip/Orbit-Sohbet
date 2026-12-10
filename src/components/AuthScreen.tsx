@@ -48,6 +48,11 @@ import {
   validateEmail,
   validateUsername,
 } from '../lib/orbitValidation';
+import {
+  applyOrbitPageMeta,
+  ORBIT_HOME_DESCRIPTION,
+  ORBIT_HOME_TITLE,
+} from '../lib/orbitSeo';
 import { LegalModal } from './LegalModal';
 import {
   GoogleGIcon,
@@ -377,8 +382,10 @@ export function AuthScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorProvider, setErrorProvider] = useState<'google' | 'password'>('password');
   const [needsConsoleGuide, setNeedsConsoleGuide] = useState(false);
   const [showRedirectFallback, setShowRedirectFallback] = useState(false);
+  const [showOpenInNewTab, setShowOpenInNewTab] = useState(false);
   const [resetSentEmail, setResetSentEmail] = useState<string | null>(null);
 
   const passwordStrength = useMemo(() => evaluatePasswordStrength(password), [password]);
@@ -392,12 +399,61 @@ export function AuthScreen() {
   );
   const activeErrorMessage = errorMessage || authRedirectError;
 
+  useEffect(() => {
+    if (legalModal === 'terms') {
+      applyOrbitPageMeta({
+        title: 'Hizmet Koşulları | Orbit',
+        description:
+          "Orbit topluluk ve iletişim platformunun kullanım şartları ve hizmet koşulları.",
+        robots: 'index, follow',
+        canonicalPath: '/',
+      });
+      return;
+    }
+    if (legalModal === 'privacy') {
+      applyOrbitPageMeta({
+        title: 'Gizlilik Politikası | Orbit',
+        description:
+          "Orbit kullanıcı verilerinin korunması, işlenmesi ve gizlilik politikası ilkeleri.",
+        robots: 'index, follow',
+        canonicalPath: '/',
+      });
+      return;
+    }
+    if (mode === 'register') {
+      applyOrbitPageMeta({
+        title: 'Hesap Oluştur | Orbit',
+        description:
+          'Orbit hesabı oluştur, arkadaşlarınla iletişim kur, topluluklara katıl ve kendi sunucunu yönet.',
+        robots: 'index, follow',
+        canonicalPath: '/',
+      });
+      return;
+    }
+    if (mode === 'reset') {
+      applyOrbitPageMeta({
+        title: 'Şifre Sıfırlama | Orbit',
+        description: 'Orbit hesabın için güvenli şifre yenileme bağlantısı talep et.',
+        robots: 'noindex, nofollow',
+        canonicalPath: '/',
+      });
+      return;
+    }
+    applyOrbitPageMeta({
+      title: ORBIT_HOME_TITLE,
+      description: ORBIT_HOME_DESCRIPTION,
+      robots: 'index, follow',
+      canonicalPath: '/',
+    });
+  }, [mode, legalModal]);
+
   const switchMode = (nextMode: AuthMode) => {
     setMode(nextMode);
     setErrorMessage(null);
     clearAuthRedirectError();
     setNeedsConsoleGuide(false);
     setShowRedirectFallback(false);
+    setShowOpenInNewTab(false);
     setResetSentEmail(null);
   };
 
@@ -419,21 +475,24 @@ export function AuthScreen() {
   const handleGoogleAuth = async () => {
     if (googleLoading || submitting) return;
     setErrorMessage(null);
+    setErrorProvider('google');
     clearAuthRedirectError();
     setNeedsConsoleGuide(false);
     setShowRedirectFallback(false);
+    setShowOpenInNewTab(false);
     setGoogleLoading(true);
     try {
-      savePendingDraft(buildGoogleDraft('', ''));
       const result = await signInWithPopup(auth, googleProvider);
       savePendingDraft(
         buildGoogleDraft(result.user.email || '', result.user.displayName || '')
       );
     } catch (err) {
-      const translated = translateFirebaseAuthError(err);
+      console.error('[Orbit Auth] Google popup sign-in failed:', err);
+      const translated = translateFirebaseAuthError(err, undefined, 'google');
       setErrorMessage(translated.message);
       setNeedsConsoleGuide(Boolean(translated.needsEmailProviderSetup));
       setShowRedirectFallback(Boolean(translated.canUseRedirectFallback));
+      setShowOpenInNewTab(Boolean(translated.canOpenInNewTab));
     } finally {
       setGoogleLoading(false);
     }
@@ -442,15 +501,20 @@ export function AuthScreen() {
   const handleGoogleRedirectFallback = async () => {
     if (googleLoading || submitting) return;
     setErrorMessage(null);
+    setErrorProvider('google');
     clearAuthRedirectError();
+    setShowOpenInNewTab(false);
     setGoogleLoading(true);
     try {
-      savePendingDraft(buildGoogleDraft('', ''));
+      const preDraft = buildGoogleDraft('', '');
+      if (preDraft) savePendingDraft(preDraft);
       await signInWithRedirect(auth, googleProvider);
     } catch (err) {
-      const translated = translateFirebaseAuthError(err);
+      console.error('[Orbit Auth] Google redirect sign-in failed:', err);
+      const translated = translateFirebaseAuthError(err, undefined, 'google');
       setErrorMessage(translated.message);
       setNeedsConsoleGuide(Boolean(translated.needsEmailProviderSetup));
+      setShowOpenInNewTab(Boolean(translated.canOpenInNewTab));
       setGoogleLoading(false);
     }
   };
@@ -459,9 +523,11 @@ export function AuthScreen() {
     e.preventDefault();
     if (submitting || googleLoading) return;
     setErrorMessage(null);
+    setErrorProvider('password');
     clearAuthRedirectError();
     setNeedsConsoleGuide(false);
     setShowRedirectFallback(false);
+    setShowOpenInNewTab(false);
 
     const emailErr = validateEmail(email);
     if (emailErr) {
@@ -683,9 +749,9 @@ export function AuthScreen() {
                 <span aria-hidden="true">·</span>
                 <span>Gerçek Zamanlı İletişim</span>
               </div>
-              <h1 className="text-4xl xl:text-[44px] font-bold tracking-tight text-[var(--orb-text-primary)] leading-[1.1] text-balance">
+              <h2 className="text-4xl xl:text-[44px] font-bold tracking-tight text-[var(--orb-text-primary)] leading-[1.1] text-balance">
                 Toplulukların yeni yörüngesi.
-              </h1>
+              </h2>
               <p className="text-sm xl:text-base text-[var(--orb-text-muted)] leading-relaxed max-w-lg">
                 Sesli odalar, anlık kanallar ve rol tabanlı sunucu yönetimiyle hızlı, güvenli ve
                 düzenli bir sohbet deneyimi.
@@ -775,9 +841,9 @@ export function AuthScreen() {
                     transition={{ duration: 0.16, ease: EASE_OUT }}
                     className="space-y-1"
                   >
-                    <h2 className="text-2xl font-bold tracking-tight text-[var(--orb-text-primary)]">
+                    <h1 className="text-2xl font-bold tracking-tight text-[var(--orb-text-primary)]">
                       {mode === 'login' ? 'Tekrar hoş geldin' : 'Orbit hesabı oluştur'}
-                    </h2>
+                    </h1>
                     <p className="text-sm text-[var(--orb-text-muted)]">
                       {mode === 'login'
                         ? 'Orbit hesabına giriş yap ve topluluklarına devam et.'
@@ -855,9 +921,9 @@ export function AuthScreen() {
                   Giriş ekranına dön
                 </Button>
                 <div className="space-y-1">
-                  <h2 className="text-2xl font-bold tracking-tight text-[var(--orb-text-primary)]">
+                  <h1 className="text-2xl font-bold tracking-tight text-[var(--orb-text-primary)]">
                     Şifreni sıfırla
-                  </h2>
+                  </h1>
                   <p className="text-sm text-[var(--orb-text-muted)]">
                     Kayıtlı e-posta adresini gir, şifre yenileme bağlantısı gönderelim.
                   </p>
@@ -879,6 +945,19 @@ export function AuthScreen() {
                     <Icon icon={AlertCircle} size="sm" tone="danger" className="shrink-0 mt-0.5" />
                     <p className="leading-relaxed">{activeErrorMessage}</p>
                   </div>
+                  {showOpenInNewTab && typeof window !== 'undefined' && (
+                    <div className="pl-6">
+                      <a
+                        href={window.location.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--orb-radius-md)] bg-[var(--orb-bg-surface)] border border-[var(--orb-border-subtle)] text-xs font-semibold text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] transition-colors"
+                      >
+                        <span>Yeni Sekmede Aç ve Google ile Giriş Yap</span>
+                        <Icon icon={ExternalLink} size="xs" />
+                      </a>
+                    </div>
+                  )}
                   {showRedirectFallback && (
                     <div className="pl-6">
                       <Button
@@ -904,11 +983,25 @@ export function AuthScreen() {
                           </>
                         ) : null}
                       </p>
-                      <ol className="list-decimal list-inside space-y-0.5 opacity-90">
-                        <li>Firebase Console → Authentication → Sign-in method bölümünü açın.</li>
-                        <li>Add new provider → Email/Password seçeneğini etkinleştirin ve kaydedin.</li>
-                        <li>Settings → Authorized domains listesinde bu alan adının yer aldığını doğrulayın.</li>
-                      </ol>
+                      {errorProvider === 'google' ? (
+                        <ol className="list-decimal list-inside space-y-0.5 opacity-90">
+                          <li>
+                            Firebase Console → Authentication → Sign-in method bölümünde Google sağlayıcısının etkin olduğunu doğrulayın.
+                          </li>
+                          <li>
+                            Authentication → Settings → Authorized domains listesinde bu alan adının bulunduğunu kontrol edin.
+                          </li>
+                          <li>
+                            Google Cloud OAuth izin ekranı &quot;Testing&quot; modundaysa hesabınızı Test Users listesine ekleyin.
+                          </li>
+                        </ol>
+                      ) : (
+                        <ol className="list-decimal list-inside space-y-0.5 opacity-90">
+                          <li>Firebase Console → Authentication → Sign-in method bölümünü açın.</li>
+                          <li>Add new provider → Email/Password seçeneğini etkinleştirin ve kaydedin.</li>
+                          <li>Settings → Authorized domains listesinde bu alan adının yer aldığını doğrulayın.</li>
+                        </ol>
+                      )}
                       <div className="flex flex-wrap items-center gap-3 pt-0.5">
                         <a
                           href={`https://console.firebase.google.com/project/${encodeURIComponent(
@@ -921,9 +1014,11 @@ export function AuthScreen() {
                           <span>Firebase Console’u Aç</span>
                           <Icon icon={ExternalLink} size="xs" />
                         </a>
-                        <span className="opacity-80">
-                          veya yukarıdan Google ile hemen giriş yapın.
-                        </span>
+                        {errorProvider !== 'google' && (
+                          <span className="opacity-80">
+                            veya yukarıdan Google ile hemen giriş yapın.
+                          </span>
+                        )}
                       </div>
                     </div>
                   )}

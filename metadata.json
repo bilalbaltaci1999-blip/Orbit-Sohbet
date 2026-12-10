@@ -1,6 +1,6 @@
 {
   "name": "Orbit",
-  "description": "Topluluklar, sesli odalar ve gerçek zamanlı ekip iletişimi için modern Discord alternatifi Orbit.",
+  "description": "Orbit ile arkadaşlarınla iletişim kur, topluluklara katıl ve kendi topluluğunu oluştur. Sohbet, paylaşım ve topluluk deneyimini tek bir platformda keşfet.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
