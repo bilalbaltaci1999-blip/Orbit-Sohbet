@@ -4,6 +4,8 @@ import dotenv from 'dotenv';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { getApps, initializeApp, type App as FirebaseAdminApp } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
+import { getFirestore } from 'firebase-admin/firestore';
+import { getMessaging } from 'firebase-admin/messaging';
 import fs from 'fs';
 import nodemailer from 'nodemailer';
 import path from 'path';
@@ -85,6 +87,8 @@ function resolveCombinedEnv(): Record<string, string | undefined> {
     VITE_FIREBASE_APP_ID: process.env.VITE_FIREBASE_APP_ID || fileEnv.VITE_FIREBASE_APP_ID,
     VITE_FIREBASE_FIRESTORE_DATABASE_ID:
       process.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID || fileEnv.VITE_FIREBASE_FIRESTORE_DATABASE_ID,
+    VITE_FIREBASE_VAPID_KEY: process.env.VITE_FIREBASE_VAPID_KEY || fileEnv.VITE_FIREBASE_VAPID_KEY,
+    FIREBASE_VAPID_KEY: process.env.FIREBASE_VAPID_KEY || fileEnv.FIREBASE_VAPID_KEY,
     VITE_ORBIT_MAINTENANCE: process.env.VITE_ORBIT_MAINTENANCE || fileEnv.VITE_ORBIT_MAINTENANCE,
     GEMINI_API_KEY: process.env.GEMINI_API_KEY || fileEnv.GEMINI_API_KEY,
     OTP_HMAC_SECRET: process.env.OTP_HMAC_SECRET || fileEnv.OTP_HMAC_SECRET,
@@ -98,7 +102,19 @@ function resolveCombinedEnv(): Record<string, string | undefined> {
     SMTP_FROM: process.env.SMTP_FROM || fileEnv.SMTP_FROM,
     EMAIL_FROM: process.env.EMAIL_FROM || fileEnv.EMAIL_FROM,
     KLIPY_API_KEY: process.env.KLIPY_API_KEY || fileEnv.KLIPY_API_KEY,
+    VITE_KLIPY_API_KEY: process.env.VITE_KLIPY_API_KEY || fileEnv.VITE_KLIPY_API_KEY,
+    KLIPY_KEY: process.env.KLIPY_KEY || fileEnv.KLIPY_KEY,
+    KLIPY_APP_KEY: process.env.KLIPY_APP_KEY || fileEnv.KLIPY_APP_KEY,
   };
+}
+
+function resolveKlipyApiKey(env: Record<string, string | undefined>): string {
+  return (
+    cleanEnvString(env.KLIPY_API_KEY) ||
+    cleanEnvString(env.VITE_KLIPY_API_KEY) ||
+    cleanEnvString(env.KLIPY_KEY) ||
+    cleanEnvString(env.KLIPY_APP_KEY)
+  );
 }
 
 function getOtpHmacSecret(): string {
@@ -125,14 +141,38 @@ function checkRateLimit(bucketKey: string, maxRequests: number, windowMs: number
   return true;
 }
 
-function resolveDefaultFirebaseProjectId(): string {
+function resolveDefaultFirebaseConfig(): {
+  projectId: string;
+  messagingSenderId: string;
+  firestoreDatabaseId: string;
+} {
   try {
     const raw = fs.readFileSync(FIREBASE_CONFIG_PATH, 'utf8');
-    const parsed = JSON.parse(raw) as { projectId?: string };
-    return cleanEnvString(parsed.projectId);
+    const parsed = JSON.parse(raw) as {
+      projectId?: string;
+      messagingSenderId?: string;
+      firestoreDatabaseId?: string;
+    };
+    return {
+      projectId: cleanEnvString(parsed.projectId),
+      messagingSenderId: cleanEnvString(parsed.messagingSenderId),
+      firestoreDatabaseId: cleanEnvString(parsed.firestoreDatabaseId),
+    };
   } catch {
-    return '';
+    return { projectId: '', messagingSenderId: '', firestoreDatabaseId: '' };
   }
+}
+
+function resolveDefaultFirebaseProjectId(): string {
+  return resolveDefaultFirebaseConfig().projectId;
+}
+
+function getFirebaseAdminDb(adminApp: FirebaseAdminApp) {
+  const env = resolveCombinedEnv();
+  const cfg = resolveDefaultFirebaseConfig();
+  const dbId =
+    cleanEnvString(env.VITE_FIREBASE_FIRESTORE_DATABASE_ID) || cfg.firestoreDatabaseId;
+  return dbId && dbId !== '(default)' ? getFirestore(adminApp, dbId) : getFirestore(adminApp);
 }
 
 function getFirebaseAdminApp(): FirebaseAdminApp {
@@ -816,6 +856,16 @@ async function startServer() {
     }
   );
 
+  app.get('/api/gifs/status', (_req: Request, res: Response) => {
+    const env = resolveCombinedEnv();
+    const apiKey = resolveKlipyApiKey(env);
+    res.json({
+      ok: true,
+      klipyConfigured: Boolean(apiKey),
+      activeProvider: apiKey ? 'klipy' : 'orbit',
+    });
+  });
+
   app.get(
     '/api/gifs/trending',
     requireFirebaseAuth,
@@ -856,7 +906,7 @@ async function startServer() {
       const forceRefresh = req.query.refresh === '1';
 
       const env = resolveCombinedEnv();
-      const apiKey = cleanEnvString(env.KLIPY_API_KEY);
+      const apiKey = resolveKlipyApiKey(env);
       const cacheKey = `trending:${apiKey ? 'klipy' : 'live'}:${page}:${perPage}`;
 
       if (!forceRefresh) {
@@ -993,7 +1043,7 @@ async function startServer() {
         : 24;
 
       const env = resolveCombinedEnv();
-      const apiKey = cleanEnvString(env.KLIPY_API_KEY);
+      const apiKey = resolveKlipyApiKey(env);
       const cacheKey = `search:${apiKey ? 'klipy' : 'live'}:${foldTurkishText(cleanQuery)}:${page}:${perPage}`;
       const cached = getKlipyCache(cacheKey);
       if (cached) {
@@ -1091,8 +1141,203 @@ async function startServer() {
     }
   );
 
+  app.get('/api/push/config', (_req: Request, res: Response) => {
+    const env = resolveCombinedEnv();
+    const cfg = resolveDefaultFirebaseConfig();
+    const vapidPublicKey =
+      cleanEnvString(env.VITE_FIREBASE_VAPID_KEY) || cleanEnvString(env.FIREBASE_VAPID_KEY);
+    const messagingSenderId =
+      cleanEnvString(env.VITE_FIREBASE_MESSAGING_SENDER_ID) || cfg.messagingSenderId;
+    const projectId =
+      cleanEnvString(env.VITE_FIREBASE_PROJECT_ID) ||
+      cleanEnvString(env.FIREBASE_PROJECT_ID) ||
+      cfg.projectId;
+    res.json({
+      ok: true,
+      projectId,
+      messagingSenderId,
+      vapidPublicKey,
+      vapidKeyConfigured: Boolean(vapidPublicKey),
+      serviceWorkerPath: '/firebase-messaging-sw.js',
+    });
+  });
+
+  app.post(
+    '/api/notifications/push',
+    requireFirebaseAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const senderUid = req.firebaseUser?.uid || '';
+      if (!checkRateLimit(`push:${senderUid}`, 60, 60_000)) {
+        res.status(429).json({
+          ok: false,
+          code: 'rate_limited',
+          message: 'Çok sık push isteği gönderildi.',
+        });
+        return;
+      }
+
+      const body = req.body as {
+        recipientUids?: unknown;
+        type?: unknown;
+        title?: unknown;
+        body?: unknown;
+        targetUrl?: unknown;
+        dedupeKey?: unknown;
+        serverId?: unknown;
+        channelId?: unknown;
+        dmThreadId?: unknown;
+        messageId?: unknown;
+      };
+
+      const rawRecipients = Array.isArray(body.recipientUids) ? body.recipientUids : [];
+      const recipientUids = Array.from(
+        new Set(
+          rawRecipients
+            .filter((u): u is string => typeof u === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(u))
+            .filter((u) => u !== senderUid)
+        )
+      ).slice(0, 50);
+
+      const title = typeof body.title === 'string' ? stripHeaderControls(body.title).trim().slice(0, 120) : '';
+      const messageBody =
+        typeof body.body === 'string' ? stripHeaderControls(body.body).trim().slice(0, 240) : '';
+      const notifType = typeof body.type === 'string' ? body.type.slice(0, 32) : 'channel_message';
+      const targetUrl =
+        typeof body.targetUrl === 'string' && body.targetUrl.startsWith('/')
+          ? body.targetUrl.slice(0, 240)
+          : '/';
+      const dedupeKey =
+        typeof body.dedupeKey === 'string' ? body.dedupeKey.slice(0, 128) : `orb-${Date.now()}`;
+
+      if (recipientUids.length === 0 || !title || !messageBody) {
+        res.status(400).json({
+          ok: false,
+          code: 'invalid_payload',
+          message: 'Geçerli alıcı veya bildirim içeriği belirtilmedi.',
+        });
+        return;
+      }
+
+      try {
+        const adminApp = getFirebaseAdminApp();
+        const adminDb = getFirebaseAdminDb(adminApp);
+        const tokenDocs: Array<{
+          token: string;
+          ref: ReturnType<typeof adminDb.doc>;
+        }> = [];
+
+        const snapshots = await Promise.all(
+          recipientUids.map((uid) =>
+            adminDb.collection('users').doc(uid).collection('pushTokens').limit(10).get()
+          )
+        );
+        for (const snap of snapshots) {
+          for (const d of snap.docs) {
+            const data = d.data() as { token?: string; permission?: string };
+            if (data.token && data.permission === 'granted') {
+              tokenDocs.push({ token: data.token, ref: d.ref });
+            }
+          }
+        }
+
+        if (tokenDocs.length === 0) {
+          res.json({ ok: true, delivered: 0, reason: 'no_registered_tokens' });
+          return;
+        }
+
+        const messaging = getMessaging(adminApp);
+        const result = await messaging.sendEachForMulticast({
+          tokens: tokenDocs.map((t) => t.token),
+          notification: {
+            title,
+            body: messageBody,
+          },
+          data: {
+            type: notifType,
+            title,
+            body: messageBody,
+            targetUrl,
+            dedupeKey,
+            senderUid,
+            ...(typeof body.serverId === 'string' ? { serverId: body.serverId.slice(0, 128) } : {}),
+            ...(typeof body.channelId === 'string' ? { channelId: body.channelId.slice(0, 128) } : {}),
+            ...(typeof body.dmThreadId === 'string' ? { dmThreadId: body.dmThreadId.slice(0, 128) } : {}),
+            ...(typeof body.messageId === 'string' ? { messageId: body.messageId.slice(0, 128) } : {}),
+          },
+          webpush: {
+            headers: {
+              Urgency: notifType === 'voice_call' ? 'high' : 'normal',
+            },
+            notification: {
+              title,
+              body: messageBody,
+              icon: '/pwa-192x192.png',
+              badge: '/favicon-32x32.png',
+              tag: dedupeKey,
+            },
+            fcmOptions: {
+              link: targetUrl,
+            },
+          },
+          android: {
+            priority: 'high',
+            notification: {
+              channelId: notifType === 'voice_call' ? 'orbit_calls' : 'orbit_messages',
+              tag: dedupeKey,
+            },
+          },
+        });
+
+        const staleDeletes: Promise<unknown>[] = [];
+        result.responses.forEach((resp, idx) => {
+          if (!resp.success) {
+            const code = resp.error?.code || '';
+            if (
+              code === 'messaging/registration-token-not-registered' ||
+              code === 'messaging/invalid-registration-token'
+            ) {
+              staleDeletes.push(tokenDocs[idx].ref.delete().catch(() => undefined));
+            }
+          }
+        });
+        if (staleDeletes.length > 0) {
+          await Promise.all(staleDeletes);
+        }
+
+        res.json({
+          ok: true,
+          delivered: result.successCount,
+          failed: result.failureCount,
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        const isIamIssue =
+          msg.includes('PERMISSION_DENIED') ||
+          msg.includes('UNAUTHENTICATED') ||
+          msg.includes('default credentials') ||
+          msg.includes('Could not load the default credentials');
+        res.status(isIamIssue ? 200 : 500).json({
+          ok: isIamIssue,
+          delivered: 0,
+          code: isIamIssue ? 'admin_push_unavailable' : 'push_dispatch_failed',
+          message: isIamIssue
+            ? 'Sunucu tarafı FCM Admin kimlik bilgisi henüz yapılandırılmamış; gerçek zamanlı Firestore ve tarayıcı bildirimleri aktif.'
+            : 'Push bildirimi gönderilemedi.',
+        });
+      }
+    }
+  );
+
   app.all('/api/*', (_req, res) => {
     res.status(404).json({ ok: false, message: 'API uç noktası bulunamadı.' });
+  });
+
+  app.use((req, res, next) => {
+    if (req.path === '/firebase-messaging-sw.js') {
+      res.setHeader('Service-Worker-Allowed', '/');
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    }
+    next();
   });
 
   if (process.env.NODE_ENV !== 'production') {
@@ -1109,6 +1354,10 @@ async function startServer() {
         setHeaders(res, filePath) {
           if (filePath.endsWith('.webmanifest')) {
             res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+          }
+          if (filePath.endsWith('firebase-messaging-sw.js')) {
+            res.setHeader('Service-Worker-Allowed', '/');
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
           }
         },
       })

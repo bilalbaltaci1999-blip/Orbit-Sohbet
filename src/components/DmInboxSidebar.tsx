@@ -1,35 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import {
-  Ban,
-  Check,
-  EyeOff,
-  Link2,
-  Plus,
-  Search,
-  UserCheck,
-  UserMinus,
-  UserPlus,
-  Users,
-  X,
-} from 'lucide-react';
-import {
-  Badge,
-  Button,
-  Divider,
-  Icon,
-  IconButton,
-  Input,
-  Modal,
-  ScrollArea,
-  Tabs,
-} from '../design-system';
+import React, { useMemo, useState } from 'react';
+import { Check, Link2, Plus, Search, UserPlus, Users, X } from 'lucide-react';
+import { Button, Divider, Icon, IconButton, Input, ScrollArea } from '../design-system';
 import { useOrbitSettings } from '../context/SettingsContext';
-import {
-  createOrGetDmThread,
-  fetchUserProfile,
-  lookupUserByUsername,
-  upsertPersonalNote,
-} from '../lib/orbitFirestore';
 import {
   ORBIT_STATUS_META,
   type DmThreadItem,
@@ -37,7 +9,7 @@ import {
   type UserPersonalNote,
   type UserPublicProfile,
 } from '../lib/orbitTypes';
-import { normalizeUsernameInput } from '../lib/orbitValidation';
+import type { OrbitFriendsTabId } from './OrbitFriendsHub';
 import { OrbitAvatar } from './OrbitBrand';
 import { OrbitEmptyState, OrbitSearchEmptyState } from './OrbitStateViews';
 
@@ -46,8 +18,9 @@ export function DmInboxSidebar({
   threads,
   activeThreadId,
   notesMap = {},
-  liveStatusByUid,
-  externalOpenDirectoryNonce,
+  liveStatusByUid = {},
+  liveProfilesByUid = {},
+  onOpenFriendsView,
   onSelectThread,
   onOpenUserProfile,
 }: {
@@ -56,145 +29,64 @@ export function DmInboxSidebar({
   activeThreadId: string | null;
   notesMap?: Record<string, UserPersonalNote>;
   liveStatusByUid?: Record<string, OrbitPresenceStatus>;
-  externalOpenDirectoryNonce?: number;
+  liveProfilesByUid?: Record<string, UserPublicProfile>;
+  onOpenFriendsView: (tab?: OrbitFriendsTabId) => void;
   onSelectThread: (threadId: string) => void;
   onOpenUserProfile: (peerUid: string) => void;
 }) {
   const { settings } = useOrbitSettings();
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [directoryOpen, setDirectoryOpen] = useState(false);
-  const [directoryTab, setDirectoryTab] = useState<'friends' | 'blocked' | 'ignored' | 'add'>('friends');
-  const [friendUsernameInput, setFriendUsernameInput] = useState('');
-  const [lookingUp, setLookingUp] = useState(false);
-  const [lookupError, setLookupError] = useState<string | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
-  const [resolvedProfiles, setResolvedProfiles] = useState<Record<string, UserPublicProfile>>({});
 
-  useEffect(() => {
-    if (externalOpenDirectoryNonce && externalOpenDirectoryNonce > 0) {
-      setDirectoryTab('add');
-      setLookupError(null);
-      setDirectoryOpen(true);
-    }
-  }, [externalOpenDirectoryNonce]);
-
-  const relationNotes = useMemo(
-    () =>
-      Object.values(notesMap).filter(
-        (n) => n.isFriend || n.blocked || n.ignored
-      ),
+  const friendsList = useMemo(
+    () => Object.values(notesMap).filter((n) => n.isFriend && !n.blocked),
     [notesMap]
   );
 
-  useEffect(() => {
-    if (!directoryOpen || relationNotes.length === 0) return;
-    const missing = relationNotes
-      .map((n) => n.targetUid)
-      .filter((uid) => !resolvedProfiles[uid]);
-    if (missing.length === 0) return;
-    Promise.all(missing.map((uid) => fetchUserProfile(uid).catch(() => null))).then(
-      (results) => {
-        setResolvedProfiles((prev) => {
-          const next = { ...prev };
-          for (const p of results) {
-            if (p) next[p.uid] = p;
-          }
-          return next;
-        });
-      }
-    );
-  }, [directoryOpen, relationNotes, resolvedProfiles]);
+  const onlineFriendsCount = useMemo(
+    () =>
+      friendsList.filter((n) => {
+        const st = liveStatusByUid[n.targetUid] || liveProfilesByUid[n.targetUid]?.status;
+        return st === 'online' || st === 'idle' || st === 'dnd';
+      }).length,
+    [friendsList, liveStatusByUid, liveProfilesByUid]
+  );
 
-  const friendsList = relationNotes.filter((n) => n.isFriend && !n.blocked);
-  const blockedList = relationNotes.filter((n) => n.blocked);
-  const ignoredList = relationNotes.filter((n) => n.ignored && !n.blocked);
+  const filteredThreads = useMemo(
+    () =>
+      threads.filter((t) => {
+        const otherUid = t.participantUids.find((id) => id !== profile.uid) || t.participantUids[0];
+        const liveP = liveProfilesByUid[otherUid];
+        const meta = t.participantProfiles[otherUid];
+        if (!searchQuery.trim()) return true;
+        const q = searchQuery.toLowerCase();
+        return (
+          (liveP?.displayName || meta?.displayName || '').toLowerCase().includes(q) ||
+          (liveP?.username || meta?.username || '').toLowerCase().includes(q) ||
+          t.lastMessage.toLowerCase().includes(q)
+        );
+      }),
+    [threads, profile.uid, liveProfilesByUid, searchQuery]
+  );
 
-  const filteredThreads = threads.filter((t) => {
-    const otherUid = t.participantUids.find((id) => id !== profile.uid) || t.participantUids[0];
-    const meta = t.participantProfiles[otherUid];
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase();
-    return (
-      (meta?.displayName || '').toLowerCase().includes(q) ||
-      (meta?.username || '').toLowerCase().includes(q) ||
-      t.lastMessage.toLowerCase().includes(q)
-    );
-  });
-
-  const handleStartDmByUsername = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLookupError(null);
-    const clean = normalizeUsernameInput(friendUsernameInput);
-    if (clean.length < 3) {
-      setLookupError('En az 3 karakterli bir @kullanıcı_adı girin.');
-      return;
-    }
-    if (clean === profile.username) {
-      setLookupError('Kendi hesabınıza doğrudan mesaj başlatamazsınız.');
-      return;
-    }
-    setLookingUp(true);
-    try {
-      const target = await lookupUserByUsername(clean);
-      if (!target) {
-        setLookupError(`@${clean} kullanıcısı bulunamadı.`);
-        setLookingUp(false);
-        return;
-      }
-      const existingNote = notesMap[target.uid];
-      if (existingNote?.blocked) {
-        setLookupError(`@${clean} engellediğiniz kullanıcılar arasında. Önce engeli kaldırın.`);
-        setLookingUp(false);
-        return;
-      }
-      const threadId = await createOrGetDmThread(profile, target);
-      setFriendUsernameInput('');
-      setDirectoryOpen(false);
-      onSelectThread(threadId);
-    } catch {
-      setLookupError('Kullanıcı aranırken hata oluştu.');
-    } finally {
-      setLookingUp(false);
-    }
-  };
-
-  const handleRelationUpdate = async (
-    noteItem: UserPersonalNote,
-    patch: Partial<Pick<UserPersonalNote, 'isFriend' | 'blocked' | 'ignored'>>
-  ) => {
-    await upsertPersonalNote({
-      ownerUid: profile.uid,
-      targetUid: noteItem.targetUid,
-      note: noteItem.note || '',
-      isFriend: patch.isFriend ?? noteItem.isFriend,
-      blocked: patch.blocked ?? noteItem.blocked,
-      ignored: patch.ignored ?? noteItem.ignored,
-    });
-  };
+  const isFriendsViewActive = activeThreadId === null;
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
-      {/* Mesajlar Header + Quick Actions (IMG_1836) */}
+      {/* Header + Quick Search & Add */}
       <div className="px-3 pt-3 pb-2.5 border-b border-[var(--orb-divider)] space-y-2.5 shrink-0">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-base font-bold text-[var(--orb-text-primary)] tracking-tight">
             Mesajlar
           </h2>
-          {friendsList.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setDirectoryTab('friends');
-                setLookupError(null);
-                setDirectoryOpen(true);
-              }}
-              className="text-xs font-semibold text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)] inline-flex items-center gap-1 cursor-pointer"
-            >
-              <Icon icon={Users} size="xs" tone="muted" />
-              <span>Arkadaşlar ({friendsList.length})</span>
-            </button>
-          )}
+          <IconButton
+            icon={Plus}
+            label="Yeni sohbet veya arkadaş ekle"
+            tone="primary"
+            size="sm"
+            onClick={() => onOpenFriendsView('add')}
+          />
         </div>
 
         <div className="flex items-center gap-2">
@@ -213,27 +105,12 @@ export function DmInboxSidebar({
           />
           <button
             type="button"
-            onClick={() => {
-              setDirectoryTab('add');
-              setLookupError(null);
-              setDirectoryOpen(true);
-            }}
-            className="flex-1 h-9 px-3 rounded-[var(--orb-radius-md)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] hover:bg-[var(--orb-bg-hover)] text-xs font-semibold text-[var(--orb-text-primary)] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            onClick={() => onOpenFriendsView('add')}
+            className="flex-1 h-9 px-3 rounded-[var(--orb-radius-md)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] hover:bg-[var(--orb-bg-hover)] text-xs font-semibold text-[var(--orb-text-primary)] inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
           >
             <Icon icon={UserPlus} size="xs" tone="primary" />
             <span>Arkadaş Ekle</span>
           </button>
-          <IconButton
-            icon={Plus}
-            label="Yeni DM oluştur"
-            tone="primary"
-            size="sm"
-            onClick={() => {
-              setDirectoryTab('add');
-              setLookupError(null);
-              setDirectoryOpen(true);
-            }}
-          />
         </div>
 
         {searchOpen && (
@@ -243,15 +120,52 @@ export function DmInboxSidebar({
             leftIcon={Search}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Sohbet bul veya başlat"
-            aria-label="Sohbet bul veya başlat"
+            placeholder="Sohbet bul..."
+            aria-label="Sohbet bul"
             className="h-8"
           />
         )}
       </div>
 
       <ScrollArea className="flex-1 px-2 py-2.5 space-y-3">
-        {/* Active Friends Strip */}
+        {/* Primary Friends Hub Nav Row */}
+        <button
+          type="button"
+          onClick={() => onOpenFriendsView(onlineFriendsCount > 0 ? 'online' : 'all')}
+          aria-label={`Arkadaşlar (${
+            friendsList.length > 0
+              ? `${onlineFriendsCount} çevrimiçi, ${friendsList.length} toplam`
+              : 'tümü'
+          })`}
+          className={`w-full min-h-[42px] px-2.5 rounded-[var(--orb-radius-md)] flex items-center justify-between gap-3 text-sm font-semibold transition-colors cursor-pointer ${
+            isFriendsViewActive
+              ? 'bg-[var(--orb-bg-active)] text-[var(--orb-text-primary)]'
+              : 'text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)]'
+          }`}
+        >
+          <span className="inline-flex items-center gap-2.5 min-w-0">
+            <Icon
+              icon={Users}
+              size="sm"
+              tone={isFriendsViewActive ? 'primary' : 'muted'}
+              className="shrink-0"
+            />
+            <span className="truncate">Arkadaşlar</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--orb-text-muted)] tabular-nums shrink-0">
+            {onlineFriendsCount > 0 && (
+              <span className="inline-flex items-center gap-1 text-[var(--orb-success-text)]">
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--orb-success)]" />
+                {onlineFriendsCount}
+              </span>
+            )}
+            {friendsList.length > 0 && (
+              <span>{onlineFriendsCount > 0 ? `/ ${friendsList.length}` : friendsList.length}</span>
+            )}
+          </span>
+        </button>
+
+        {/* Active Peers Strip */}
         {settings.appearance.showDmActivityCards && threads.length > 0 && (
           <div className="px-1 space-y-1.5">
             <p className="px-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
@@ -263,29 +177,34 @@ export function DmInboxSidebar({
                   const otherUid = t.participantUids.find((id) => id !== profile.uid) || '';
                   return !notesMap[otherUid]?.blocked;
                 })
-                .slice(0, 5)
+                .slice(0, 6)
                 .map((t) => {
                   const otherUid =
                     t.participantUids.find((id) => id !== profile.uid) || t.participantUids[0];
                   const meta = t.participantProfiles[otherUid];
-                  if (!meta) return null;
+                  const liveP = liveProfilesByUid[otherUid];
+                  const displayName = liveP?.displayName || meta?.displayName;
+                  const avatarId = liveP?.avatarId || meta?.avatarId;
+                  const customUrl = liveP?.customAvatarUrl ?? meta?.customAvatarUrl;
+                  const frame = liveP?.avatarFrame || meta?.avatarFrame;
+                  if (!displayName || !avatarId) return null;
                   const peerStatus: OrbitPresenceStatus =
-                    liveStatusByUid?.[otherUid] || meta.status || 'offline';
+                    liveStatusByUid[otherUid] || liveP?.status || meta?.status || 'offline';
                   return (
                     <button
                       key={t.id}
                       type="button"
                       onClick={() => onOpenUserProfile(otherUid)}
                       className="w-11 h-11 rounded-[var(--orb-radius-lg)] orbit-surface hover:bg-[var(--orb-bg-hover)] flex items-center justify-center relative shrink-0 cursor-pointer"
-                      title={`${meta.displayName} · ${ORBIT_STATUS_META[peerStatus].label}`}
-                      aria-label={`${meta.displayName} profilini aç`}
+                      title={`${displayName} · ${ORBIT_STATUS_META[peerStatus].label}`}
+                      aria-label={`${displayName} profilini aç`}
                     >
                       <OrbitAvatar
-                        avatarId={meta.avatarId}
-                        customUrl={meta.customAvatarUrl}
-                        displayName={meta.displayName}
+                        avatarId={avatarId}
+                        customUrl={customUrl}
+                        displayName={displayName}
                         size="sm"
-                        frame={meta.avatarFrame}
+                        frame={frame}
                       />
                       <span
                         title={ORBIT_STATUS_META[peerStatus].label}
@@ -300,27 +219,6 @@ export function DmInboxSidebar({
           </div>
         )}
 
-        {/* Friends quick row when no threads yet but user has saved friends */}
-        {friendsList.length > 0 && threads.length === 0 && (
-          <button
-            type="button"
-            onClick={() => {
-              setDirectoryTab('friends');
-              setLookupError(null);
-              setDirectoryOpen(true);
-            }}
-            className="w-full min-h-[40px] px-2.5 rounded-[var(--orb-radius-md)] flex items-center justify-between gap-3 text-sm font-medium text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] transition-colors cursor-pointer"
-          >
-            <span className="inline-flex items-center gap-2.5">
-              <Icon icon={Users} size="sm" tone="muted" />
-              <span>Arkadaşlar</span>
-            </span>
-            <Badge tone="neutral" size="sm">
-              {friendsList.length}
-            </Badge>
-          </button>
-        )}
-
         {/* Section Header when threads exist */}
         {threads.length > 0 && (
           <div className="px-2 pt-1 flex items-center justify-between">
@@ -329,11 +227,7 @@ export function DmInboxSidebar({
             </span>
             <button
               type="button"
-              onClick={() => {
-                setDirectoryTab('friends');
-                setLookupError(null);
-                setDirectoryOpen(true);
-              }}
+              onClick={() => onOpenFriendsView('all')}
               className="text-[11px] font-medium text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)] cursor-pointer"
             >
               Kişiler
@@ -354,18 +248,14 @@ export function DmInboxSidebar({
               <OrbitEmptyState
                 compact
                 pose="happy"
-                title="Arkadaşlarını davet et."
-                description="Henüz arkadaş listen boş. Kullanıcı adıyla arkadaş ekleyebilir veya kişisel davet bağlantını paylaşabilirsin."
+                title="Henüz DM sohbetin yok"
+                description="Arkadaş ekle veya profil bağlantını paylaşarak sohbet başlat."
                 action={
                   <Button
                     variant="primary"
                     size="sm"
                     leftIcon={UserPlus}
-                    onClick={() => {
-                      setDirectoryTab('add');
-                      setLookupError(null);
-                      setDirectoryOpen(true);
-                    }}
+                    onClick={() => onOpenFriendsView('add')}
                   >
                     Arkadaş Ekle
                   </Button>
@@ -392,17 +282,13 @@ export function DmInboxSidebar({
                 compact
                 pose="curious"
                 title="Henüz mesajlaşma yok"
-                description="Arkadaşlar listesinden birini seçerek ilk direkt mesajını başlatabilirsin."
+                description="Arkadaşlar sekmesinden bir arkadaşını seçip mesaj gönderebilirsin."
                 action={
                   <Button
                     variant="primary"
                     size="sm"
                     leftIcon={Users}
-                    onClick={() => {
-                      setDirectoryTab('friends');
-                      setLookupError(null);
-                      setDirectoryOpen(true);
-                    }}
+                    onClick={() => onOpenFriendsView('all')}
                   >
                     Arkadaşları Gör
                   </Button>
@@ -414,9 +300,15 @@ export function DmInboxSidebar({
               const otherUid =
                 t.participantUids.find((id) => id !== profile.uid) || t.participantUids[0];
               const meta = t.participantProfiles[otherUid];
-              if (!meta) return null;
+              const liveP = liveProfilesByUid[otherUid];
+              const displayName = liveP?.displayName || meta?.displayName;
+              const avatarId = liveP?.avatarId || meta?.avatarId;
+              const customUrl = liveP?.customAvatarUrl ?? meta?.customAvatarUrl;
+              const frame = liveP?.avatarFrame || meta?.avatarFrame;
+              if (!displayName || !avatarId) return null;
+
               const peerStatus: OrbitPresenceStatus =
-                liveStatusByUid?.[otherUid] || meta.status || 'offline';
+                liveStatusByUid[otherUid] || liveP?.status || meta?.status || 'offline';
               const active = activeThreadId === t.id;
               const isBlocked = Boolean(notesMap[otherUid]?.blocked);
               const showPreview =
@@ -440,11 +332,11 @@ export function DmInboxSidebar({
                 >
                   <div className="relative shrink-0">
                     <OrbitAvatar
-                      avatarId={meta.avatarId}
-                      customUrl={meta.customAvatarUrl}
-                      displayName={meta.displayName}
+                      avatarId={avatarId}
+                      customUrl={customUrl}
+                      displayName={displayName}
                       size="sm"
-                      frame={meta.avatarFrame}
+                      frame={frame}
                     />
                     <span
                       title={ORBIT_STATUS_META[peerStatus].label}
@@ -462,12 +354,12 @@ export function DmInboxSidebar({
                             : 'font-medium text-[var(--orb-text-primary)]'
                         }`}
                       >
-                        {meta.displayName}
+                        {displayName}
                       </p>
                       {isBlocked ? (
-                        <Badge tone="danger" size="sm">
+                        <span className="text-[10px] font-semibold text-[var(--orb-danger-text)] shrink-0">
                           Engelli
-                        </Badge>
+                        </span>
                       ) : isUnread ? (
                         <span
                           className="w-2 h-2 rounded-full bg-[var(--orb-accent)] shrink-0"
@@ -507,173 +399,12 @@ export function DmInboxSidebar({
               setCopiedInvite(true);
               window.setTimeout(() => setCopiedInvite(false), 1800);
             }}
+            className="whitespace-nowrap shrink-0"
           >
             {copiedInvite ? 'Kopyalandı' : 'Bağlantı'}
           </Button>
         </div>
       </ScrollArea>
-
-      {/* Friends & Relations Directory Modal */}
-      <Modal
-        open={directoryOpen}
-        onClose={() => setDirectoryOpen(false)}
-        title="Arkadaşlar ve Kişiler"
-        description="Arkadaş listeni yönet, engellenen/yoksayılan kişileri düzenle veya @kullanıcı_adı ile yeni sohbet başlat."
-        size="md"
-      >
-        <div className="space-y-4">
-          <Tabs
-            variant="underline"
-            value={directoryTab}
-            onChange={(id) => setDirectoryTab(id as typeof directoryTab)}
-            items={[
-              { id: 'friends', label: `Arkadaşlar (${friendsList.length})` },
-              { id: 'blocked', label: `Engellenen (${blockedList.length})` },
-              { id: 'ignored', label: `Yoksayılan (${ignoredList.length})` },
-              { id: 'add', label: 'Yeni Ekle' },
-            ]}
-          />
-
-          {directoryTab === 'add' ? (
-            <form onSubmit={handleStartDmByUsername} className="space-y-4 pt-1">
-              <Input
-                label="Kullanıcı Adı"
-                autoFocus
-                value={friendUsernameInput}
-                onChange={(e) => setFriendUsernameInput(normalizeUsernameInput(e.target.value))}
-                placeholder="kullanici_adi"
-                error={lookupError || undefined}
-                className="font-mono"
-              />
-              <Button
-                type="submit"
-                variant="primary"
-                fullWidth
-                loading={lookingUp}
-              >
-                {lookingUp ? 'Aranıyor...' : 'Sohbet Başlat'}
-              </Button>
-            </form>
-          ) : (
-            <div className="space-y-2 max-h-72 overflow-y-auto orbit-scroll">
-              {(directoryTab === 'friends'
-                ? friendsList
-                : directoryTab === 'blocked'
-                  ? blockedList
-                  : ignoredList
-              ).length === 0 ? (
-                <div className="py-10 text-center space-y-2">
-                  <Icon
-                    icon={
-                      directoryTab === 'blocked'
-                        ? Ban
-                        : directoryTab === 'ignored'
-                          ? EyeOff
-                          : Users
-                    }
-                    size="lg"
-                    tone="muted"
-                    className="mx-auto"
-                  />
-                  <p className="text-xs text-[var(--orb-text-muted)]">
-                    {directoryTab === 'friends'
-                      ? 'Henüz arkadaş listende kimse yok. Yeni Ekle sekmesinden @kullanıcı_adı ile sohbet başlatabilirsin.'
-                      : directoryTab === 'blocked'
-                        ? 'Engellenmiş kullanıcı bulunmuyor.'
-                        : 'Yoksayılan kullanıcı bulunmuyor.'}
-                  </p>
-                </div>
-              ) : (
-                (directoryTab === 'friends'
-                  ? friendsList
-                  : directoryTab === 'blocked'
-                    ? blockedList
-                    : ignoredList
-                ).map((item) => {
-                  const p = resolvedProfiles[item.targetUid];
-                  return (
-                    <div
-                      key={item.targetUid}
-                      className="orbit-surface rounded-[var(--orb-radius-md)] px-3 py-2.5 flex items-center justify-between gap-3"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDirectoryOpen(false);
-                          onOpenUserProfile(item.targetUid);
-                        }}
-                        className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
-                      >
-                        <OrbitAvatar
-                          avatarId={p?.avatarId || 'eclipse'}
-                          customUrl={p?.customAvatarUrl}
-                          displayName={p?.displayName || item.targetUid.slice(0, 6)}
-                          size="sm"
-                          frame={p?.avatarFrame}
-                        />
-                        <div className="min-w-0">
-                          <p className="text-xs font-semibold text-[var(--orb-text-primary)] truncate">
-                            {p?.displayName || 'Orbit Kullanıcısı'}
-                          </p>
-                          <p className="text-[11px] text-[var(--orb-text-muted)] truncate">
-                            @{p?.username || item.targetUid.slice(0, 10)}
-                            {item.note ? ` · "${item.note}"` : ''}
-                          </p>
-                        </div>
-                      </button>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {directoryTab === 'friends' && p && (
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            onClick={() => {
-                              void createOrGetDmThread(profile, p).then((tid) => {
-                                setDirectoryOpen(false);
-                                onSelectThread(tid);
-                              });
-                            }}
-                          >
-                            Mesaj
-                          </Button>
-                        )}
-                        {directoryTab === 'friends' && (
-                          <IconButton
-                            icon={UserMinus}
-                            label="Arkadaşlıktan çıkar"
-                            tone="danger"
-                            size="sm"
-                            onClick={() => void handleRelationUpdate(item, { isFriend: false })}
-                          />
-                        )}
-                        {directoryTab === 'blocked' && (
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            leftIcon={UserCheck}
-                            onClick={() => void handleRelationUpdate(item, { blocked: false })}
-                          >
-                            Engeli Kaldır
-                          </Button>
-                        )}
-                        {directoryTab === 'ignored' && (
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => void handleRelationUpdate(item, { ignored: false })}
-                          >
-                            Geri Al
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          )}
-        </div>
-      </Modal>
     </div>
   );
 }

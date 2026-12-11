@@ -2,6 +2,7 @@ import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   collection,
   doc,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -70,19 +71,25 @@ import { useAuth } from '../context/AuthContext';
 import { useOrbitSettings } from '../context/SettingsContext';
 import { db } from '../lib/firebase';
 import {
+  clearAllUserNotifications,
   createOrGetDmThread,
   deleteMessageReminder,
   deleteServerChannel,
   deleteUserBookmark,
+  deleteUserNotification,
   duplicateServerChannel,
   ensureOrbitStarterHubs,
   fetchUserProfile,
   leaveOrbitServer,
+  markAllUserNotificationsRead,
+  markUserNotificationRead,
+  syncSingleServerMemberIdentity,
   toggleMessageReminder,
   updateJoinedServerPrefs,
   updateOrbitStatus,
   updateUserEconomyOrCosmetic,
   updateVoiceMemberState,
+  upsertUserPushToken,
 } from '../lib/orbitFirestore';
 import {
   ORBIT_BANNER_PRESETS,
@@ -92,6 +99,7 @@ import {
   type JoinedServerRef,
   type MessageReminderItem,
   type OrbitAppIconId,
+  type OrbitNotificationItem,
   type OrbitPresenceStatus,
   type OrbitServer,
   type SavedBookmarkItem,
@@ -106,6 +114,21 @@ import {
   type UserPublicProfile,
 } from '../lib/orbitTypes';
 import {
+  evaluateNotificationDelivery,
+  getNotificationCategoryLabel,
+  parseNotificationDeepLink,
+  playOrbitNotificationSound,
+  type NotificationDeepLinkTarget,
+} from '../lib/orbitNotifications';
+import {
+  detectPushPlatform,
+  obtainFcmDeviceToken,
+  registerOrbitServiceWorker,
+  requestBrowserNotificationPermission,
+  showOrbitSystemNotification,
+  subscribeForegroundFcmMessages,
+} from '../lib/orbitPush';
+import {
   getHighestMemberRole,
   getMemberRoles,
   resolveMemberChannelPermissions,
@@ -119,7 +142,9 @@ import { ChannelStage, VoiceElapsedClock } from './ChannelStage';
 import { DmInboxSidebar } from './DmInboxSidebar';
 import { NetworkStatusBanner } from './NetworkStatusBanner';
 import { OrbitAppIconBadge, OrbitAvatar, OrbitDisplayName, OrbitNameplateBackdrop } from './OrbitBrand';
+import { OrbitFriendsHub, type OrbitFriendsTabId } from './OrbitFriendsHub';
 import { OrbitFoxMascot } from './OrbitFoxMascot';
+import { OrbitNotificationCenter } from './OrbitNotificationCenter';
 import { ChannelTreeSkeleton } from './OrbitSkeletons';
 import {
   OrbitCelebrationOverlay,
@@ -402,7 +427,7 @@ export function OrbitWorkspace() {
   const [activeServer, setActiveServer] = useState<OrbitServer | null>(null);
   const [categories, setCategories] = useState<ServerCategoryItem[]>([]);
   const [channels, setChannels] = useState<ServerChannelItem[]>([]);
-  const [members, setMembers] = useState<ServerMemberItem[]>([]);
+  const [rawMembers, setRawMembers] = useState<ServerMemberItem[]>([]);
   const [roles, setRoles] = useState<ServerRoleItem[]>([]);
   const [events, setEvents] = useState<ServerEventItem[]>([]);
   const [activeChannelId, setActiveChannelId] = useState<string>('ch-genel-sohbet');
@@ -416,7 +441,9 @@ export function OrbitWorkspace() {
   const [reminders, setReminders] = useState<MessageReminderItem[]>([]);
   const [bookmarksDrawerOpen, setBookmarksDrawerOpen] = useState(false);
   const [bookmarksTab, setBookmarksTab] = useState<'bookmarks' | 'reminders'>('bookmarks');
-  const [dmDirectoryNonce, setDmDirectoryNonce] = useState(0);
+  const [friendsTab, setFriendsTab] = useState<OrbitFriendsTabId>('online');
+  const [friendsTabNonce, setFriendsTabNonce] = useState(0);
+  const [liveProfilesByUid, setLiveProfilesByUid] = useState<Record<string, UserPublicProfile>>({});
 
   // Voice connection state synced across dock + stage
   const [voiceConnectedServerId, setVoiceConnectedServerId] = useState<string | null>(null);
@@ -463,6 +490,8 @@ export function OrbitWorkspace() {
   const [statusModalOpen, setStatusModalOpen] = useState(false);
   const [inspectedUser, setInspectedUser] = useState<UserPublicProfile | null>(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notifications, setNotifications] = useState<OrbitNotificationItem[]>([]);
+  const [liveNotifBanner, setLiveNotifBanner] = useState<OrbitNotificationItem | null>(null);
   const [toastText, setToastText] = useState<string | null>(null);
   const [starterReady, setStarterReady] = useState(false);
   const [confirmedMemberServerId, setConfirmedMemberServerId] = useState<string | null>(null);
@@ -472,10 +501,32 @@ export function OrbitWorkspace() {
   const welcomeCheckedUidRef = useRef<string | null>(null);
   const prevFriendCountRef = useRef<number | null>(null);
   const celebrationTimerRef = useRef<number | null>(null);
+  const notifBannerTimerRef = useRef<number | null>(null);
+  const notifHydratedRef = useRef<boolean>(false);
+  const seenNotifDedupeRef = useRef<Set<string>>(new Set());
+  const syncedMemberIdentityKeysRef = useRef<Set<string>>(new Set());
   const profileRef = useRef(profile);
   profileRef.current = profile;
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
   const activeServerIdRef = useRef(activeServerId);
   activeServerIdRef.current = activeServerId;
+  const activeViewRef = useRef({
+    mainMode,
+    activeServerId,
+    activeChannelId,
+    activeDmThreadId,
+  });
+  activeViewRef.current = {
+    mainMode,
+    activeServerId,
+    activeChannelId,
+    activeDmThreadId,
+  };
+  const joinedServersRef = useRef(joinedServers);
+  joinedServersRef.current = joinedServers;
+  const notesMapRef = useRef(notesMap);
+  notesMapRef.current = notesMap;
   const pendingEnteredServerRef = useRef<{ id: string; untilMs: number } | null>(null);
   const pendingChannelTargetRef = useRef<{
     serverId: string;
@@ -497,6 +548,46 @@ export function OrbitWorkspace() {
     }
     setActiveServerId(srvId);
     setMainMode('server');
+  };
+
+  const applyDeepLinkNavigation = (target: NotificationDeepLinkTarget | null) => {
+    if (!target) return;
+    if (target.dmThreadId) {
+      setActiveDmThreadId(target.dmThreadId);
+      setMainMode('dm');
+      setMobileDrawerOpen(false);
+      return;
+    }
+    if (target.friendsTab) {
+      setMainMode('dm');
+      setActiveDmThreadId(null);
+      setFriendsTab(target.friendsTab);
+      setFriendsTabNonce((n) => n + 1);
+      setMobileDrawerOpen(false);
+      return;
+    }
+    if (target.serverId) {
+      enterServer(target.serverId, target.channelId);
+      setMobileDrawerOpen(false);
+    }
+  };
+
+  const handleNavigateNotification = (item: OrbitNotificationItem) => {
+    setNotificationsOpen(false);
+    setLiveNotifBanner(null);
+    if (!item.read && profileRef.current?.uid) {
+      void markUserNotificationRead(profileRef.current.uid, item.id, true).catch(() => undefined);
+    }
+    const deepLink: NotificationDeepLinkTarget | null = item.dmThreadId
+      ? { dmThreadId: item.dmThreadId, messageId: item.messageId }
+      : item.type === 'friend_add' || item.type === 'friend_accept'
+        ? { friendsTab: item.type === 'friend_accept' ? 'online' : 'all' }
+        : item.serverId
+          ? { serverId: item.serverId, channelId: item.channelId, messageId: item.messageId }
+          : parseNotificationDeepLink(
+              item.targetUrl.includes('?') ? item.targetUrl.slice(item.targetUrl.indexOf('?')) : ''
+            );
+    applyDeepLinkNavigation(deepLink);
   };
 
   const [contextServer, setContextServer] = useState<JoinedServerRef | null>(null);
@@ -581,11 +672,12 @@ export function OrbitWorkspace() {
     window.setTimeout(() => setToastText(null), 2600);
   };
 
-  // Live due-reminder check loop (respects DND mode without altering user settings)
+  // Live due-reminder check loop (respects DND mode & allDisabled without altering user settings)
   useEffect(() => {
     const checkDueReminders = () => {
       if (reminders.length === 0) return;
       if (profileRef.current?.status === 'dnd') return;
+      if (settings.notifications.allDisabled) return;
       const now = Date.now();
       for (const rem of reminders) {
         if (rem.completed || rem.remindAtMs > now) continue;
@@ -593,18 +685,23 @@ export function OrbitWorkspace() {
         alertedReminderIdsRef.current.add(rem.id);
         const detail = rem.customNote || rem.contentPreview;
         showToast(`Hatırlatıcı: ${rem.authorName} — ${detail.slice(0, 64)}`);
-        if (
-          settings.notifications.systemNotifications &&
-          typeof Notification !== 'undefined' &&
-          Notification.permission === 'granted'
-        ) {
-          try {
-            new Notification(`Orbit Hatırlatıcı · ${rem.authorName}`, {
-              body: detail.slice(0, 140),
-            });
-          } catch {
-            // ignore notification errors inside iframe
-          }
+        if (settings.notifications.soundEnabled !== false) {
+          playOrbitNotificationSound('reply');
+        }
+        if (settings.notifications.systemNotifications) {
+          void showOrbitSystemNotification({
+            title: `Orbit Hatırlatıcı · ${rem.authorName}`,
+            body: detail.slice(0, 140),
+            tag: `rem-${rem.id}`,
+            targetUrl: rem.threadId
+              ? `/?dm=${rem.threadId}`
+              : rem.serverId
+                ? `/?server=${rem.serverId}${rem.channelId ? `&channel=${rem.channelId}` : ''}`
+                : '/',
+            dmThreadId: rem.threadId,
+            serverId: rem.serverId,
+            channelId: rem.channelId,
+          });
         }
         break;
       }
@@ -612,7 +709,251 @@ export function OrbitWorkspace() {
     checkDueReminders();
     const intervalId = window.setInterval(checkDueReminders, 15_000);
     return () => window.clearInterval(intervalId);
-  }, [reminders, settings.notifications.systemNotifications, profile?.status]);
+  }, [
+    reminders,
+    settings.notifications.allDisabled,
+    settings.notifications.soundEnabled,
+    settings.notifications.systemNotifications,
+    profile?.status,
+  ]);
+
+  // Real-time Firestore Notifications Listener + Deduplicated Live Popups, Sounds & OS Alerts
+  useEffect(() => {
+    if (!user) {
+      setNotifications([]);
+      setLiveNotifBanner(null);
+      notifHydratedRef.current = false;
+      seenNotifDedupeRef.current.clear();
+      return;
+    }
+
+    notifHydratedRef.current = false;
+    seenNotifDedupeRef.current.clear();
+
+    const q = query(
+      collection(db, 'users', user.uid, 'notifications'),
+      orderBy('createdAt', 'desc'),
+      limit(60)
+    );
+
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs.map((d) => d.data() as OrbitNotificationItem);
+        setNotifications(list);
+
+        if (!notifHydratedRef.current) {
+          notifHydratedRef.current = true;
+          for (const item of list) {
+            if (item.dedupeKey) seenNotifDedupeRef.current.add(item.dedupeKey);
+          }
+          return;
+        }
+
+        const changes = snap.docChanges();
+        for (const ch of changes) {
+          if (ch.type !== 'added') continue;
+          const item = ch.doc.data() as OrbitNotificationItem;
+          if (item.read) continue;
+          if (item.dedupeKey && seenNotifDedupeRef.current.has(item.dedupeKey)) {
+            continue;
+          }
+          if (item.dedupeKey) {
+            seenNotifDedupeRef.current.add(item.dedupeKey);
+          }
+
+          const view = activeViewRef.current;
+          const tabFocused =
+            typeof document !== 'undefined' &&
+            !document.hidden &&
+            (typeof document.hasFocus !== 'function' || document.hasFocus());
+          const isViewingSameTarget =
+            tabFocused &&
+            Boolean(
+              (item.dmThreadId && view.mainMode === 'dm' && view.activeDmThreadId === item.dmThreadId) ||
+                (!item.dmThreadId &&
+                  item.channelId &&
+                  view.mainMode === 'server' &&
+                  view.activeChannelId === item.channelId)
+            );
+
+          const decision = evaluateNotificationDelivery({
+            notification: item,
+            viewerUid: user.uid,
+            settings: settingsRef.current,
+            userStatus: profileRef.current?.status || 'online',
+            noteForSender: notesMapRef.current[item.senderUid] || null,
+            joinedServer: item.serverId
+              ? joinedServersRef.current.find((s) => s.serverId === item.serverId) || null
+              : null,
+            isViewingSameTarget,
+          });
+
+          if (decision.triggerPopup) {
+            setLiveNotifBanner(item);
+            if (notifBannerTimerRef.current) {
+              window.clearTimeout(notifBannerTimerRef.current);
+            }
+            notifBannerTimerRef.current = window.setTimeout(() => {
+              setLiveNotifBanner(null);
+              notifBannerTimerRef.current = null;
+            }, 5500);
+          }
+
+          if (decision.triggerSound) {
+            playOrbitNotificationSound(item.type);
+          }
+
+          if (decision.triggerSystem && (!tabFocused || item.type === 'voice_call')) {
+            void showOrbitSystemNotification({
+              title: item.title,
+              body: item.body,
+              tag: item.dedupeKey || item.id,
+              targetUrl: item.targetUrl || '/',
+              notificationId: item.id,
+              dmThreadId: item.dmThreadId,
+              serverId: item.serverId,
+              channelId: item.channelId,
+              messageId: item.messageId,
+              type: item.type,
+            });
+          }
+        }
+      },
+      (err) => {
+        console.error('notifications listener error:', err);
+      }
+    );
+
+    return () => {
+      unsub();
+      if (notifBannerTimerRef.current) {
+        window.clearTimeout(notifBannerTimerRef.current);
+        notifBannerTimerRef.current = null;
+      }
+    };
+  }, [user]);
+
+  // Register Service Worker, Sync FCM Device Push Token & Handle Foreground/SW Navigation Events
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    let unsubForeground: (() => void) | null = null;
+
+    void registerOrbitServiceWorker();
+
+    if (
+      settings.notifications.pushEnabled &&
+      settings.notifications.systemNotifications &&
+      !settings.notifications.allDisabled &&
+      typeof Notification !== 'undefined' &&
+      Notification.permission === 'granted'
+    ) {
+      void obtainFcmDeviceToken().then((res) => {
+        if (cancelled || !res.ok || !res.token) return;
+        return upsertUserPushToken({
+          uid: user.uid,
+          token: res.token,
+          platform: detectPushPlatform(),
+          userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+          permission: 'granted',
+        }).catch(() => undefined);
+      });
+    }
+
+    void subscribeForegroundFcmMessages((msg) => {
+      if (cancelled) return;
+      const dedupeKey = msg.data.dedupeKey;
+      if (dedupeKey && seenNotifDedupeRef.current.has(dedupeKey)) return;
+      if (dedupeKey) seenNotifDedupeRef.current.add(dedupeKey);
+      if (settingsRef.current.notifications.allDisabled) return;
+      if (profileRef.current?.status === 'dnd') return;
+      if (
+        settingsRef.current.notifications.systemNotifications &&
+        typeof document !== 'undefined' &&
+        document.hidden
+      ) {
+        void showOrbitSystemNotification({
+          title: msg.title,
+          body: msg.body,
+          tag: dedupeKey || `fcm-${Date.now()}`,
+          targetUrl: msg.data.targetUrl || '/',
+          dmThreadId: msg.data.dmThreadId,
+          serverId: msg.data.serverId,
+          channelId: msg.data.channelId,
+          messageId: msg.data.messageId,
+          type: msg.data.type,
+        });
+      }
+    }).then((unsub) => {
+      if (cancelled) {
+        unsub();
+      } else {
+        unsubForeground = unsub;
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      unsubForeground?.();
+    };
+  }, [
+    user,
+    settings.notifications.pushEnabled,
+    settings.notifications.systemNotifications,
+    settings.notifications.allDisabled,
+  ]);
+
+  // Deep-link handling from URL query params, Service Worker clicks & custom navigation events
+  useEffect(() => {
+    if (!user) return;
+    const initialTarget = parseNotificationDeepLink(window.location.search);
+    if (initialTarget) {
+      applyDeepLinkNavigation(initialTarget);
+      window.history.replaceState({}, '', '/');
+    }
+
+    const onSwMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; payload?: Record<string, string> } | undefined;
+      if (!data || data.type !== 'ORBIT_NAVIGATE' || !data.payload) return;
+      const payload = data.payload;
+      if (payload.notificationId) {
+        void markUserNotificationRead(user.uid, payload.notificationId, true).catch(() => undefined);
+      }
+      const fromUrl = payload.targetUrl?.includes('?')
+        ? parseNotificationDeepLink(payload.targetUrl.slice(payload.targetUrl.indexOf('?')))
+        : null;
+      applyDeepLinkNavigation(
+        fromUrl || {
+          dmThreadId: payload.dmThreadId || undefined,
+          serverId: payload.serverId || undefined,
+          channelId: payload.channelId || undefined,
+          messageId: payload.messageId || undefined,
+        }
+      );
+    };
+
+    const onOrbitNavigate = (event: Event) => {
+      const detail = (event as CustomEvent<Record<string, string>>).detail;
+      if (!detail) return;
+      if (detail.notificationId) {
+        void markUserNotificationRead(user.uid, detail.notificationId, true).catch(() => undefined);
+      }
+      applyDeepLinkNavigation({
+        dmThreadId: detail.dmThreadId || undefined,
+        serverId: detail.serverId || undefined,
+        channelId: detail.channelId || undefined,
+        messageId: detail.messageId || undefined,
+      });
+    };
+
+    navigator.serviceWorker?.addEventListener('message', onSwMessage);
+    window.addEventListener('orbit:navigate', onOrbitNavigate);
+    return () => {
+      navigator.serviceWorker?.removeEventListener('message', onSwMessage);
+      window.removeEventListener('orbit:navigate', onOrbitNavigate);
+    };
+  }, [user]);
 
   // Bootstrap starter official Orbit server once per authenticated profile
   useEffect(() => {
@@ -732,7 +1073,7 @@ export function OrbitWorkspace() {
       setActiveServer(null);
       setCategories([]);
       setChannels([]);
-      setMembers([]);
+      setRawMembers([]);
       setRoles([]);
       setEvents([]);
       setServerInvites([]);
@@ -768,7 +1109,7 @@ export function OrbitWorkspace() {
     const unsubMembers = onSnapshot(
       collection(db, 'servers', activeServerId, 'members'),
       (snap) => {
-        setMembers(snap.docs.map((d) => d.data() as ServerMemberItem));
+        setRawMembers(snap.docs.map((d) => d.data() as ServerMemberItem));
       },
       (err) => console.error('Members listener error:', err)
     );
@@ -882,14 +1223,123 @@ export function OrbitWorkspace() {
         const list = snap.docs.map((d) => d.data() as DmThreadItem);
         list.sort((a, b) => (b.updatedAt?.toMillis() || 0) - (a.updatedAt?.toMillis() || 0));
         setDmThreads(list);
-        if (list.length > 0) {
-          setActiveDmThreadId((prev) => prev || list[0].id);
-        }
+        setActiveDmThreadId((prev) =>
+          prev && list.some((t) => t.id === prev) ? prev : null
+        );
       },
       (err) => console.error('dmThreads listener error:', err)
     );
     return () => unsub();
   }, [user]);
+
+  const friendAndPeerUidKey = useMemo(() => {
+    if (!user) return '';
+    const uids = new Set<string>();
+    for (const m of rawMembers) {
+      if (m.uid && m.uid !== user.uid) uids.add(m.uid);
+    }
+    for (const note of Object.values(notesMap)) {
+      if (note.isFriend || note.blocked || note.ignored) {
+        uids.add(note.targetUid);
+      }
+    }
+    for (const thread of dmThreads) {
+      for (const id of thread.participantUids) {
+        if (id !== user.uid) uids.add(id);
+      }
+    }
+    return Array.from(uids).slice(0, 40).sort().join(',');
+  }, [user, rawMembers, notesMap, dmThreads]);
+
+  // Real-time live profile & presence sync for active server members, friends, and DM contacts
+  useEffect(() => {
+    if (!user || !friendAndPeerUidKey) {
+      setLiveProfilesByUid({});
+      return;
+    }
+    const uids = friendAndPeerUidKey.split(',').filter(Boolean);
+    const unsubs = uids.map((uid) =>
+      onSnapshot(
+        doc(db, 'users', uid),
+        (snap) => {
+          if (!snap.exists()) return;
+          const p = snap.data() as UserPublicProfile;
+          setLiveProfilesByUid((prev) => ({ ...prev, [uid]: p }));
+        },
+        () => {
+          // ignore transient per-user read errors
+        }
+      )
+    );
+    return () => {
+      unsubs.forEach((unsub) => unsub());
+    };
+  }, [user, friendAndPeerUidKey]);
+
+  const members = useMemo(
+    () =>
+      rawMembers.map((m) => {
+        const live = m.uid === profile?.uid ? profile : liveProfilesByUid[m.uid];
+        if (!live) return m;
+        return {
+          ...m,
+          displayName: live.displayName || m.displayName,
+          username: live.username || m.username,
+          avatarId: live.avatarId || m.avatarId,
+          customAvatarUrl:
+            live.customAvatarUrl !== undefined ? live.customAvatarUrl : m.customAvatarUrl,
+          displayNameStyle:
+            m.displayNameStyle && m.displayNameStyle !== 'default'
+              ? m.displayNameStyle
+              : live.displayNameStyle || m.displayNameStyle,
+          avatarFrame:
+            m.avatarFrame && m.avatarFrame !== 'none'
+              ? m.avatarFrame
+              : live.avatarFrame || m.avatarFrame,
+          avatarDecoration:
+            m.avatarDecoration && m.avatarDecoration !== 'none'
+              ? m.avatarDecoration
+              : live.avatarDecoration || m.avatarDecoration,
+          status: m.uid === profile?.uid ? profile.status : live.status || m.status,
+        };
+      }),
+    [rawMembers, profile, liveProfilesByUid]
+  );
+
+  // Heal stale member document on Firestore if current user changed profile earlier
+  useEffect(() => {
+    if (!activeServerId || !profile?.uid) return;
+    const rawSelf = rawMembers.find((m) => m.uid === profile.uid);
+    if (!rawSelf) return;
+    const needsSync =
+      rawSelf.displayName !== profile.displayName ||
+      rawSelf.avatarId !== profile.avatarId ||
+      (rawSelf.customAvatarUrl || '') !== (profile.customAvatarUrl || '');
+    if (!needsSync) return;
+    const syncKey = `${activeServerId}|${profile.displayName}|${profile.avatarId}|${profile.customAvatarUrl || ''}`;
+    if (syncedMemberIdentityKeysRef.current.has(syncKey)) return;
+    syncedMemberIdentityKeysRef.current.add(syncKey);
+    void syncSingleServerMemberIdentity(activeServerId, profile.uid, {
+      displayName: profile.displayName,
+      avatarId: profile.avatarId,
+      customAvatarUrl: profile.customAvatarUrl,
+      displayNameStyle: profile.displayNameStyle,
+      avatarFrame: profile.avatarFrame,
+      avatarDecoration: profile.avatarDecoration,
+      status: profile.status,
+    });
+  }, [
+    activeServerId,
+    rawMembers,
+    profile?.uid,
+    profile?.displayName,
+    profile?.avatarId,
+    profile?.customAvatarUrl,
+    profile?.displayNameStyle,
+    profile?.avatarFrame,
+    profile?.avatarDecoration,
+    profile?.status,
+  ]);
 
   const triggerMilestoneCelebration = (
     milestoneId: OrbitMilestoneId,
@@ -1040,7 +1490,7 @@ export function OrbitWorkspace() {
   }, [activeServer, currentMember, roles, activeChannel, categories]);
 
   const activeDmThread = useMemo(
-    () => dmThreads.find((t) => t.id === activeDmThreadId) || dmThreads[0] || null,
+    () => (activeDmThreadId ? dmThreads.find((t) => t.id === activeDmThreadId) || null : null),
     [dmThreads, activeDmThreadId]
   );
 
@@ -1051,7 +1501,7 @@ export function OrbitWorkspace() {
       const peer = otherUid ? activeDmThread?.participantProfiles?.[otherUid] : undefined;
       pageTitle = peer?.displayName
         ? `@${peer.username || peer.displayName} · Mesajlar | Orbit`
-        : 'Doğrudan Mesajlar | Orbit';
+        : 'Arkadaşlar | Orbit';
     } else if (mainMode === 'discover') {
       pageTitle = 'Toplulukları Keşfet | Orbit';
     } else if (mainMode === 'quests') {
@@ -1147,6 +1597,9 @@ export function OrbitWorkspace() {
 
   const liveStatusByUid = useMemo(() => {
     const map: Record<string, OrbitPresenceStatus> = {};
+    for (const [uid, p] of Object.entries(liveProfilesByUid)) {
+      if (p.status) map[uid] = p.status;
+    }
     for (const m of members) {
       if (m.status) map[m.uid] = m.status;
     }
@@ -1154,16 +1607,18 @@ export function OrbitWorkspace() {
       map[profile.uid] = profile.status;
     }
     return map;
-  }, [members, profile?.uid, profile?.status]);
+  }, [liveProfilesByUid, members, profile?.uid, profile?.status]);
 
   const resolvedInspectedUser = useMemo(() => {
     if (!inspectedUser) return null;
     if (profile && inspectedUser.uid === profile.uid) return profile;
+    const livePeer = liveProfilesByUid[inspectedUser.uid];
+    if (livePeer) return livePeer;
     if (inspectedMember?.status && inspectedMember.status !== inspectedUser.status) {
       return { ...inspectedUser, status: inspectedMember.status };
     }
     return inspectedUser;
-  }, [inspectedUser, profile, inspectedMember]);
+  }, [inspectedUser, profile, liveProfilesByUid, inspectedMember]);
 
   if (!profile || !user) return null;
 
@@ -1204,6 +1659,7 @@ export function OrbitWorkspace() {
   }
 
   const totalUnread = joinedServers.reduce((acc, s) => acc + (s.unreadCount || 0), 0);
+  const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
   const pendingRemindersCount = reminders.filter((r) => !r.completed).length;
 
   const handleOpenUserProfile = async (targetUid: string) => {
@@ -1741,6 +2197,50 @@ export function OrbitWorkspace() {
         )}
       </AnimatePresence>
 
+      {/* Real-Time Clickable In-App Notification Banner */}
+      <AnimatePresence>
+        {liveNotifBanner && (
+          <motion.div
+            initial={{ opacity: 0, y: -16, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -12, scale: 0.96 }}
+            role="status"
+            aria-live="polite"
+            className="fixed top-14 right-4 z-[var(--orb-z-toast)] w-[calc(100%-2rem)] max-w-sm orbit-panel rounded-[var(--orb-radius-lg)] p-3 border border-[var(--orb-accent)]/50 shadow-[var(--orb-shadow-4)] flex items-start gap-2.5"
+          >
+            <button
+              type="button"
+              onClick={() => handleNavigateNotification(liveNotifBanner)}
+              className="flex items-start gap-2.5 flex-1 min-w-0 text-left cursor-pointer"
+            >
+              <OrbitAvatar
+                avatarId={liveNotifBanner.senderAvatarId}
+                customUrl={liveNotifBanner.senderCustomAvatarUrl}
+                displayName={liveNotifBanner.senderName}
+                size="sm"
+              />
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--orb-accent-text)]">
+                  {getNotificationCategoryLabel(liveNotifBanner.type)}
+                </p>
+                <p className="text-xs font-bold text-[var(--orb-text-primary)] truncate">
+                  {liveNotifBanner.title}
+                </p>
+                <p className="text-[11px] text-[var(--orb-text-muted)] line-clamp-2">
+                  {liveNotifBanner.body}
+                </p>
+              </div>
+            </button>
+            <IconButton
+              icon={X}
+              label="Bildirimi kapat"
+              size="sm"
+              onClick={() => setLiveNotifBanner(null)}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Mobile Left Drawer Backdrop */}
       <AnimatePresence>
         {mobileDrawerOpen && (
@@ -1895,7 +2395,13 @@ export function OrbitWorkspace() {
               activeThreadId={activeDmThreadId}
               notesMap={notesMap}
               liveStatusByUid={liveStatusByUid}
-              externalOpenDirectoryNonce={dmDirectoryNonce}
+              liveProfilesByUid={liveProfilesByUid}
+              onOpenFriendsView={(tab = 'online') => {
+                setActiveDmThreadId(null);
+                setFriendsTab(tab);
+                setFriendsTabNonce((n) => n + 1);
+                setMobileDrawerOpen(false);
+              }}
               onSelectThread={(id) => {
                 setActiveDmThreadId(id);
                 setMobileDrawerOpen(false);
@@ -2409,14 +2915,18 @@ export function OrbitWorkspace() {
                 <div className="relative">
                   <IconButton
                     icon={Bell}
-                    label="Durum ve Bildirimler"
+                    label="Bildirim Merkezi ve Durum"
                     size="sm"
                     className="!w-7 !h-7 sm:!w-8 sm:!h-8"
                     active={notificationsOpen}
                     onClick={() => setNotificationsOpen((v) => !v)}
                   />
-                  {(totalUnread > 0 || pendingRemindersCount > 0) && (
-                    <span className="pointer-events-none absolute top-1 right-1 w-2 h-2 rounded-full bg-[var(--orb-danger)]" />
+                  {unreadNotificationsCount + pendingRemindersCount > 0 && (
+                    <span className="pointer-events-none absolute -top-0.5 -right-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[var(--orb-danger)] text-[9px] font-bold text-[var(--orb-text-on-danger)] flex items-center justify-center tabular-nums">
+                      {unreadNotificationsCount + pendingRemindersCount > 99
+                        ? '99+'
+                        : unreadNotificationsCount + pendingRemindersCount}
+                    </span>
                   )}
                 </div>
                 <IconButton
@@ -2432,93 +2942,52 @@ export function OrbitWorkspace() {
               </div>
             </div>
 
-            {notificationsOpen && (
-              <div className="absolute bottom-14 right-2 w-72 orbit-panel rounded-[var(--orb-radius-lg)] p-3 space-y-2.5 z-[var(--orb-z-popover)]">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[var(--orb-text-primary)]">
-                    Durum &amp; Bildirimler
-                  </span>
-                  <IconButton
-                    icon={X}
-                    label="Kapat"
-                    size="sm"
-                    onClick={() => setNotificationsOpen(false)}
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Çevrimiçi durumu seç">
-                  {(Object.keys(ORBIT_STATUS_META) as OrbitPresenceStatus[]).map((st) => {
-                    const active = profile.status === st;
-                    return (
-                      <button
-                        key={st}
-                        type="button"
-                        onClick={() => void handleChangeStatus(st)}
-                        className={`min-h-[34px] px-2.5 py-1.5 rounded-[var(--orb-radius-md)] border text-left flex items-center gap-2 text-xs font-semibold cursor-pointer transition-colors ${
-                          active
-                            ? 'bg-[var(--orb-accent-soft)] border-[var(--orb-accent)] text-[var(--orb-text-primary)]'
-                            : 'bg-[var(--orb-bg-dock)] border-[var(--orb-border-subtle)] text-[var(--orb-text-muted)] hover:bg-[var(--orb-bg-hover)] hover:text-[var(--orb-text-primary)]'
-                        }`}
-                      >
-                        <span
-                          className={`w-2.5 h-2.5 rounded-full shrink-0 ${ORBIT_STATUS_META[st].dotClass}`}
-                        />
-                        <span className="truncate">{ORBIT_STATUS_META[st].label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  fullWidth
-                  leftIcon={Smile}
-                  onClick={() => {
-                    setNotificationsOpen(false);
-                    setStatusModalOpen(true);
-                  }}
-                >
-                  Özel Durumu Düzenle
-                </Button>
-                <div className="flex items-center justify-between text-[11px] text-[var(--orb-text-muted)] leading-snug">
-                  <span>
-                    Okunmamış bildirim:{' '}
-                    <strong className="text-[var(--orb-text-primary)]">{totalUnread}</strong>
-                  </span>
-                  <span className="font-semibold text-[var(--orb-warning-text)] tabular-nums">
-                    {formatOrbsBalance(profile.orbsBalance ?? 1200)} ORBS
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-1.5 pt-1">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    leftIcon={Bookmark}
-                    onClick={() => {
-                      setNotificationsOpen(false);
-                      setBookmarksTab('bookmarks');
-                      setBookmarksDrawerOpen(true);
-                    }}
-                  >
-                    Kaydedilenler ({bookmarks.length})
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    leftIcon={Clock}
-                    onClick={() => {
-                      setNotificationsOpen(false);
-                      setBookmarksTab('reminders');
-                      setBookmarksDrawerOpen(true);
-                    }}
-                  >
-                    Hatırlatıcı ({pendingRemindersCount})
-                  </Button>
-                </div>
-              </div>
-            )}
+            <OrbitNotificationCenter
+              open={notificationsOpen}
+              notifications={notifications}
+              currentStatus={profile.status}
+              orbsBalance={profile.orbsBalance ?? 1200}
+              bookmarksCount={bookmarks.length}
+              pendingRemindersCount={pendingRemindersCount}
+              onClose={() => setNotificationsOpen(false)}
+              onNavigate={handleNavigateNotification}
+              onMarkRead={(notificationId, read) => {
+                void markUserNotificationRead(profile.uid, notificationId, read).catch(() =>
+                  showToast('Bildirim durumu güncellenemedi.')
+                );
+              }}
+              onMarkAllRead={() => {
+                const unreadIds = notifications.filter((n) => !n.read).map((n) => n.id);
+                void markAllUserNotificationsRead(profile.uid, unreadIds)
+                  .then(() => showToast('Tüm bildirimler okundu olarak işaretlendi.'))
+                  .catch(() => showToast('Bildirimler güncellenemedi.'));
+              }}
+              onDeleteNotification={(notificationId) => {
+                void deleteUserNotification(profile.uid, notificationId).catch(() =>
+                  showToast('Bildirim silinemedi.')
+                );
+              }}
+              onClearAllNotifications={() => {
+                const allIds = notifications.map((n) => n.id);
+                void clearAllUserNotifications(profile.uid, allIds)
+                  .then(() => showToast('Bildirim geçmişi temizlendi.'))
+                  .catch(() => showToast('Bildirimler temizlenemedi.'));
+              }}
+              onChangeStatus={(st) => void handleChangeStatus(st)}
+              onOpenStatusModal={() => setStatusModalOpen(true)}
+              onOpenBookmarks={() => {
+                setBookmarksTab('bookmarks');
+                setBookmarksDrawerOpen(true);
+              }}
+              onOpenReminders={() => {
+                setBookmarksTab('reminders');
+                setBookmarksDrawerOpen(true);
+              }}
+              onOpenNotificationSettings={() => {
+                setSettingsInitialPage('notifications');
+                setSettingsOpen(true);
+              }}
+            />
           </div>
         </div>
       </aside>
@@ -2537,7 +3006,39 @@ export function OrbitWorkspace() {
         )}
         <div className="flex-1 flex min-w-0 min-h-0 relative">
           <AnimatePresence mode="wait">
-            {mainMode === 'server' || mainMode === 'dm' ? (
+            {mainMode === 'dm' && !activeDmThread ? (
+              <motion.div
+                key="stage-friends-hub"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.14, ease: EASE_OUT }}
+                className="flex-1 flex min-w-0 min-h-0"
+              >
+                <OrbitFriendsHub
+                  profile={profile}
+                  notesMap={notesMap}
+                  threads={dmThreads}
+                  liveStatusByUid={liveStatusByUid}
+                  liveProfilesByUid={liveProfilesByUid}
+                  initialTab={friendsTab}
+                  tabNonce={friendsTabNonce}
+                  onSelectThread={(id) => {
+                    setActiveDmThreadId(id);
+                    setMainMode('dm');
+                    setMobileDrawerOpen(false);
+                  }}
+                  onOpenUserProfile={(uid) => void handleOpenUserProfile(uid)}
+                  onOpenMobileMenu={() => setMobileDrawerOpen(true)}
+                  onOpenBookmarksDrawer={() => {
+                    setBookmarksTab('bookmarks');
+                    setBookmarksDrawerOpen(true);
+                  }}
+                  onOpenExplore={() => setMainMode('discover')}
+                  onToast={showToast}
+                />
+              </motion.div>
+            ) : mainMode === 'server' || mainMode === 'dm' ? (
               <motion.div
                 key={`stage-${mainMode}-${activeChannelId}-${activeDmThreadId}`}
                 initial={{ opacity: 0 }}
@@ -2549,6 +3050,7 @@ export function OrbitWorkspace() {
                 <ChannelStage
                   profile={profile}
                   serverId={mainMode === 'server' ? activeServerId : null}
+                  serverName={mainMode === 'server' ? activeServer?.name : undefined}
                   channel={mainMode === 'server' ? activeChannel : null}
                   dmThread={mainMode === 'dm' ? activeDmThread : null}
                   members={members}
@@ -2611,8 +3113,10 @@ export function OrbitWorkspace() {
                   onOpenMobileMenu={() => setMobileDrawerOpen(true)}
                   onOpenDmDirectory={() => {
                     setMainMode('dm');
-                    setDmDirectoryNonce((n) => n + 1);
-                    setMobileDrawerOpen(true);
+                    setActiveDmThreadId(null);
+                    setFriendsTab('add');
+                    setFriendsTabNonce((n) => n + 1);
+                    setMobileDrawerOpen(false);
                   }}
                   onOpenExplore={() => setMainMode('discover')}
                   onOpenBookmarksDrawer={() => {
@@ -2947,16 +3451,29 @@ export function OrbitWorkspace() {
                 onAllow={async () => {
                   setNotifBusy(true);
                   try {
-                    const perm = await Notification.requestPermission();
+                    const perm = await requestBrowserNotificationPermission();
                     if (perm === 'granted') {
                       await updateSettings((prev) => ({
                         ...prev,
                         notifications: {
                           ...prev.notifications,
+                          allDisabled: false,
+                          pushEnabled: true,
                           systemNotifications: true,
                         },
                       }));
-                      showToast('Masaüstü bildirimleri etkinleştirildi.');
+                      const tokenRes = await obtainFcmDeviceToken();
+                      if (tokenRes.ok && tokenRes.token) {
+                        await upsertUserPushToken({
+                          uid: profile.uid,
+                          token: tokenRes.token,
+                          platform: detectPushPlatform(),
+                          userAgent:
+                            typeof navigator !== 'undefined' ? navigator.userAgent : '',
+                          permission: 'granted',
+                        }).catch(() => undefined);
+                      }
+                      showToast('Tarayıcı ve anlık bildirimler etkinleştirildi.');
                     }
                   } catch {
                     // ignore permission errors inside unsupported webviews
@@ -3146,9 +3663,12 @@ export function OrbitWorkspace() {
       <QuickCreateEntityModal
         mode={quickCreateMode}
         serverId={activeServerId}
+        serverName={activeServer?.name}
         categories={categories}
         defaultCategoryId={quickCreateCatId}
         userUid={profile.uid}
+        senderProfile={profile}
+        memberUids={members.map((m) => m.uid)}
         onCreatedChannel={(chId) => {
           setMainMode('server');
           setActiveChannelId(chId);
@@ -3226,7 +3746,9 @@ export function OrbitWorkspace() {
         }}
         onOpenFriends={() => {
           setMainMode('dm');
-          setDmDirectoryNonce((n) => n + 1);
+          setActiveDmThreadId(null);
+          setFriendsTab('online');
+          setFriendsTabNonce((n) => n + 1);
           setMobileDrawerOpen(false);
         }}
       />
@@ -3410,7 +3932,7 @@ export function OrbitWorkspace() {
             initialProfileTab={settingsInitialProfileTab}
             joinedServers={joinedServers}
             activeServerId={activeServerId}
-            unreadNotificationCount={totalUnread}
+            unreadNotificationCount={unreadNotificationsCount}
             onOpenShop={() => {
               setMainMode('shop');
               setMobileDrawerOpen(false);
@@ -3427,13 +3949,13 @@ export function OrbitWorkspace() {
       {/* Ergonomic Mobile Bottom Navigation Bar (< lg) */}
       <nav
         aria-label="Mobil Gezinme"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-[var(--orb-z-dropdown)] min-h-[3.5rem] pb-[env(safe-area-inset-bottom)] orbit-dock border-t border-[var(--orb-divider)] flex items-center justify-around px-2"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-[var(--orb-z-dropdown)] min-h-[3.5rem] pb-[env(safe-area-inset-bottom)] orbit-dock border-t border-[var(--orb-divider)] flex items-center justify-around px-1"
       >
         <button
           type="button"
           onClick={() => setMobileDrawerOpen(true)}
           aria-label="Sunucular ve kanallar"
-          className={`relative min-w-[60px] h-11 rounded-[var(--orb-radius-md)] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
+          className={`relative min-w-[54px] h-11 rounded-[var(--orb-radius-md)] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
             mobileDrawerOpen
               ? 'text-[var(--orb-accent-text)]'
               : 'text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)]'
@@ -3453,7 +3975,7 @@ export function OrbitWorkspace() {
             setMobileDrawerOpen(false);
           }}
           aria-label="Sunucu sohbeti"
-          className={`min-w-[60px] h-11 rounded-[var(--orb-radius-md)] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
+          className={`min-w-[54px] h-11 rounded-[var(--orb-radius-md)] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
             mainMode === 'server' && !mobileDrawerOpen
               ? 'text-[var(--orb-accent-text)]'
               : 'text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)]'
@@ -3470,7 +3992,7 @@ export function OrbitWorkspace() {
             setMobileDrawerOpen(false);
           }}
           aria-label="Direkt Mesajlar"
-          className={`min-w-[60px] h-11 rounded-[var(--orb-radius-md)] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
+          className={`min-w-[54px] h-11 rounded-[var(--orb-radius-md)] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
             mainMode === 'dm' && !mobileDrawerOpen
               ? 'text-[var(--orb-accent-text)]'
               : 'text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)]'
@@ -3482,9 +4004,30 @@ export function OrbitWorkspace() {
 
         <button
           type="button"
+          onClick={() => setNotificationsOpen((v) => !v)}
+          aria-label="Bildirim Merkezi"
+          className={`relative min-w-[54px] h-11 rounded-[var(--orb-radius-md)] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
+            notificationsOpen
+              ? 'text-[var(--orb-accent-text)]'
+              : 'text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)]'
+          }`}
+        >
+          <Icon icon={Bell} size="sm" />
+          <span>Bildirim</span>
+          {unreadNotificationsCount + pendingRemindersCount > 0 && (
+            <span className="absolute top-1 right-2 min-w-[16px] h-[16px] px-1 rounded-full bg-[var(--orb-danger)] text-[9px] font-bold text-[var(--orb-text-on-danger)] flex items-center justify-center tabular-nums">
+              {unreadNotificationsCount + pendingRemindersCount > 99
+                ? '99+'
+                : unreadNotificationsCount + pendingRemindersCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
           onClick={() => setInspectedUser(profile)}
           aria-label="Profilim"
-          className="min-w-[60px] h-11 rounded-[var(--orb-radius-md)] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)] cursor-pointer"
+          className="min-w-[54px] h-11 rounded-[var(--orb-radius-md)] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)] cursor-pointer"
         >
           <Icon icon={User} size="sm" />
           <span>Profil</span>

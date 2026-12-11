@@ -16,8 +16,9 @@ const { firebaseOptions: resolvedFirebaseConfig, databaseId: resolvedDatabaseId 
   resolveFirebaseClientConfig(env, firebaseConfig);
 
 export const resolvedFirebaseProjectId = resolvedFirebaseConfig.projectId;
+export const resolvedFirebaseMessagingSenderId = resolvedFirebaseConfig.messagingSenderId;
 
-const app = initializeApp(resolvedFirebaseConfig);
+export const app = initializeApp(resolvedFirebaseConfig);
 export const db =
   resolvedDatabaseId && resolvedDatabaseId !== '(default)'
     ? getFirestore(app, resolvedDatabaseId)

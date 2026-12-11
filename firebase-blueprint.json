@@ -622,6 +622,67 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "username", "displayName", "avatarId", "betaCohort", "reportCount", "lastCategory", "lastReportTitle", "awardedAt", "updatedAt"]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "Real-time deduplicated Orbit notification addressed to a single user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 128 },
+        "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "senderUsername": { "type": "string", "maxLength": 24 },
+        "senderAvatarId": { "type": "string", "enum": ["eclipse", "horizon", "acoustics", "monogram"] },
+        "senderCustomAvatarUrl": { "type": "string", "maxLength": 180000 },
+        "type": {
+          "type": "string",
+          "enum": [
+            "dm",
+            "channel_message",
+            "reply",
+            "reaction",
+            "friend_add",
+            "friend_accept",
+            "mention",
+            "announcement",
+            "event",
+            "voice_call",
+            "admin_notice"
+          ]
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 280 },
+        "dedupeKey": { "type": "string", "minLength": 4, "maxLength": 128 },
+        "read": { "type": "boolean" },
+        "serverId": { "type": "string", "maxLength": 128 },
+        "serverName": { "type": "string", "maxLength": 48 },
+        "channelId": { "type": "string", "maxLength": 128 },
+        "channelName": { "type": "string", "maxLength": 48 },
+        "dmThreadId": { "type": "string", "maxLength": 128 },
+        "messageId": { "type": "string", "maxLength": 128 },
+        "emoji": { "type": "string", "maxLength": 32 },
+        "targetUrl": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "recipientUid", "senderUid", "senderName", "senderAvatarId", "type", "title", "body", "dedupeKey", "read", "targetUrl", "createdAt", "updatedAt"]
+    },
+    "PushTokenRecord": {
+      "title": "PushTokenRecord",
+      "description": "Owner-only FCM Web Push device registration token for background/closed-tab notifications.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "token": { "type": "string", "minLength": 20, "maxLength": 512 },
+        "platform": { "type": "string", "enum": ["web", "android_web", "desktop_web"] },
+        "userAgent": { "type": "string", "maxLength": 240 },
+        "permission": { "type": "string", "enum": ["granted", "default", "denied"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "token", "platform", "userAgent", "permission", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -652,6 +713,14 @@
     "/users/{userId}/joinedServers/{serverId}": {
       "schema": { "$ref": "#/entities/JoinedServerRef" },
       "description": "Owner-scoped joined servers list."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/UserNotification" },
+      "description": "Owner-readable real-time user notifications created by verified senders."
+    },
+    "/users/{userId}/pushTokens/{tokenId}": {
+      "schema": { "$ref": "#/entities/PushTokenRecord" },
+      "description": "Owner-only FCM push registration tokens."
     },
     "/usernames/{username}": {
       "schema": { "$ref": "#/entities/UsernameClaim" },

@@ -32,7 +32,9 @@ function formatAutoArchiveLabel(mins?: number): string {
 
 export function ThreadDrawer({
   serverId,
+  serverName,
   channelId,
+  channelName,
   parentMessage,
   profile,
   canSendMessages,
@@ -45,7 +47,9 @@ export function ThreadDrawer({
   onToast,
 }: {
   serverId: string;
+  serverName?: string;
   channelId: string;
+  channelName?: string;
   parentMessage: ChannelMessageItem;
   profile: UserPublicProfile;
   canSendMessages: boolean;
@@ -170,6 +174,12 @@ export function ThreadDrawer({
         messageId: parentMessage.id,
         profile,
         content: clean,
+        notificationContext: {
+          serverName,
+          channelName,
+          parentAuthorUid: parentMessage.authorUid,
+          threadParticipantUids: Array.from(participantSet),
+        },
       });
       if (!explicitParticipants.includes(profile.uid)) {
         void updateChannelMessageActions({

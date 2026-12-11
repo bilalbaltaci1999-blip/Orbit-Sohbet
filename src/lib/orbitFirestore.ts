@@ -25,8 +25,10 @@ import {
   type OrbitAvatarId,
   type OrbitBetaCohort,
   type OrbitChannelType,
+  type OrbitNotificationType,
   type OrbitPermissionKey,
   type OrbitPresenceStatus,
+  type OrbitPushPlatform,
   type OrbitServer,
   type OrbitServerTemplateId,
   type OrbitUserSettings,
@@ -39,6 +41,11 @@ import {
   type UserPublicProfile,
 } from './orbitTypes';
 import { extractMentions } from './orbitMarkdown';
+import {
+  buildNotificationDedupeId,
+  buildNotificationTargetUrl,
+  sanitizeNotificationIdFragment,
+} from './orbitNotifications';
 import { DEFAULT_EVERYONE_PERMISSIONS } from './orbitPermissions';
 import {
   formatAudioDuration,
@@ -353,10 +360,30 @@ export async function updateOrbitProfile(input: UpdateOrbitProfileInput): Promis
     ...(payload.connections !== undefined ? { connections: payload.connections } : {}),
   });
 
+  const syncIdentity = () =>
+    propagateProfileIdentityToSpaces(input.uid, {
+      displayName: String(payload.displayName),
+      username: input.nextUsername,
+      avatarId: input.avatarId,
+      status: input.status,
+      ...(payload.customAvatarUrl !== undefined
+        ? { customAvatarUrl: String(payload.customAvatarUrl) }
+        : {}),
+      ...(payload.displayNameStyle !== undefined
+        ? { displayNameStyle: String(payload.displayNameStyle) }
+        : {}),
+      ...(payload.avatarFrame !== undefined
+        ? { avatarFrame: String(payload.avatarFrame) }
+        : {}),
+      ...(payload.avatarDecoration !== undefined
+        ? { avatarDecoration: String(payload.avatarDecoration) }
+        : {}),
+    });
+
   if (input.nextUsername === input.currentUsername) {
     try {
       await updateDoc(userRef, payload);
-      await propagateOrbitStatusToSpaces(input.uid, input.status);
+      await syncIdentity();
     } catch (error) {
       if (isPermissionDeniedError(error)) {
         try {
@@ -364,20 +391,20 @@ export async function updateOrbitProfile(input: UpdateOrbitProfileInput): Promis
             await auth.currentUser.getIdToken(true).catch(() => {});
           }
           await updateDoc(userRef, payload);
-          await propagateOrbitStatusToSpaces(input.uid, input.status);
+          await syncIdentity();
           return;
         } catch {
           // Proceed to schema-safe fallback payloads
         }
         try {
           await updateDoc(userRef, buildLegacyExtendedFallback());
-          await propagateOrbitStatusToSpaces(input.uid, input.status);
+          await syncIdentity();
           return;
         } catch (extErr) {
           if (isPermissionDeniedError(extErr)) {
             try {
               await updateDoc(userRef, buildCoreFallback());
-              await propagateOrbitStatusToSpaces(input.uid, input.status);
+              await syncIdentity();
               return;
             } catch (coreErr) {
               handleFirestoreError(coreErr, OperationType.UPDATE, `users/${input.uid}`);
@@ -424,7 +451,7 @@ export async function updateOrbitProfile(input: UpdateOrbitProfileInput): Promis
 
   try {
     await commitUsernameBatch(payload);
-    await propagateOrbitStatusToSpaces(input.uid, input.status);
+    await syncIdentity();
   } catch (error) {
     if (isPermissionDeniedError(error)) {
       try {
@@ -432,12 +459,12 @@ export async function updateOrbitProfile(input: UpdateOrbitProfileInput): Promis
           await auth.currentUser.getIdToken(true).catch(() => {});
         }
         await commitUsernameBatch(buildLegacyExtendedFallback());
-        await propagateOrbitStatusToSpaces(input.uid, input.status);
+        await syncIdentity();
         return;
       } catch {
         try {
           await commitUsernameBatch(buildCoreFallback());
-          await propagateOrbitStatusToSpaces(input.uid, input.status);
+          await syncIdentity();
           return;
         } catch (fallbackErr) {
           handleFirestoreError(fallbackErr, OperationType.WRITE, `users/${input.uid}`);
@@ -453,9 +480,60 @@ export interface PropagateOrbitStatusOptions {
   dmThreadIds?: string[];
 }
 
-export async function propagateOrbitStatusToSpaces(
+export interface PropagateOrbitIdentityInput {
+  displayName?: string;
+  username?: string;
+  avatarId?: OrbitAvatarId;
+  customAvatarUrl?: string;
+  displayNameStyle?: string;
+  avatarFrame?: string;
+  avatarDecoration?: string;
+  status?: OrbitPresenceStatus;
+}
+
+export async function syncSingleServerMemberIdentity(
+  serverId: string,
   uid: string,
-  status: OrbitPresenceStatus,
+  identity: PropagateOrbitIdentityInput
+): Promise<void> {
+  if (!serverId || !uid) return;
+  const fullUpdate: Record<string, unknown> = {};
+  if (identity.displayName !== undefined) fullUpdate.displayName = identity.displayName.trim().slice(0, 32);
+  if (identity.avatarId !== undefined) fullUpdate.avatarId = identity.avatarId;
+  if (identity.status !== undefined) fullUpdate.status = identity.status;
+  if (identity.customAvatarUrl !== undefined) {
+    fullUpdate.customAvatarUrl = sanitizeRuleSafeImageUrl(identity.customAvatarUrl, 180000);
+  }
+  if (identity.displayNameStyle !== undefined) {
+    fullUpdate.displayNameStyle = identity.displayNameStyle.slice(0, 32);
+  }
+  if (identity.avatarFrame !== undefined) {
+    fullUpdate.avatarFrame = identity.avatarFrame.slice(0, 32);
+  }
+  if (identity.avatarDecoration !== undefined) {
+    fullUpdate.avatarDecoration = identity.avatarDecoration.slice(0, 32);
+  }
+  if (Object.keys(fullUpdate).length === 0) return;
+
+  const memberRef = doc(db, 'servers', serverId, 'members', uid);
+  try {
+    await updateDoc(memberRef, fullUpdate);
+  } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      const coreUpdate: Record<string, unknown> = {};
+      if (fullUpdate.displayName !== undefined) coreUpdate.displayName = fullUpdate.displayName;
+      if (fullUpdate.avatarId !== undefined) coreUpdate.avatarId = fullUpdate.avatarId;
+      if (fullUpdate.status !== undefined) coreUpdate.status = fullUpdate.status;
+      if (Object.keys(coreUpdate).length > 0) {
+        await updateDoc(memberRef, coreUpdate).catch(() => undefined);
+      }
+    }
+  }
+}
+
+export async function propagateProfileIdentityToSpaces(
+  uid: string,
+  identity: PropagateOrbitIdentityInput,
   options?: PropagateOrbitStatusOptions
 ): Promise<void> {
   if (!uid) return;
@@ -484,24 +562,51 @@ export async function propagateOrbitStatusToSpaces(
 
   const tasks: Promise<unknown>[] = [];
   for (const serverId of serverIds) {
-    tasks.push(
-      updateDoc(doc(db, 'servers', serverId, 'members', uid), {
-        status,
-      })
+    tasks.push(syncSingleServerMemberIdentity(serverId, uid, identity));
+  }
+
+  const dmPatch: Record<string, unknown> = {};
+  if (identity.displayName !== undefined) {
+    dmPatch[`participantProfiles.${uid}.displayName`] = identity.displayName.trim().slice(0, 32);
+  }
+  if (identity.username !== undefined) {
+    dmPatch[`participantProfiles.${uid}.username`] = identity.username.trim().slice(0, 24);
+  }
+  if (identity.avatarId !== undefined) {
+    dmPatch[`participantProfiles.${uid}.avatarId`] = identity.avatarId;
+  }
+  if (identity.customAvatarUrl !== undefined) {
+    dmPatch[`participantProfiles.${uid}.customAvatarUrl`] = sanitizeRuleSafeImageUrl(
+      identity.customAvatarUrl,
+      180000
     );
   }
-  for (const threadId of dmThreadIds) {
-    tasks.push(
-      updateDoc(doc(db, 'dmThreads', threadId), {
-        [`participantProfiles.${uid}.status`]: status,
-        updatedAt: serverTimestamp(),
-      })
-    );
+  if (identity.status !== undefined) {
+    dmPatch[`participantProfiles.${uid}.status`] = identity.status;
+  }
+
+  if (Object.keys(dmPatch).length > 0) {
+    for (const threadId of dmThreadIds) {
+      tasks.push(
+        updateDoc(doc(db, 'dmThreads', threadId), {
+          ...dmPatch,
+          updatedAt: serverTimestamp(),
+        })
+      );
+    }
   }
 
   if (tasks.length > 0) {
     await Promise.allSettled(tasks);
   }
+}
+
+export async function propagateOrbitStatusToSpaces(
+  uid: string,
+  status: OrbitPresenceStatus,
+  options?: PropagateOrbitStatusOptions
+): Promise<void> {
+  await propagateProfileIdentityToSpaces(uid, { status }, options);
 }
 
 export async function updateOrbitStatus(
@@ -556,6 +661,25 @@ export async function updateUserEconomyOrCosmetic(
       ...sanitized,
       updatedAt: serverTimestamp(),
     });
+    if (
+      sanitized.displayNameStyle !== undefined ||
+      sanitized.avatarFrame !== undefined ||
+      sanitized.avatarDecoration !== undefined ||
+      sanitized.customAvatarUrl !== undefined
+    ) {
+      void propagateProfileIdentityToSpaces(uid, {
+        ...(sanitized.displayNameStyle !== undefined
+          ? { displayNameStyle: sanitized.displayNameStyle }
+          : {}),
+        ...(sanitized.avatarFrame !== undefined ? { avatarFrame: sanitized.avatarFrame } : {}),
+        ...(sanitized.avatarDecoration !== undefined
+          ? { avatarDecoration: sanitized.avatarDecoration }
+          : {}),
+        ...(sanitized.customAvatarUrl !== undefined
+          ? { customAvatarUrl: sanitized.customAvatarUrl }
+          : {}),
+      });
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -1973,21 +2097,57 @@ export async function createServerEvent(input: {
   locationLabel: string;
   startsAtLabel: string;
   createdBy: string;
+  notificationContext?: {
+    serverName?: string;
+    senderProfile?: UserPublicProfile;
+    memberUids?: string[];
+  };
 }): Promise<void> {
   const id = `evt-${Date.now()}`;
+  const cleanTitle = input.title.trim();
+  const cleanLocation = input.locationLabel.trim();
+  const cleanStartsAt = input.startsAtLabel.trim();
   try {
     await setDoc(doc(db, 'servers', input.serverId, 'events', id), {
       id,
       serverId: input.serverId,
-      title: input.title.trim(),
+      title: cleanTitle,
       description: input.description.trim(),
-      locationLabel: input.locationLabel.trim(),
-      startsAtLabel: input.startsAtLabel.trim(),
+      locationLabel: cleanLocation,
+      startsAtLabel: cleanStartsAt,
       createdBy: input.createdBy,
       createdAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `servers/${input.serverId}/events/${id}`);
+  }
+
+  const ctx = input.notificationContext;
+  if (ctx?.senderProfile) {
+    void (async () => {
+      try {
+        let recipientUids = ctx.memberUids;
+        if (!recipientUids || recipientUids.length === 0) {
+          const snap = await getDocs(query(collection(db, 'servers', input.serverId, 'members'), limit(100)));
+          recipientUids = snap.docs.map((d) => d.id);
+        }
+        const drafts: NotificationEmitDraft[] = recipientUids
+          .filter((uid) => uid && uid !== ctx.senderProfile!.uid)
+          .slice(0, 100)
+          .map((recipientUid) => ({
+            recipientUid,
+            type: 'event',
+            title: `${ctx.serverName || 'Sunucu'} · Yeni Etkinlik`,
+            body: `${cleanTitle} (${cleanStartsAt || cleanLocation || 'Yakında'})`,
+            dedupeParts: [id, recipientUid],
+            serverId: input.serverId,
+            serverName: ctx.serverName,
+          }));
+        await dispatchNotifications(ctx.senderProfile!, drafts);
+      } catch {
+        // Never disrupt event creation if notification fanout fails
+      }
+    })();
   }
 }
 
@@ -2126,6 +2286,14 @@ export async function sendChannelMessage(input: {
   forwardedFrom?: string;
   isSpoiler?: boolean;
   attachment?: MessageAttachmentInput;
+  notificationContext?: {
+    serverName?: string;
+    channelName?: string;
+    channelType?: OrbitChannelType;
+    replyTargetAuthorUid?: string;
+    members?: Array<{ uid: string; username: string }>;
+    isAdminNotice?: boolean;
+  };
 }): Promise<void> {
   const id = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const now = serverTimestamp();
@@ -2178,6 +2346,78 @@ export async function sendChannelMessage(input: {
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
+
+  const ctx = input.notificationContext;
+  if (ctx) {
+    const preview = clean || buildAttachmentSummary(input.attachment) || 'Yeni mesaj gönderdi';
+    const channelLabel = ctx.channelName ? `#${ctx.channelName}` : 'Kanal';
+    const serverLabel = ctx.serverName || 'Sunucu';
+    void (async () => {
+      try {
+        let memberList = ctx.members;
+        if (!memberList || memberList.length === 0) {
+          const snap = await getDocs(
+            query(collection(db, 'servers', input.serverId, 'members'), limit(100))
+          );
+          memberList = snap.docs.map((d) => {
+            const data = d.data() as { uid?: string; username?: string };
+            return { uid: data.uid || d.id, username: (data.username || '').toLowerCase() };
+          });
+        }
+        const mentionSet = new Set(mentions.map((m) => m.toLowerCase()));
+        const mentionsAll = mentionSet.has('everyone') || mentionSet.has('herkes');
+        const drafts: NotificationEmitDraft[] = [];
+
+        for (const member of memberList.slice(0, 100)) {
+          if (!member.uid || member.uid === input.profile.uid) continue;
+          const isExplicitMention =
+            mentionsAll || (member.username && mentionSet.has(member.username.toLowerCase()));
+          const isReplyTarget = Boolean(
+            ctx.replyTargetAuthorUid && ctx.replyTargetAuthorUid === member.uid
+          );
+
+          let notifType: OrbitNotificationType = 'channel_message';
+          let title = `${serverLabel} · ${channelLabel}`;
+          let body = `${input.profile.displayName}: ${preview}`;
+
+          if (isExplicitMention) {
+            notifType = 'mention';
+            title = `${input.profile.displayName} senden bahsetti (${channelLabel})`;
+            body = preview;
+          } else if (isReplyTarget) {
+            notifType = 'reply';
+            title = `${input.profile.displayName} mesajına yanıt verdi`;
+            body = `${channelLabel}: ${preview}`;
+          } else if (ctx.isAdminNotice) {
+            notifType = 'admin_notice';
+            title = `${serverLabel} · Yönetici Duyurusu`;
+            body = `${input.profile.displayName}: ${preview}`;
+          } else if (ctx.channelType === 'announcement') {
+            notifType = 'announcement';
+            title = `${serverLabel} · ${channelLabel} Duyurusu`;
+            body = `${input.profile.displayName}: ${preview}`;
+          }
+
+          drafts.push({
+            recipientUid: member.uid,
+            type: notifType,
+            title,
+            body,
+            dedupeParts: [id, member.uid],
+            serverId: input.serverId,
+            serverName: ctx.serverName,
+            channelId: input.channelId,
+            channelName: ctx.channelName,
+            messageId: id,
+          });
+        }
+
+        await dispatchNotifications(input.profile, drafts);
+      } catch {
+        // Ignore non-critical notification fanout failures
+      }
+    })();
+  }
 }
 
 export async function editChannelMessage(input: {
@@ -2185,6 +2425,12 @@ export async function editChannelMessage(input: {
   channelId: string;
   messageId: string;
   content: string;
+  notificationContext?: {
+    senderProfile?: UserPublicProfile;
+    serverName?: string;
+    channelName?: string;
+    members?: Array<{ uid: string; username: string }>;
+  };
 }): Promise<void> {
   const clean = input.content.trim().slice(0, 2000);
   const mentions = extractMentions(clean);
@@ -2203,6 +2449,49 @@ export async function editChannelMessage(input: {
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+
+  const ctx = input.notificationContext;
+  if (ctx?.senderProfile && mentions.length > 0) {
+    const channelLabel = ctx.channelName ? `#${ctx.channelName}` : 'Kanal';
+    void (async () => {
+      try {
+        let memberList = ctx.members;
+        if (!memberList || memberList.length === 0) {
+          const snap = await getDocs(
+            query(collection(db, 'servers', input.serverId, 'members'), limit(100))
+          );
+          memberList = snap.docs.map((d) => {
+            const data = d.data() as { uid?: string; username?: string };
+            return { uid: data.uid || d.id, username: (data.username || '').toLowerCase() };
+          });
+        }
+        const mentionSet = new Set(mentions.map((m) => m.toLowerCase()));
+        const mentionsAll = mentionSet.has('everyone') || mentionSet.has('herkes');
+        const drafts: NotificationEmitDraft[] = [];
+        for (const member of memberList.slice(0, 100)) {
+          if (!member.uid || member.uid === ctx.senderProfile!.uid) continue;
+          const isExplicitMention =
+            mentionsAll || (member.username && mentionSet.has(member.username.toLowerCase()));
+          if (!isExplicitMention) continue;
+          drafts.push({
+            recipientUid: member.uid,
+            type: 'mention',
+            title: `${ctx.senderProfile!.displayName} senden bahsetti (${channelLabel})`,
+            body: clean,
+            dedupeParts: [input.messageId, 'edit_mention', member.uid],
+            serverId: input.serverId,
+            serverName: ctx.serverName,
+            channelId: input.channelId,
+            channelName: ctx.channelName,
+            messageId: input.messageId,
+          });
+        }
+        await dispatchNotifications(ctx.senderProfile!, drafts);
+      } catch {
+        // Ignore mention fanout failure on edit
+      }
+    })();
+  }
 }
 
 export async function sendThreadMessage(input: {
@@ -2211,6 +2500,12 @@ export async function sendThreadMessage(input: {
   messageId: string;
   profile: UserPublicProfile;
   content: string;
+  notificationContext?: {
+    serverName?: string;
+    channelName?: string;
+    parentAuthorUid?: string;
+    threadParticipantUids?: string[];
+  };
 }): Promise<void> {
   const replyId = `thr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const clean = input.content.trim().slice(0, 2000);
@@ -2257,6 +2552,31 @@ export async function sendThreadMessage(input: {
       OperationType.WRITE,
       `servers/${input.serverId}/channels/${input.channelId}/messages/${input.messageId}/threads/${replyId}`
     );
+  }
+
+  const ctx = input.notificationContext;
+  if (ctx) {
+    const channelLabel = ctx.channelName ? `#${ctx.channelName}` : 'Alt Konu';
+    const recipientSet = new Set<string>([
+      ...(ctx.parentAuthorUid ? [ctx.parentAuthorUid] : []),
+      ...(ctx.threadParticipantUids || []),
+    ]);
+    const drafts: NotificationEmitDraft[] = Array.from(recipientSet)
+      .filter((uid) => uid && uid !== input.profile.uid)
+      .slice(0, 50)
+      .map((recipientUid) => ({
+        recipientUid,
+        type: 'reply',
+        title: `${input.profile.displayName} alt konuya yanıt verdi`,
+        body: `${channelLabel}: ${clean}`,
+        dedupeParts: [replyId, recipientUid],
+        serverId: input.serverId,
+        serverName: ctx.serverName,
+        channelId: input.channelId,
+        channelName: ctx.channelName,
+        messageId: input.messageId,
+      }));
+    void dispatchNotifications(input.profile, drafts);
   }
 }
 
@@ -2512,6 +2832,20 @@ export async function sendDmMessage(input: {
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `dmThreads/${input.threadId}`);
   }
+
+  const dmRecipients = input.participantUids.filter((uid) => uid && uid !== input.profile.uid);
+  if (dmRecipients.length > 0) {
+    const drafts: NotificationEmitDraft[] = dmRecipients.map((recipientUid) => ({
+      recipientUid,
+      type: 'dm',
+      title: `${input.profile.displayName} sana mesaj gönderdi`,
+      body: threadPreview,
+      dedupeParts: [msgId, recipientUid],
+      dmThreadId: input.threadId,
+      messageId: msgId,
+    }));
+    void dispatchNotifications(input.profile, drafts);
+  }
 }
 
 export async function updateDmMessageReactions(input: {
@@ -2659,4 +2993,419 @@ export async function deleteMessageReminder(ownerUid: string, reminderId: string
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+// ============================================================================
+// REAL-TIME NOTIFICATIONS & WEB PUSH TOKENS
+// ============================================================================
+
+const VALID_NOTIFICATION_AVATARS = new Set<OrbitAvatarId>([
+  'eclipse',
+  'horizon',
+  'acoustics',
+  'monogram',
+]);
+
+export interface NotificationEmitDraft {
+  recipientUid: string;
+  type: OrbitNotificationType;
+  title: string;
+  body: string;
+  dedupeParts: Array<string | undefined | null>;
+  serverId?: string;
+  serverName?: string;
+  channelId?: string;
+  channelName?: string;
+  dmThreadId?: string;
+  messageId?: string;
+  emoji?: string;
+}
+
+export function buildPushTokenDocId(token: string): string {
+  return buildNotificationDedupeId('dm', ['tok', token]).replace(/^ntf_/, 'ptk_');
+}
+
+export async function upsertUserPushToken(input: {
+  uid: string;
+  token: string;
+  platform: OrbitPushPlatform;
+  userAgent: string;
+  permission: 'granted' | 'default' | 'denied';
+}): Promise<string> {
+  const cleanToken = input.token.trim().slice(0, 512);
+  if (cleanToken.length < 20) {
+    throw new Error('Geçersiz bildirim jetonu.');
+  }
+  const tokenId = buildPushTokenDocId(cleanToken);
+  const path = `users/${input.uid}/pushTokens/${tokenId}`;
+  const tokenRef = doc(db, 'users', input.uid, 'pushTokens', tokenId);
+  const cleanUa = input.userAgent.trim().slice(0, 240) || 'web-browser';
+  try {
+    const existing = await getDoc(tokenRef);
+    const now = serverTimestamp();
+    if (existing.exists()) {
+      await updateDoc(tokenRef, {
+        token: cleanToken,
+        platform: input.platform,
+        userAgent: cleanUa,
+        permission: input.permission,
+        updatedAt: now,
+      });
+    } else {
+      await setDoc(tokenRef, {
+        id: tokenId,
+        uid: input.uid,
+        token: cleanToken,
+        platform: input.platform,
+        userAgent: cleanUa,
+        permission: input.permission,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+    return tokenId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function removeUserPushToken(uid: string, tokenId: string): Promise<void> {
+  const path = `users/${uid}/pushTokens/${tokenId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'pushTokens', tokenId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function markUserNotificationRead(
+  uid: string,
+  notificationId: string,
+  read = true
+): Promise<void> {
+  const path = `users/${uid}/notifications/${notificationId}`;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'notifications', notificationId), {
+      read,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function markAllUserNotificationsRead(
+  uid: string,
+  unreadIds: string[]
+): Promise<void> {
+  const cleanIds = Array.from(new Set(unreadIds.filter(Boolean))).slice(0, 100);
+  if (cleanIds.length === 0) return;
+  const batch = writeBatch(db);
+  const now = serverTimestamp();
+  for (const id of cleanIds) {
+    batch.update(doc(db, 'users', uid, 'notifications', id), {
+      read: true,
+      updatedAt: now,
+    });
+  }
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/notifications`);
+  }
+}
+
+export async function deleteUserNotification(uid: string, notificationId: string): Promise<void> {
+  const path = `users/${uid}/notifications/${notificationId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'notifications', notificationId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function clearAllUserNotifications(
+  uid: string,
+  notificationIds: string[]
+): Promise<void> {
+  const cleanIds = Array.from(new Set(notificationIds.filter(Boolean))).slice(0, 100);
+  if (cleanIds.length === 0) return;
+  const batch = writeBatch(db);
+  for (const id of cleanIds) {
+    batch.delete(doc(db, 'users', uid, 'notifications', id));
+  }
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `users/${uid}/notifications`);
+  }
+}
+
+export async function dispatchNotifications(
+  sender: UserPublicProfile,
+  drafts: NotificationEmitDraft[],
+  options?: { skipPush?: boolean }
+): Promise<void> {
+  if (!sender.uid || drafts.length === 0) return;
+  const senderName = (sender.displayName || sender.username || 'Orbit Üyesi').trim().slice(0, 32);
+  const senderUsername = (sender.username || '').trim().slice(0, 24);
+  const senderAvatarId: OrbitAvatarId = VALID_NOTIFICATION_AVATARS.has(sender.avatarId)
+    ? sender.avatarId
+    : 'eclipse';
+  const senderCustomAvatarUrl = sanitizeRuleSafeImageUrl(sender.customAvatarUrl, 180000);
+
+  const uniqueMap = new Map<
+    string,
+    {
+      draft: NotificationEmitDraft;
+      id: string;
+      dedupeKey: string;
+      targetUrl: string;
+      title: string;
+      body: string;
+    }
+  >();
+
+  for (const draft of drafts) {
+    if (!draft.recipientUid || draft.recipientUid === sender.uid) continue;
+    const dedupeKey = buildNotificationDedupeId(draft.type, draft.dedupeParts);
+    const mapKey = `${draft.recipientUid}:${dedupeKey}`;
+    if (uniqueMap.has(mapKey)) continue;
+    const title = draft.title.trim().slice(0, 120) || 'Orbit Bildirimi';
+    const body = draft.body.trim().slice(0, 280) || 'Yeni bir etkinlik var.';
+    const targetUrl = buildNotificationTargetUrl({
+      type: draft.type,
+      dmThreadId: draft.dmThreadId,
+      serverId: draft.serverId,
+      channelId: draft.channelId,
+      messageId: draft.messageId,
+    }).slice(0, 240);
+    uniqueMap.set(mapKey, {
+      draft,
+      id: dedupeKey,
+      dedupeKey,
+      targetUrl,
+      title,
+      body,
+    });
+  }
+
+  const items = Array.from(uniqueMap.values());
+  if (items.length === 0) return;
+
+  await Promise.allSettled(
+    items.map(({ draft, id, dedupeKey, targetUrl, title, body }) => {
+      const now = serverTimestamp();
+      const docPayload: Record<string, unknown> = {
+        id,
+        recipientUid: draft.recipientUid,
+        senderUid: sender.uid,
+        senderName,
+        senderAvatarId,
+        type: draft.type,
+        title,
+        body,
+        dedupeKey,
+        read: false,
+        targetUrl,
+        createdAt: now,
+        updatedAt: now,
+      };
+      if (senderUsername) docPayload.senderUsername = senderUsername;
+      if (senderCustomAvatarUrl) docPayload.senderCustomAvatarUrl = senderCustomAvatarUrl;
+      if (draft.serverId) docPayload.serverId = sanitizeNotificationIdFragment(draft.serverId, 120);
+      if (draft.serverName) docPayload.serverName = draft.serverName.trim().slice(0, 48);
+      if (draft.channelId) docPayload.channelId = sanitizeNotificationIdFragment(draft.channelId, 120);
+      if (draft.channelName) docPayload.channelName = draft.channelName.trim().slice(0, 48);
+      if (draft.dmThreadId) docPayload.dmThreadId = sanitizeNotificationIdFragment(draft.dmThreadId, 120);
+      if (draft.messageId) docPayload.messageId = sanitizeNotificationIdFragment(draft.messageId, 120);
+      if (draft.emoji) docPayload.emoji = draft.emoji.trim().slice(0, 32);
+
+      return setDoc(doc(db, 'users', draft.recipientUid, 'notifications', id), docPayload);
+    })
+  );
+
+  if (options?.skipPush || typeof fetch === 'undefined') return;
+  try {
+    const idToken = await auth.currentUser?.getIdToken();
+    if (!idToken) return;
+
+    const pushGroups = new Map<
+      string,
+      {
+        recipientUids: string[];
+        type: OrbitNotificationType;
+        title: string;
+        body: string;
+        targetUrl: string;
+        dedupeKey: string;
+        serverId?: string;
+        channelId?: string;
+        dmThreadId?: string;
+        messageId?: string;
+      }
+    >();
+
+    for (const item of items) {
+      const groupKey = [
+        item.draft.type,
+        item.title,
+        item.body,
+        item.targetUrl,
+        item.draft.serverId || '',
+        item.draft.channelId || '',
+        item.draft.dmThreadId || '',
+        item.draft.messageId || '',
+      ].join('|');
+      const existing = pushGroups.get(groupKey);
+      if (existing) {
+        if (existing.recipientUids.length < 50) {
+          existing.recipientUids.push(item.draft.recipientUid);
+        }
+      } else {
+        pushGroups.set(groupKey, {
+          recipientUids: [item.draft.recipientUid],
+          type: item.draft.type,
+          title: item.title,
+          body: item.body,
+          targetUrl: item.targetUrl,
+          dedupeKey: item.dedupeKey,
+          serverId: item.draft.serverId,
+          channelId: item.draft.channelId,
+          dmThreadId: item.draft.dmThreadId,
+          messageId: item.draft.messageId,
+        });
+      }
+    }
+
+    await Promise.allSettled(
+      Array.from(pushGroups.values()).map((grp) =>
+        fetch('/api/notifications/push', {
+          method: 'POST',
+          keepalive: true,
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify(grp),
+        })
+      )
+    );
+  } catch {
+    // Non-blocking: Web Push relay failure must never impact UX
+  }
+}
+
+export async function notifyMessageReaction(input: {
+  sender: UserPublicProfile;
+  recipientUid: string;
+  messageId: string;
+  emoji: string;
+  messagePreview?: string;
+  serverId?: string;
+  serverName?: string;
+  channelId?: string;
+  channelName?: string;
+  dmThreadId?: string;
+}): Promise<void> {
+  if (!input.recipientUid || input.recipientUid === input.sender.uid) return;
+  const cleanPreview = (input.messagePreview || 'Mesaj').trim().slice(0, 90);
+  const locationPrefix = input.dmThreadId
+    ? 'Direkt Mesaj'
+    : input.channelName
+      ? `#${input.channelName}`
+      : 'Kanal';
+  await dispatchNotifications(input.sender, [
+    {
+      recipientUid: input.recipientUid,
+      type: 'reaction',
+      title: `${input.sender.displayName} mesajına ${input.emoji} tepkisi verdi`,
+      body: `${locationPrefix}: ${cleanPreview}`,
+      dedupeParts: [input.messageId, input.emoji, input.sender.uid, input.recipientUid],
+      serverId: input.serverId,
+      serverName: input.serverName,
+      channelId: input.channelId,
+      channelName: input.channelName,
+      dmThreadId: input.dmThreadId,
+      messageId: input.messageId,
+      emoji: input.emoji,
+    },
+  ]);
+}
+
+export async function notifyFriendAddedOrAccepted(input: {
+  sender: UserPublicProfile;
+  targetUid: string;
+}): Promise<void> {
+  if (!input.targetUid || input.targetUid === input.sender.uid) return;
+  let isAccept = false;
+  try {
+    const incomingSnap = await getDocs(
+      query(
+        collection(db, 'users', input.sender.uid, 'notifications'),
+        where('senderUid', '==', input.targetUid),
+        where('type', '==', 'friend_add'),
+        limit(1)
+      )
+    );
+    isAccept = !incomingSnap.empty;
+  } catch {
+    isAccept = false;
+  }
+
+  const notifType: OrbitNotificationType = isAccept ? 'friend_accept' : 'friend_add';
+  const title = isAccept
+    ? `${input.sender.displayName} arkadaşlık isteğini kabul etti`
+    : `${input.sender.displayName} seni arkadaş olarak ekledi`;
+  const body = isAccept
+    ? `@${input.sender.username} artık arkadaş listende. Hemen mesaj gönderebilirsin.`
+    : `@${input.sender.username} seni arkadaşlarına ekledi. Profilini incele veya sohbet başlat.`;
+
+  await dispatchNotifications(input.sender, [
+    {
+      recipientUid: input.targetUid,
+      type: notifType,
+      title,
+      body,
+      dedupeParts: [notifType, input.sender.uid, input.targetUid],
+    },
+  ]);
+}
+
+export async function sendVoiceCallNotification(input: {
+  sender: UserPublicProfile;
+  recipientUid: string;
+  dmThreadId?: string;
+  serverId?: string;
+  serverName?: string;
+  channelId?: string;
+  channelName?: string;
+  isVideo?: boolean;
+}): Promise<void> {
+  if (!input.recipientUid || input.recipientUid === input.sender.uid) return;
+  const callKind = input.isVideo ? 'Görüntülü Arama' : 'Sesli Arama';
+  const body = input.dmThreadId
+    ? `${input.sender.displayName} seni doğrudan ${callKind.toLowerCase()} ile arıyor.`
+    : `${input.sender.displayName} seni ${input.channelName || 'ses kanalına'} davet ediyor.`;
+  const timeWindow = String(Math.floor(Date.now() / 15_000));
+  await dispatchNotifications(input.sender, [
+    {
+      recipientUid: input.recipientUid,
+      type: 'voice_call',
+      title: `${callKind} · ${input.sender.displayName}`,
+      body,
+      dedupeParts: [
+        input.dmThreadId || input.channelId || 'call',
+        input.sender.uid,
+        input.recipientUid,
+        timeWindow,
+      ],
+      serverId: input.serverId,
+      serverName: input.serverName,
+      channelId: input.channelId,
+      channelName: input.channelName,
+      dmThreadId: input.dmThreadId,
+    },
+  ]);
+}
+
 

@@ -185,9 +185,17 @@ export interface OrbitUserSettings {
     formatText: string;
   };
   notifications: {
+    allDisabled?: boolean;
     pushEnabled: boolean;
     inAppNotifications: boolean;
     systemNotifications: boolean;
+    soundEnabled?: boolean;
+    dmMessages?: boolean;
+    groupMessages?: boolean;
+    replyNotifications?: boolean;
+    mentionNotifications?: boolean;
+    friendAlerts?: boolean;
+    adminAlerts?: boolean;
     integratePhoneCalls: boolean;
     reactionNotifications: 'all' | 'dm' | 'never';
     marketingEmails: boolean;
@@ -518,6 +526,57 @@ export interface BetaFeedbackItem {
   createdAt: Timestamp | null;
 }
 
+export type OrbitNotificationType =
+  | 'dm'
+  | 'channel_message'
+  | 'reply'
+  | 'reaction'
+  | 'friend_add'
+  | 'friend_accept'
+  | 'mention'
+  | 'announcement'
+  | 'event'
+  | 'voice_call'
+  | 'admin_notice';
+
+export interface OrbitNotificationItem {
+  id: string;
+  recipientUid: string;
+  senderUid: string;
+  senderName: string;
+  senderUsername?: string;
+  senderAvatarId: OrbitAvatarId;
+  senderCustomAvatarUrl?: string;
+  type: OrbitNotificationType;
+  title: string;
+  body: string;
+  dedupeKey: string;
+  read: boolean;
+  serverId?: string;
+  serverName?: string;
+  channelId?: string;
+  channelName?: string;
+  dmThreadId?: string;
+  messageId?: string;
+  emoji?: string;
+  targetUrl: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export type OrbitPushPlatform = 'web' | 'android_web' | 'desktop_web';
+
+export interface OrbitPushTokenRecord {
+  id: string;
+  uid: string;
+  token: string;
+  platform: OrbitPushPlatform;
+  userAgent: string;
+  permission: 'granted' | 'default' | 'denied';
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
 export type SafetyReportTargetType = 'message' | 'user' | 'server';
 
 export type SafetyReportCategory =
@@ -692,9 +751,17 @@ export function createDefaultOrbitSettings(uid: string): OrbitUserSettings {
       formatText: 'yazıyor...',
     },
     notifications: {
+      allDisabled: false,
       pushEnabled: false,
       inAppNotifications: true,
       systemNotifications: true,
+      soundEnabled: true,
+      dmMessages: true,
+      groupMessages: true,
+      replyNotifications: true,
+      mentionNotifications: true,
+      friendAlerts: true,
+      adminAlerts: true,
       integratePhoneCalls: true,
       reactionNotifications: 'all',
       marketingEmails: false,

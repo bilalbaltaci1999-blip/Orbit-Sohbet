@@ -225,6 +225,57 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidUserNotification(data, userId, notificationId) {
+      return data.keys().hasAll([
+          'id', 'recipientUid', 'senderUid', 'senderName', 'senderAvatarId',
+          'type', 'title', 'body', 'dedupeKey', 'read', 'targetUrl', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'recipientUid', 'senderUid', 'senderName', 'senderUsername',
+          'senderAvatarId', 'senderCustomAvatarUrl', 'type', 'title', 'body',
+          'dedupeKey', 'read', 'serverId', 'serverName', 'channelId', 'channelName',
+          'dmThreadId', 'messageId', 'emoji', 'targetUrl', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == notificationId && isValidId(data.id)
+        && data.recipientUid is string && data.recipientUid == userId && isValidId(data.recipientUid)
+        && data.senderUid is string && data.senderUid != userId && isValidId(data.senderUid)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 32
+        && (!('senderUsername' in data) || (data.senderUsername is string && data.senderUsername.size() <= 24))
+        && data.senderAvatarId is string && data.senderAvatarId in ['eclipse', 'horizon', 'acoustics', 'monogram']
+        && (!('senderCustomAvatarUrl' in data) || isValidImageUrlOrEmpty(data.senderCustomAvatarUrl, 180000))
+        && data.type is string && data.type in [
+          'dm', 'channel_message', 'reply', 'reaction', 'friend_add',
+          'friend_accept', 'mention', 'announcement', 'event', 'voice_call', 'admin_notice'
+        ]
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 280
+        && data.dedupeKey is string && data.dedupeKey.size() >= 4 && data.dedupeKey.size() <= 128
+        && data.read is bool
+        && (!('serverId' in data) || isValidId(data.serverId))
+        && (!('serverName' in data) || (data.serverName is string && data.serverName.size() <= 48))
+        && (!('channelId' in data) || isValidId(data.channelId))
+        && (!('channelName' in data) || (data.channelName is string && data.channelName.size() <= 48))
+        && (!('dmThreadId' in data) || isValidId(data.dmThreadId))
+        && (!('messageId' in data) || isValidId(data.messageId))
+        && (!('emoji' in data) || (data.emoji is string && data.emoji.size() <= 32))
+        && data.targetUrl is string && data.targetUrl.size() >= 1 && data.targetUrl.size() <= 240
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPushTokenRecord(data, userId, tokenId) {
+      return data.keys().hasAll(['id', 'uid', 'token', 'platform', 'userAgent', 'permission', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'uid', 'token', 'platform', 'userAgent', 'permission', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == tokenId && isValidId(data.id)
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid && isValidId(data.uid)
+        && data.token is string && data.token.size() >= 20 && data.token.size() <= 512
+        && data.platform is string && data.platform in ['web', 'android_web', 'desktop_web']
+        && data.userAgent is string && data.userAgent.size() <= 240
+        && data.permission is string && data.permission in ['granted', 'default', 'denied']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidJoinedServerRef(data, userId, serverId) {
       return data.keys().hasAll(['uid', 'serverId', 'name', 'initials', 'iconColor', 'template', 'role', 'joinedAt', 'updatedAt'])
         && data.keys().hasOnly([
@@ -815,6 +866,64 @@ service cloud.firestore {
           && incoming().updatedAt == request.time;
 
         allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(serverId);
+      }
+
+      // Owner-readable, sender-verified Real-Time Notifications
+      match /notifications/{notificationId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(notificationId);
+        allow list: if isOwner(userId) && resource.data.recipientUid == userId;
+
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(notificationId)
+          && userId != request.auth.uid
+          && isValidUserNotification(incoming(), userId, notificationId)
+          && incoming().senderUid == request.auth.uid
+          && incoming().read == false
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(notificationId)
+          && isValidUserNotification(incoming(), userId, notificationId)
+          && incoming().id == existing().id
+          && incoming().recipientUid == existing().recipientUid
+          && incoming().senderUid == existing().senderUid
+          && incoming().type == existing().type
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt']);
+
+        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(notificationId);
+      }
+
+      // Owner-only FCM Push Registration Tokens
+      match /pushTokens/{tokenId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(tokenId);
+        allow list: if isOwner(userId) && resource.data.uid == userId;
+
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(tokenId)
+          && isValidPushTokenRecord(incoming(), userId, tokenId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(tokenId)
+          && isValidPushTokenRecord(incoming(), userId, tokenId)
+          && incoming().id == existing().id
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['token', 'platform', 'userAgent', 'permission', 'updatedAt']);
+
+        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(tokenId);
       }
     }
 

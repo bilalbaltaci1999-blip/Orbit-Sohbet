@@ -38,6 +38,7 @@ import {
   MicOff,
   MonitorUp,
   Pencil,
+  PhoneCall,
   PhoneOff,
   Pin,
   Plus,
@@ -46,12 +47,14 @@ import {
   Search,
   Send,
   Settings,
+  ShieldCheck,
   SmilePlus,
   Spool,
   Star,
   Trash2,
   UserPlus,
   Users,
+  Video,
   Volume2,
   X,
 } from 'lucide-react';
@@ -76,9 +79,11 @@ import {
   deleteUserBookmark,
   editChannelMessage,
   editDmMessage,
+  notifyMessageReaction,
   saveUserBookmark,
   sendChannelMessage,
   sendDmMessage,
+  sendVoiceCallNotification,
   updateChannelMessageActions,
   updateDmMessageReactions,
   type MessageAttachmentInput,
@@ -812,6 +817,7 @@ function MessageRow({
 export function ChannelStage({
   profile,
   serverId,
+  serverName,
   channel,
   dmThread,
   members,
@@ -861,6 +867,7 @@ export function ChannelStage({
 }: {
   profile: UserPublicProfile;
   serverId: string | null;
+  serverName?: string;
   channel: ServerChannelItem | null;
   dmThread: DmThreadItem | null;
   members: ServerMemberItem[];
@@ -914,6 +921,7 @@ export function ChannelStage({
   const [messagesLoading, setMessagesLoading] = useState(true);
   const [composerText, setComposerText] = useState('');
   const [markSpoiler, setMarkSpoiler] = useState(false);
+  const [markAdminNotice, setMarkAdminNotice] = useState(false);
   const [replyTo, setReplyTo] = useState<ChannelMessageItem | null>(null);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editingDraft, setEditingDraft] = useState('');
@@ -1187,6 +1195,8 @@ export function ChannelStage({
     setPickerMode('closed');
     setReactionTargetMsg(null);
     setPendingAttachment(null);
+    setMarkSpoiler(false);
+    setMarkAdminNotice(false);
     setReplyTo(null);
     setContextMessage(null);
     setEditingDoubleTapEmoji(false);
@@ -1252,6 +1262,12 @@ export function ChannelStage({
           channelId: channel.id,
           messageId: msg.id,
           content: clean,
+          notificationContext: {
+            senderProfile: profile,
+            serverName,
+            channelName: channel.name,
+            members: members.map((m) => ({ uid: m.uid, username: m.username })),
+          },
         });
       }
     } catch {
@@ -1319,6 +1335,9 @@ export function ChannelStage({
     }
 
     const currentSpoiler = markSpoiler;
+    const currentAdminNotice =
+      Boolean(markAdminNotice && canManageMessages) ||
+      Boolean(canManageMessages && channel?.type === 'rules');
     const currentReply = replyTo;
 
     if (dmThread) {
@@ -1342,6 +1361,14 @@ export function ChannelStage({
           : undefined,
         isSpoiler: currentSpoiler,
         attachment: attachmentToSend,
+        notificationContext: {
+          serverName,
+          channelName: channel.name,
+          channelType: channel.type,
+          replyTargetAuthorUid: currentReply?.authorUid,
+          members: members.map((m) => ({ uid: m.uid, username: m.username })),
+          isAdminNotice: currentAdminNotice,
+        },
       });
       if (slowmodeSeconds > 0) {
         const nowMs = Date.now();
@@ -1372,6 +1399,7 @@ export function ChannelStage({
     }
 
     const prevSpoiler = markSpoiler;
+    const prevAdminNotice = markAdminNotice;
     const prevReply = replyTo;
 
     isSendingRef.current = true;
@@ -1380,6 +1408,7 @@ export function ChannelStage({
     if (draftKey) clearDraft(draftKey);
     setPendingAttachment(null);
     setMarkSpoiler(false);
+    setMarkAdminNotice(false);
     setReplyTo(null);
     setPickerMode('closed');
     setPlusMenuOpen(false);
@@ -1391,6 +1420,7 @@ export function ChannelStage({
       if (draftKey && raw) saveDraft(draftKey, raw);
       if (currentAttachment) setPendingAttachment(currentAttachment);
       setMarkSpoiler(prevSpoiler);
+      setMarkAdminNotice(prevAdminNotice);
       setReplyTo(prevReply);
       if (!(err instanceof Error && err.message === 'slowmode_active')) {
         onToast?.('Mesaj gönderilemedi, içeriğin korundu.');
@@ -1475,6 +1505,7 @@ export function ChannelStage({
 
   const handleToggleChannelReaction = async (msg: ChannelMessageItem, emoji: string) => {
     if (!serverId || !channel) return;
+    const hadReacted = Boolean(msg.reactionUsers?.[emoji]?.includes(profile.uid));
     const toggled = toggleMessageReaction(msg.reactions, msg.reactionUsers, emoji, profile.uid);
     try {
       await updateChannelMessageActions({
@@ -1484,6 +1515,19 @@ export function ChannelStage({
         reactions: toggled.reactions,
         reactionUsers: toggled.reactionUsers,
       });
+      if (!hadReacted && msg.authorUid !== profile.uid) {
+        void notifyMessageReaction({
+          sender: profile,
+          recipientUid: msg.authorUid,
+          messageId: msg.id,
+          emoji,
+          messagePreview: msg.content || msg.attachmentName || 'Medya eki',
+          serverId,
+          serverName,
+          channelId: channel.id,
+          channelName: channel.name,
+        });
+      }
     } catch {
       onToast?.('Tepki güncellenemedi.');
     }
@@ -1491,6 +1535,7 @@ export function ChannelStage({
 
   const handleToggleDmReaction = async (msg: DmMessageItem, emoji: string) => {
     if (!dmThread) return;
+    const hadReacted = Boolean(msg.reactionUsers?.[emoji]?.includes(profile.uid));
     const toggled = toggleMessageReaction(msg.reactions, msg.reactionUsers, emoji, profile.uid);
     try {
       await updateDmMessageReactions({
@@ -1499,6 +1544,16 @@ export function ChannelStage({
         reactions: toggled.reactions,
         reactionUsers: toggled.reactionUsers,
       });
+      if (!hadReacted && msg.authorUid !== profile.uid) {
+        void notifyMessageReaction({
+          sender: profile,
+          recipientUid: msg.authorUid,
+          messageId: msg.id,
+          emoji,
+          messagePreview: msg.content || msg.attachmentName || 'Medya eki',
+          dmThreadId: dmThread.id,
+        });
+      }
     } catch {
       onToast?.('Tepki güncellenemedi.');
     }
@@ -1966,6 +2021,8 @@ export function ChannelStage({
       : undefined;
     try {
       if (target.type === 'channel' && target.serverId && target.channelId) {
+        const targetSrv = allJoinedServers.find((s) => s.serverId === target.serverId);
+        const targetCh = forwardChannels.find((c) => c.id === target.channelId);
         await sendChannelMessage({
           serverId: target.serverId,
           channelId: target.channelId,
@@ -1974,6 +2031,11 @@ export function ChannelStage({
           forwardedFrom: `${forwardMsg.authorName} · ${sourceLabel}`,
           isSpoiler: forwardMsg.isSpoiler,
           attachment: attachmentInput,
+          notificationContext: {
+            serverName: targetSrv?.name,
+            channelName: targetCh?.name,
+            channelType: targetCh?.type,
+          },
         });
       } else if (target.type === 'dm' && target.dmThread) {
         await sendDmMessage({
@@ -2531,6 +2593,37 @@ export function ChannelStage({
           </div>
 
           <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+            {dmThread && peerMeta && peerUid && (
+              <>
+                <IconButton
+                  icon={PhoneCall}
+                  label="Sesli Arama Bildirimi Gönder"
+                  size="sm"
+                  onClick={() => {
+                    void sendVoiceCallNotification({
+                      sender: profile,
+                      recipientUid: peerUid,
+                      dmThreadId: dmThread.id,
+                    });
+                    onToast?.(`${peerMeta.displayName} kullanıcısına sesli arama bildirimi gönderildi.`);
+                  }}
+                />
+                <IconButton
+                  icon={Video}
+                  label="Görüntülü Arama Bildirimi Gönder"
+                  size="sm"
+                  onClick={() => {
+                    void sendVoiceCallNotification({
+                      sender: profile,
+                      recipientUid: peerUid,
+                      dmThreadId: dmThread.id,
+                      isVideo: true,
+                    });
+                    onToast?.(`${peerMeta.displayName} kullanıcısına görüntülü arama bildirimi gönderildi.`);
+                  }}
+                />
+              </>
+            )}
             {onOpenBookmarksDrawer && (
               <IconButton
                 icon={Bookmark}
@@ -3180,6 +3273,30 @@ export function ChannelStage({
                     </span>
                   )}
                 </button>
+                {!dmThread && canManageMessages && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMarkAdminNotice((v) => !v);
+                      setPlusMenuOpen(false);
+                    }}
+                    className="w-full min-h-[44px] sm:min-h-[36px] px-3 py-2 rounded-[var(--orb-radius-md)] text-left text-xs font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Icon
+                        icon={ShieldCheck}
+                        size="xs"
+                        tone={markAdminNotice ? 'warning' : 'muted'}
+                      />
+                      <span>Yönetici Duyurusu</span>
+                    </span>
+                    {markAdminNotice && (
+                      <span className="text-[10px] text-[var(--orb-warning-text)] font-bold">
+                        AÇIK
+                      </span>
+                    )}
+                  </button>
+                )}
               </div>
             )}
 
@@ -3976,7 +4093,9 @@ export function ChannelStage({
         {activeThreadMessage && serverId && channel && (
           <ThreadDrawer
             serverId={serverId}
+            serverName={serverName}
             channelId={channel.id}
+            channelName={channel.name}
             parentMessage={activeThreadMessage}
             profile={profile}
             canSendMessages={canSendMessages}

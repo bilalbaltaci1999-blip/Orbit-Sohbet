@@ -52,6 +52,8 @@ import {
 } from '../../design-system';
 import { db } from '../../lib/firebase';
 import {
+  notifyFriendAddedOrAccepted,
+  sendVoiceCallNotification,
   updateOrbitStatus,
   updateUserEconomyOrCosmetic,
   upsertPersonalNote,
@@ -636,6 +638,12 @@ export function UserProfileSheet({
       blocked: next.blocked,
       isFriend: next.isFriend,
     });
+    if (patch.isFriend === true && !noteState.isFriend) {
+      void notifyFriendAddedOrAccepted({
+        sender: viewer,
+        targetUid: targetUser.uid,
+      });
+    }
     if (feedback) flashNotice(feedback);
   };
 
@@ -1198,6 +1206,13 @@ export function UserProfileSheet({
                 tone="secondary"
                 size="md"
                 onClick={() => {
+                  const sorted = [viewer.uid, targetUser.uid].sort();
+                  const dmThreadId = `dm-${sorted[0].slice(0, 12)}-${sorted[1].slice(0, 12)}`;
+                  void sendVoiceCallNotification({
+                    sender: viewer,
+                    recipientUid: targetUser.uid,
+                    dmThreadId,
+                  });
                   onClose();
                   onStartDm(targetUser);
                 }}

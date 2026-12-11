@@ -3334,17 +3334,23 @@ export function ChannelSettingsModal({
 export function QuickCreateEntityModal({
   mode,
   serverId,
+  serverName,
   categories,
   defaultCategoryId,
   userUid,
+  senderProfile,
+  memberUids,
   onCreatedChannel,
   onClose,
 }: {
   mode: 'channel' | 'category' | 'event' | null;
   serverId: string;
+  serverName?: string;
   categories: ServerCategoryItem[];
   defaultCategoryId: string;
   userUid: string;
+  senderProfile?: UserPublicProfile;
+  memberUids?: string[];
   onCreatedChannel?: (channelId: string) => void;
   onClose: () => void;
 }) {
@@ -3444,6 +3450,13 @@ export function QuickCreateEntityModal({
           locationLabel: 'Sesli Sohbet',
           startsAtLabel: startsAt,
           createdBy: userUid,
+          notificationContext: senderProfile
+            ? {
+                serverName,
+                senderProfile,
+                memberUids,
+              }
+            : undefined,
         });
       }
       onClose();
