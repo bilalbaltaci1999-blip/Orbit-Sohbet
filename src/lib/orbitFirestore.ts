@@ -14,7 +14,7 @@ import {
   writeBatch,
   increment,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebase';
+import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import {
   createDefaultOrbitSettings,
   getServerTemplatePreset,
@@ -285,12 +285,14 @@ export interface UpdateOrbitProfileInput {
   customStatusExpiresAtMs?: number;
   boardNote?: string;
   connections?: UserConnectionItem[];
+  showBadges?: boolean;
 }
 
 export async function updateOrbitProfile(input: UpdateOrbitProfileInput): Promise<void> {
   const userRef = doc(db, 'users', input.uid);
+  const cleanDisplayName = input.displayName.trim().slice(0, 32);
   const payload: Record<string, unknown> = {
-    displayName: input.displayName.trim().slice(0, 32),
+    displayName: cleanDisplayName.length >= 2 ? cleanDisplayName : 'Orbit Üyesi',
     avatarId: input.avatarId,
     status: input.status,
     bio: input.bio.trim().slice(0, 160),
@@ -322,6 +324,34 @@ export async function updateOrbitProfile(input: UpdateOrbitProfileInput): Promis
   }
   if (input.boardNote !== undefined) payload.boardNote = input.boardNote.trim().slice(0, 200);
   if (input.connections !== undefined) payload.connections = input.connections.slice(0, 8);
+  if (input.showBadges !== undefined) payload.showBadges = Boolean(input.showBadges);
+
+  const buildCoreFallback = (): Record<string, unknown> => ({
+    displayName: payload.displayName,
+    avatarId: payload.avatarId,
+    status: payload.status,
+    bio: payload.bio,
+    ...(payload.pronouns !== undefined ? { pronouns: payload.pronouns } : {}),
+    ...(payload.bannerStyle !== undefined ? { bannerStyle: payload.bannerStyle } : {}),
+    ...(payload.avatarFrame !== undefined ? { avatarFrame: payload.avatarFrame } : {}),
+    updatedAt: serverTimestamp(),
+  });
+
+  const buildLegacyExtendedFallback = (): Record<string, unknown> => ({
+    ...buildCoreFallback(),
+    ...(payload.customAvatarUrl !== undefined ? { customAvatarUrl: payload.customAvatarUrl } : {}),
+    ...(payload.customBannerUrl !== undefined ? { customBannerUrl: payload.customBannerUrl } : {}),
+    ...(payload.nameplateStyle !== undefined ? { nameplateStyle: payload.nameplateStyle } : {}),
+    ...(payload.profileEffect !== undefined ? { profileEffect: payload.profileEffect } : {}),
+    ...(payload.avatarDecoration !== undefined ? { avatarDecoration: payload.avatarDecoration } : {}),
+    ...(payload.customStatus !== undefined ? { customStatus: payload.customStatus } : {}),
+    ...(payload.customStatusEmoji !== undefined ? { customStatusEmoji: payload.customStatusEmoji } : {}),
+    ...(payload.customStatusExpiresAtMs !== undefined
+      ? { customStatusExpiresAtMs: payload.customStatusExpiresAtMs }
+      : {}),
+    ...(payload.boardNote !== undefined ? { boardNote: payload.boardNote } : {}),
+    ...(payload.connections !== undefined ? { connections: payload.connections } : {}),
+  });
 
   if (input.nextUsername === input.currentUsername) {
     try {
@@ -330,31 +360,30 @@ export async function updateOrbitProfile(input: UpdateOrbitProfileInput): Promis
     } catch (error) {
       if (isPermissionDeniedError(error)) {
         try {
-          const fallbackPayload: Record<string, unknown> = {
-            displayName: payload.displayName,
-            avatarId: payload.avatarId,
-            status: payload.status,
-            bio: payload.bio,
-            updatedAt: serverTimestamp(),
-          };
-          if (payload.customAvatarUrl !== undefined) fallbackPayload.customAvatarUrl = payload.customAvatarUrl;
-          if (payload.customBannerUrl !== undefined) fallbackPayload.customBannerUrl = payload.customBannerUrl;
-          if (payload.pronouns !== undefined) fallbackPayload.pronouns = payload.pronouns;
-          if (payload.bannerStyle !== undefined) fallbackPayload.bannerStyle = payload.bannerStyle;
-          if (payload.avatarFrame !== undefined) fallbackPayload.avatarFrame = payload.avatarFrame;
-          if (payload.nameplateStyle !== undefined) fallbackPayload.nameplateStyle = payload.nameplateStyle;
-          if (payload.profileEffect !== undefined) fallbackPayload.profileEffect = payload.profileEffect;
-          if (payload.avatarDecoration !== undefined) fallbackPayload.avatarDecoration = payload.avatarDecoration;
-          if (payload.customStatus !== undefined) fallbackPayload.customStatus = payload.customStatus;
-          if (payload.customStatusEmoji !== undefined) fallbackPayload.customStatusEmoji = payload.customStatusEmoji;
-          if (payload.customStatusExpiresAtMs !== undefined) fallbackPayload.customStatusExpiresAtMs = payload.customStatusExpiresAtMs;
-          if (payload.boardNote !== undefined) fallbackPayload.boardNote = payload.boardNote;
-          if (payload.connections !== undefined) fallbackPayload.connections = payload.connections;
-          await updateDoc(userRef, fallbackPayload);
+          if (auth.currentUser) {
+            await auth.currentUser.getIdToken(true).catch(() => {});
+          }
+          await updateDoc(userRef, payload);
           await propagateOrbitStatusToSpaces(input.uid, input.status);
           return;
-        } catch (fallbackErr) {
-          handleFirestoreError(fallbackErr, OperationType.UPDATE, `users/${input.uid}`);
+        } catch {
+          // Proceed to schema-safe fallback payloads
+        }
+        try {
+          await updateDoc(userRef, buildLegacyExtendedFallback());
+          await propagateOrbitStatusToSpaces(input.uid, input.status);
+          return;
+        } catch (extErr) {
+          if (isPermissionDeniedError(extErr)) {
+            try {
+              await updateDoc(userRef, buildCoreFallback());
+              await propagateOrbitStatusToSpaces(input.uid, input.status);
+              return;
+            } catch (coreErr) {
+              handleFirestoreError(coreErr, OperationType.UPDATE, `users/${input.uid}`);
+            }
+          }
+          handleFirestoreError(extErr, OperationType.UPDATE, `users/${input.uid}`);
         }
       }
       handleFirestoreError(error, OperationType.UPDATE, `users/${input.uid}`);
@@ -363,17 +392,28 @@ export async function updateOrbitProfile(input: UpdateOrbitProfileInput): Promis
   }
 
   const commitUsernameBatch = async (profileFields: Record<string, unknown>) => {
-    const batch = writeBatch(db);
-    const now = serverTimestamp();
     const newUsernameRef = doc(db, 'usernames', input.nextUsername);
     const oldUsernameRef = doc(db, 'usernames', input.currentUsername);
+    let hasOldUsernameClaim = false;
+    if (input.currentUsername) {
+      try {
+        const oldSnap = await getDoc(oldUsernameRef);
+        hasOldUsernameClaim = oldSnap.exists() && oldSnap.data()?.uid === input.uid;
+      } catch {
+        hasOldUsernameClaim = false;
+      }
+    }
 
+    const batch = writeBatch(db);
+    const now = serverTimestamp();
     batch.set(newUsernameRef, {
       uid: input.uid,
       username: input.nextUsername,
       createdAt: now,
     });
-    batch.delete(oldUsernameRef);
+    if (hasOldUsernameClaim) {
+      batch.delete(oldUsernameRef);
+    }
     batch.update(userRef, {
       ...profileFields,
       username: input.nextUsername,
@@ -388,19 +428,20 @@ export async function updateOrbitProfile(input: UpdateOrbitProfileInput): Promis
   } catch (error) {
     if (isPermissionDeniedError(error)) {
       try {
-        await commitUsernameBatch({
-          displayName: payload.displayName,
-          avatarId: payload.avatarId,
-          status: payload.status,
-          bio: payload.bio,
-          ...(payload.pronouns !== undefined ? { pronouns: payload.pronouns } : {}),
-          ...(payload.bannerStyle !== undefined ? { bannerStyle: payload.bannerStyle } : {}),
-          ...(payload.avatarFrame !== undefined ? { avatarFrame: payload.avatarFrame } : {}),
-        });
+        if (auth.currentUser) {
+          await auth.currentUser.getIdToken(true).catch(() => {});
+        }
+        await commitUsernameBatch(buildLegacyExtendedFallback());
         await propagateOrbitStatusToSpaces(input.uid, input.status);
         return;
-      } catch (fallbackErr) {
-        handleFirestoreError(fallbackErr, OperationType.WRITE, `users/${input.uid}`);
+      } catch {
+        try {
+          await commitUsernameBatch(buildCoreFallback());
+          await propagateOrbitStatusToSpaces(input.uid, input.status);
+          return;
+        } catch (fallbackErr) {
+          handleFirestoreError(fallbackErr, OperationType.WRITE, `users/${input.uid}`);
+        }
       }
     }
     handleFirestoreError(error, OperationType.WRITE, `users/${input.uid}`);
@@ -584,27 +625,49 @@ export async function updateServerMemberProfile(input: {
     await updateDoc(memberRef, fullPayload);
   } catch (error) {
     if (isPermissionDeniedError(error)) {
+      const legacyPayload = {
+        nickname: fullPayload.nickname,
+        serverBio: fullPayload.serverBio,
+        ...(input.serverPronouns !== undefined
+          ? { serverPronouns: input.serverPronouns.trim().slice(0, 32) }
+          : {}),
+        ...(input.serverBannerStyle !== undefined
+          ? { serverBannerStyle: input.serverBannerStyle.slice(0, 32) }
+          : {}),
+        ...(input.serverNameplate !== undefined
+          ? { serverNameplate: input.serverNameplate.slice(0, 32) }
+          : {}),
+        ...(input.serverAvatarId ? { serverAvatarId: input.serverAvatarId } : {}),
+        ...(input.avatarFrame ? { avatarFrame: input.avatarFrame.slice(0, 32) } : {}),
+        ...(input.avatarDecoration !== undefined
+          ? { avatarDecoration: input.avatarDecoration.slice(0, 32) }
+          : {}),
+      };
       try {
-        await updateDoc(memberRef, {
-          nickname: fullPayload.nickname,
-          serverBio: fullPayload.serverBio,
-          ...(input.serverPronouns !== undefined
-            ? { serverPronouns: input.serverPronouns.trim().slice(0, 32) }
-            : {}),
-          ...(input.serverBannerStyle !== undefined
-            ? { serverBannerStyle: input.serverBannerStyle.slice(0, 32) }
-            : {}),
-          ...(input.serverNameplate !== undefined
-            ? { serverNameplate: input.serverNameplate.slice(0, 32) }
-            : {}),
-          ...(input.serverAvatarId ? { serverAvatarId: input.serverAvatarId } : {}),
-          ...(input.avatarFrame ? { avatarFrame: input.avatarFrame.slice(0, 32) } : {}),
-          ...(input.avatarDecoration !== undefined
-            ? { avatarDecoration: input.avatarDecoration.slice(0, 32) }
-            : {}),
-        });
+        if (auth.currentUser) {
+          await auth.currentUser.getIdToken(true).catch(() => {});
+        }
+        await updateDoc(memberRef, fullPayload);
+        return;
+      } catch {
+        // Proceed to legacy/core server member fallback
+      }
+      try {
+        await updateDoc(memberRef, legacyPayload);
         return;
       } catch (fallbackErr) {
+        if (isPermissionDeniedError(fallbackErr)) {
+          try {
+            await updateDoc(memberRef, {
+              nickname: fullPayload.nickname,
+              serverBio: fullPayload.serverBio,
+              ...(input.avatarFrame ? { avatarFrame: input.avatarFrame.slice(0, 32) } : {}),
+            });
+            return;
+          } catch (coreErr) {
+            handleFirestoreError(coreErr, OperationType.UPDATE, path);
+          }
+        }
         handleFirestoreError(fallbackErr, OperationType.UPDATE, path);
       }
     }
