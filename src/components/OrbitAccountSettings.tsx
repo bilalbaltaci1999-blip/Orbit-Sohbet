@@ -59,13 +59,11 @@ import {
   checkUsernameAvailable,
   deleteOrbitAccountData,
   updateOrbitProfile,
-  updateOrbitStatus,
   updatePrivateBirthDate,
   updateUserEconomyOrCosmetic,
 } from '../lib/orbitFirestore';
 import {
   ORBIT_STATUS_META,
-  type OrbitPresenceStatus,
   type OrbitPrivacySettings,
   type UserPrivateAccount,
   type UserPublicProfile,
@@ -192,7 +190,6 @@ export function OrbitMyAccountView({
     (privateAccount?.birthDate || '2000-01-01').slice(0, 4)
   );
   const [fieldSaving, setFieldSaving] = useState(false);
-  const [statusSaving, setStatusSaving] = useState(false);
   const [fieldNotice, setFieldNotice] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -922,39 +919,7 @@ export function OrbitMyAccountView({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <div className="w-40">
-              <Select
-                size="sm"
-                aria-label="Çevrimiçi durumunu seç"
-                disabled={statusSaving}
-                value={profile.status}
-                onChange={(e) => {
-                  const nextStatus = e.target.value as OrbitPresenceStatus;
-                  setStatusSaving(true);
-                  void updateOrbitStatus(profile.uid, nextStatus)
-                    .then(() => {
-                      setFieldNotice({
-                        type: 'success',
-                        text: `Çevrimiçi durumun "${ORBIT_STATUS_META[nextStatus].label}" olarak güncellendi.`,
-                      });
-                    })
-                    .catch(() => {
-                      setFieldNotice({
-                        type: 'error',
-                        text: 'Çevrimiçi durumu güncellenemedi.',
-                      });
-                    })
-                    .finally(() => setStatusSaving(false));
-                }}
-                options={[
-                  { value: 'online', label: 'Çevrimiçi' },
-                  { value: 'idle', label: 'Boşta' },
-                  { value: 'dnd', label: 'Rahatsız Etmeyin' },
-                  { value: 'offline', label: 'Görünmez' },
-                ]}
-              />
-            </div>
+          <div className="flex items-center gap-2 shrink-0">
             <Button
               variant="secondary"
               size="sm"
