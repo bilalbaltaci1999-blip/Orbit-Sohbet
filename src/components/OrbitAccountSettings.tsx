@@ -59,10 +59,13 @@ import {
   checkUsernameAvailable,
   deleteOrbitAccountData,
   updateOrbitProfile,
+  updateOrbitStatus,
   updatePrivateBirthDate,
   updateUserEconomyOrCosmetic,
 } from '../lib/orbitFirestore';
 import {
+  ORBIT_STATUS_META,
+  type OrbitPresenceStatus,
   type OrbitPrivacySettings,
   type UserPrivateAccount,
   type UserPublicProfile,
@@ -189,6 +192,7 @@ export function OrbitMyAccountView({
     (privateAccount?.birthDate || '2000-01-01').slice(0, 4)
   );
   const [fieldSaving, setFieldSaving] = useState(false);
+  const [statusSaving, setStatusSaving] = useState(false);
   const [fieldNotice, setFieldNotice] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -890,7 +894,7 @@ export function OrbitMyAccountView({
         </div>
         <div className="px-4 sm:px-5 pb-4 -mt-8 relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div className="flex items-end gap-3.5 min-w-0">
-            <div className="rounded-[var(--orb-radius-xl)] p-1 bg-[var(--orb-bg-primary)] shadow-[var(--orb-shadow-2)] shrink-0">
+            <div className="relative rounded-[var(--orb-radius-xl)] p-1 bg-[var(--orb-bg-primary)] shadow-[var(--orb-shadow-2)] shrink-0">
               <OrbitAvatar
                 avatarId={profile.avatarId}
                 customUrl={profile.customAvatarUrl}
@@ -898,6 +902,13 @@ export function OrbitMyAccountView({
                 size="lg"
                 frame={profile.avatarFrame}
                 decoration={profile.avatarDecoration}
+              />
+              <span
+                title={ORBIT_STATUS_META[profile.status].label}
+                aria-label={`Durum: ${ORBIT_STATUS_META[profile.status].label}`}
+                className={`absolute bottom-1 right-1 w-3.5 h-3.5 rounded-full border-2 border-[var(--orb-bg-primary)] ${
+                  ORBIT_STATUS_META[profile.status].dotClass
+                }`}
               />
             </div>
             <div className="pb-0.5 min-w-0 space-y-0.5">
@@ -911,7 +922,39 @@ export function OrbitMyAccountView({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="w-40">
+              <Select
+                size="sm"
+                aria-label="Çevrimiçi durumunu seç"
+                disabled={statusSaving}
+                value={profile.status}
+                onChange={(e) => {
+                  const nextStatus = e.target.value as OrbitPresenceStatus;
+                  setStatusSaving(true);
+                  void updateOrbitStatus(profile.uid, nextStatus)
+                    .then(() => {
+                      setFieldNotice({
+                        type: 'success',
+                        text: `Çevrimiçi durumun "${ORBIT_STATUS_META[nextStatus].label}" olarak güncellendi.`,
+                      });
+                    })
+                    .catch(() => {
+                      setFieldNotice({
+                        type: 'error',
+                        text: 'Çevrimiçi durumu güncellenemedi.',
+                      });
+                    })
+                    .finally(() => setStatusSaving(false));
+                }}
+                options={[
+                  { value: 'online', label: 'Çevrimiçi' },
+                  { value: 'idle', label: 'Boşta' },
+                  { value: 'dnd', label: 'Rahatsız Etmeyin' },
+                  { value: 'offline', label: 'Görünmez' },
+                ]}
+              />
+            </div>
             <Button
               variant="secondary"
               size="sm"

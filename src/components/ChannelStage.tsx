@@ -98,6 +98,7 @@ import {
   type DmMessageItem,
   type DmThreadItem,
   type JoinedServerRef,
+  type OrbitPresenceStatus,
   type ServerChannelItem,
   type ServerEmojiItem,
   type ServerMemberItem,
@@ -205,6 +206,7 @@ function MessageRow({
   onCancelEdit,
   authorColor,
   authorCustomAvatarUrl,
+  authorStatus,
   spoilerHidden,
   authorHidden,
   onRevealAuthorHidden,
@@ -249,6 +251,7 @@ function MessageRow({
   onCancelEdit: () => void;
   authorColor?: string;
   authorCustomAvatarUrl?: string;
+  authorStatus?: OrbitPresenceStatus;
   spoilerHidden: boolean;
   authorHidden: boolean;
   onRevealAuthorHidden: () => void;
@@ -401,12 +404,22 @@ function MessageRow({
           {isOrbitSystemOrBot ? (
             <OrbitBotAvatar size="md" />
           ) : (
-            <OrbitAvatar
-              avatarId={msg.authorAvatarId}
-              customUrl={authorCustomAvatarUrl}
-              displayName={msg.authorName}
-              size="md"
-            />
+            <span className="relative inline-flex">
+              <OrbitAvatar
+                avatarId={msg.authorAvatarId}
+                customUrl={authorCustomAvatarUrl}
+                displayName={msg.authorName}
+                size="md"
+              />
+              {authorStatus && (
+                <span
+                  title={ORBIT_STATUS_META[authorStatus].label}
+                  className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-[var(--orb-bg-primary)] ${
+                    ORBIT_STATUS_META[authorStatus].dotClass
+                  }`}
+                />
+              )}
+            </span>
           )}
         </button>
       )}
@@ -1648,6 +1661,18 @@ export function ChannelStage({
                             size="lg"
                             frame={m.avatarFrame}
                           />
+                          {(() => {
+                            const participantStatus: OrbitPresenceStatus =
+                              m.uid === profile.uid ? profile.status : m.status || 'online';
+                            return (
+                              <span
+                                title={ORBIT_STATUS_META[participantStatus].label}
+                                className={`absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full border-2 border-[var(--orb-bg-surface)] ${
+                                  ORBIT_STATUS_META[participantStatus].dotClass
+                                }`}
+                              />
+                            );
+                          })()}
                         </div>
                         <div className="text-center min-w-0 w-full">
                           <p className="text-xs font-semibold text-[var(--orb-text-primary)] truncate">
@@ -2439,32 +2464,40 @@ export function ChannelStage({
               />
             )}
 
-            {dmThread && peerMeta ? (
-              <>
-                <OrbitAvatar
-                  avatarId={peerMeta.avatarId}
-                  customUrl={peerMeta.customAvatarUrl}
-                  displayName={peerMeta.displayName}
-                  size="xs"
-                  frame={peerMeta.avatarFrame}
-                />
-                <button
-                  type="button"
-                  onClick={() => peerUid && onOpenUserProfile(peerUid)}
-                  className="text-sm font-bold text-[var(--orb-text-primary)] truncate hover:underline cursor-pointer"
-                >
-                  {peerMeta.displayName}
-                </button>
-                <span
-                  className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                    ORBIT_STATUS_META[peerMeta.status || 'online'].dotClass
-                  }`}
-                />
-                <span className="text-xs text-[var(--orb-text-muted)] truncate hidden sm:inline">
-                  @{peerMeta.username}
-                </span>
-              </>
-            ) : channel ? (
+            {dmThread && peerMeta ? (() => {
+              const peerStatus: OrbitPresenceStatus =
+                (peerUid ? members.find((m) => m.uid === peerUid)?.status : undefined) ||
+                peerMeta.status ||
+                'offline';
+              return (
+                <>
+                  <OrbitAvatar
+                    avatarId={peerMeta.avatarId}
+                    customUrl={peerMeta.customAvatarUrl}
+                    displayName={peerMeta.displayName}
+                    size="xs"
+                    frame={peerMeta.avatarFrame}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => peerUid && onOpenUserProfile(peerUid)}
+                    className="text-sm font-bold text-[var(--orb-text-primary)] truncate hover:underline cursor-pointer"
+                  >
+                    {peerMeta.displayName}
+                  </button>
+                  <span
+                    title={ORBIT_STATUS_META[peerStatus].label}
+                    aria-label={`Durum: ${ORBIT_STATUS_META[peerStatus].label}`}
+                    className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                      ORBIT_STATUS_META[peerStatus].dotClass
+                    }`}
+                  />
+                  <span className="text-xs text-[var(--orb-text-muted)] truncate hidden sm:inline">
+                    @{peerMeta.username} · {ORBIT_STATUS_META[peerStatus].label}
+                  </span>
+                </>
+              );
+            })() : channel ? (
               <>
                 {channel.type === 'announcement' ? (
                   <Icon icon={Megaphone} size="sm" tone="warning" className="shrink-0" />
@@ -2801,6 +2834,14 @@ export function ChannelStage({
                     const authorHighestRole = authorMember
                       ? getHighestMemberRole(authorMember, roles)
                       : null;
+                    const authorStatus: OrbitPresenceStatus | undefined = isAuthor
+                      ? profile.status
+                      : dmThread
+                        ? msg.authorUid === peerUid
+                          ? (peerUid ? members.find((m) => m.uid === peerUid)?.status : undefined) ||
+                            peerMeta?.status
+                          : undefined
+                        : authorMember?.status;
 
                     return (
                       <React.Fragment key={msg.id}>
@@ -2856,6 +2897,7 @@ export function ChannelStage({
                                 authorMember?.customAvatarUrl ||
                                 (isAuthor ? profile.customAvatarUrl : undefined)
                           }
+                          authorStatus={authorStatus}
                           spoilerHidden={Boolean(spoilerHidden)}
                           authorHidden={authorHidden}
                           onRevealAuthorHidden={() =>

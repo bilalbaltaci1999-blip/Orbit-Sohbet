@@ -33,6 +33,7 @@ import {
 import {
   ORBIT_STATUS_META,
   type DmThreadItem,
+  type OrbitPresenceStatus,
   type UserPersonalNote,
   type UserPublicProfile,
 } from '../lib/orbitTypes';
@@ -45,6 +46,7 @@ export function DmInboxSidebar({
   threads,
   activeThreadId,
   notesMap = {},
+  liveStatusByUid,
   externalOpenDirectoryNonce,
   onSelectThread,
   onOpenUserProfile,
@@ -53,6 +55,7 @@ export function DmInboxSidebar({
   threads: DmThreadItem[];
   activeThreadId: string | null;
   notesMap?: Record<string, UserPersonalNote>;
+  liveStatusByUid?: Record<string, OrbitPresenceStatus>;
   externalOpenDirectoryNonce?: number;
   onSelectThread: (threadId: string) => void;
   onOpenUserProfile: (peerUid: string) => void;
@@ -266,13 +269,15 @@ export function DmInboxSidebar({
                     t.participantUids.find((id) => id !== profile.uid) || t.participantUids[0];
                   const meta = t.participantProfiles[otherUid];
                   if (!meta) return null;
+                  const peerStatus: OrbitPresenceStatus =
+                    liveStatusByUid?.[otherUid] || meta.status || 'offline';
                   return (
                     <button
                       key={t.id}
                       type="button"
                       onClick={() => onOpenUserProfile(otherUid)}
                       className="w-11 h-11 rounded-[var(--orb-radius-lg)] orbit-surface hover:bg-[var(--orb-bg-hover)] flex items-center justify-center relative shrink-0 cursor-pointer"
-                      title={meta.displayName}
+                      title={`${meta.displayName} · ${ORBIT_STATUS_META[peerStatus].label}`}
                       aria-label={`${meta.displayName} profilini aç`}
                     >
                       <OrbitAvatar
@@ -283,8 +288,9 @@ export function DmInboxSidebar({
                         frame={meta.avatarFrame}
                       />
                       <span
+                        title={ORBIT_STATUS_META[peerStatus].label}
                         className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-[var(--orb-bg-sidebar)] ${
-                          ORBIT_STATUS_META[meta.status || 'offline'].dotClass
+                          ORBIT_STATUS_META[peerStatus].dotClass
                         }`}
                       />
                     </button>
@@ -409,6 +415,8 @@ export function DmInboxSidebar({
                 t.participantUids.find((id) => id !== profile.uid) || t.participantUids[0];
               const meta = t.participantProfiles[otherUid];
               if (!meta) return null;
+              const peerStatus: OrbitPresenceStatus =
+                liveStatusByUid?.[otherUid] || meta.status || 'offline';
               const active = activeThreadId === t.id;
               const isBlocked = Boolean(notesMap[otherUid]?.blocked);
               const showPreview =
@@ -439,8 +447,9 @@ export function DmInboxSidebar({
                       frame={meta.avatarFrame}
                     />
                     <span
+                      title={ORBIT_STATUS_META[peerStatus].label}
                       className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[var(--orb-bg-sidebar)] ${
-                        ORBIT_STATUS_META[meta.status || 'offline'].dotClass
+                        ORBIT_STATUS_META[peerStatus].dotClass
                       }`}
                     />
                   </div>

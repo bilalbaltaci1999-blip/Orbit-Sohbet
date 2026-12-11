@@ -4,9 +4,13 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
+  limit,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
   increment,
 } from 'firebase/firestore';
@@ -322,6 +326,7 @@ export async function updateOrbitProfile(input: UpdateOrbitProfileInput): Promis
   if (input.nextUsername === input.currentUsername) {
     try {
       await updateDoc(userRef, payload);
+      await propagateOrbitStatusToSpaces(input.uid, input.status);
     } catch (error) {
       if (isPermissionDeniedError(error)) {
         try {
@@ -346,6 +351,7 @@ export async function updateOrbitProfile(input: UpdateOrbitProfileInput): Promis
           if (payload.boardNote !== undefined) fallbackPayload.boardNote = payload.boardNote;
           if (payload.connections !== undefined) fallbackPayload.connections = payload.connections;
           await updateDoc(userRef, fallbackPayload);
+          await propagateOrbitStatusToSpaces(input.uid, input.status);
           return;
         } catch (fallbackErr) {
           handleFirestoreError(fallbackErr, OperationType.UPDATE, `users/${input.uid}`);
@@ -378,6 +384,7 @@ export async function updateOrbitProfile(input: UpdateOrbitProfileInput): Promis
 
   try {
     await commitUsernameBatch(payload);
+    await propagateOrbitStatusToSpaces(input.uid, input.status);
   } catch (error) {
     if (isPermissionDeniedError(error)) {
       try {
@@ -390,6 +397,7 @@ export async function updateOrbitProfile(input: UpdateOrbitProfileInput): Promis
           ...(payload.bannerStyle !== undefined ? { bannerStyle: payload.bannerStyle } : {}),
           ...(payload.avatarFrame !== undefined ? { avatarFrame: payload.avatarFrame } : {}),
         });
+        await propagateOrbitStatusToSpaces(input.uid, input.status);
         return;
       } catch (fallbackErr) {
         handleFirestoreError(fallbackErr, OperationType.WRITE, `users/${input.uid}`);
@@ -399,9 +407,66 @@ export async function updateOrbitProfile(input: UpdateOrbitProfileInput): Promis
   }
 }
 
+export interface PropagateOrbitStatusOptions {
+  serverIds?: string[];
+  dmThreadIds?: string[];
+}
+
+export async function propagateOrbitStatusToSpaces(
+  uid: string,
+  status: OrbitPresenceStatus,
+  options?: PropagateOrbitStatusOptions
+): Promise<void> {
+  if (!uid) return;
+
+  let serverIds = options?.serverIds?.filter(Boolean);
+  if (!serverIds) {
+    try {
+      const joinedSnap = await getDocs(query(collection(db, 'users', uid, 'joinedServers'), limit(100)));
+      serverIds = joinedSnap.docs.map((d) => d.id).filter(Boolean);
+    } catch {
+      serverIds = [];
+    }
+  }
+
+  let dmThreadIds = options?.dmThreadIds?.filter(Boolean);
+  if (!dmThreadIds) {
+    try {
+      const dmSnap = await getDocs(
+        query(collection(db, 'dmThreads'), where('participantUids', 'array-contains', uid), limit(50))
+      );
+      dmThreadIds = dmSnap.docs.map((d) => d.id).filter(Boolean);
+    } catch {
+      dmThreadIds = [];
+    }
+  }
+
+  const tasks: Promise<unknown>[] = [];
+  for (const serverId of serverIds) {
+    tasks.push(
+      updateDoc(doc(db, 'servers', serverId, 'members', uid), {
+        status,
+      })
+    );
+  }
+  for (const threadId of dmThreadIds) {
+    tasks.push(
+      updateDoc(doc(db, 'dmThreads', threadId), {
+        [`participantProfiles.${uid}.status`]: status,
+        updatedAt: serverTimestamp(),
+      })
+    );
+  }
+
+  if (tasks.length > 0) {
+    await Promise.allSettled(tasks);
+  }
+}
+
 export async function updateOrbitStatus(
   uid: string,
-  status: OrbitPresenceStatus
+  status: OrbitPresenceStatus,
+  options?: PropagateOrbitStatusOptions
 ): Promise<void> {
   const path = `users/${uid}`;
   try {
@@ -409,6 +474,7 @@ export async function updateOrbitStatus(
       status,
       updatedAt: serverTimestamp(),
     });
+    await propagateOrbitStatusToSpaces(uid, status, options);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -2304,6 +2370,16 @@ export async function createOrGetDmThread(
         createdAt: now,
         updatedAt: now,
       });
+    } else {
+      const existingData = snap.data() as {
+        participantProfiles?: Record<string, { status?: OrbitPresenceStatus }>;
+      };
+      if (existingData.participantProfiles?.[self.uid]?.status !== self.status) {
+        await updateDoc(threadRef, {
+          [`participantProfiles.${self.uid}.status`]: self.status,
+          updatedAt: serverTimestamp(),
+        }).catch(() => undefined);
+      }
     }
     return threadId;
   } catch (error) {

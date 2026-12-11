@@ -64,7 +64,6 @@ import {
   IconButton,
   Modal,
   ScrollArea,
-  Select,
   Tabs,
 } from '../design-system';
 import { useAuth } from '../context/AuthContext';
@@ -1146,6 +1145,26 @@ export function OrbitWorkspace() {
     [inspectedMember, roles]
   );
 
+  const liveStatusByUid = useMemo(() => {
+    const map: Record<string, OrbitPresenceStatus> = {};
+    for (const m of members) {
+      if (m.status) map[m.uid] = m.status;
+    }
+    if (profile?.uid) {
+      map[profile.uid] = profile.status;
+    }
+    return map;
+  }, [members, profile?.uid, profile?.status]);
+
+  const resolvedInspectedUser = useMemo(() => {
+    if (!inspectedUser) return null;
+    if (profile && inspectedUser.uid === profile.uid) return profile;
+    if (inspectedMember?.status && inspectedMember.status !== inspectedUser.status) {
+      return { ...inspectedUser, status: inspectedMember.status };
+    }
+    return inspectedUser;
+  }, [inspectedUser, profile, inspectedMember]);
+
   if (!profile || !user) return null;
 
   if (profile.isDeactivated) {
@@ -1194,6 +1213,18 @@ export function OrbitWorkspace() {
     }
     const fetched = await fetchUserProfile(targetUid);
     if (fetched) setInspectedUser(fetched);
+  };
+
+  const handleChangeStatus = async (nextStatus: OrbitPresenceStatus) => {
+    try {
+      await updateOrbitStatus(profile.uid, nextStatus, {
+        serverIds: joinedServers.map((s) => s.serverId),
+        dmThreadIds: dmThreads.map((t) => t.id),
+      });
+    } catch (err) {
+      console.error('Status update error:', err);
+      showToast('Çevrimiçi durumu güncellenirken bir hata oluştu.');
+    }
   };
 
   const handleToggleFavoriteChannel = async (chId: string) => {
@@ -1863,6 +1894,7 @@ export function OrbitWorkspace() {
               threads={dmThreads}
               activeThreadId={activeDmThreadId}
               notesMap={notesMap}
+              liveStatusByUid={liveStatusByUid}
               externalOpenDirectoryNonce={dmDirectoryNonce}
               onSelectThread={(id) => {
                 setActiveDmThreadId(id);
@@ -2168,6 +2200,8 @@ export function OrbitWorkspace() {
                                 onLongPress={() => setContextChannel(ch)}
                               />
                               {voiceMembers.map((vm) => {
+                                const vmStatus: OrbitPresenceStatus =
+                                  vm.uid === profile.uid ? profile.status : vm.status || 'online';
                                 const vmSpeaking =
                                   vm.uid === profile.uid
                                     ? !voiceMuted && !voiceDeafened && liveIsSpeaking
@@ -2189,7 +2223,7 @@ export function OrbitWorkspace() {
                                   >
                                     <span className="flex items-center gap-2 min-w-0">
                                       <span
-                                        className={`rounded-full transition-shadow ${
+                                        className={`relative inline-flex rounded-full shrink-0 transition-shadow ${
                                           vmSpeaking ? 'ring-2 ring-[var(--orb-success)]' : ''
                                         }`}
                                       >
@@ -2204,6 +2238,12 @@ export function OrbitWorkspace() {
                                           }
                                           displayName={vm.nickname || vm.displayName}
                                           size="xs"
+                                        />
+                                        <span
+                                          title={ORBIT_STATUS_META[vmStatus].label}
+                                          className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[var(--orb-bg-sidebar)] ${
+                                            ORBIT_STATUS_META[vmStatus].dotClass
+                                          }`}
                                         />
                                       </span>
                                       <span
@@ -2311,6 +2351,7 @@ export function OrbitWorkspace() {
                     decoration={profile.avatarDecoration}
                   />
                   <span
+                    title={ORBIT_STATUS_META[profile.status].label}
                     className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-[var(--orb-bg-dock)] ${
                       ORBIT_STATUS_META[profile.status].dotClass
                     }`}
@@ -2404,20 +2445,28 @@ export function OrbitWorkspace() {
                     onClick={() => setNotificationsOpen(false)}
                   />
                 </div>
-                <Select
-                  size="sm"
-                  aria-label="Durum seç"
-                  value={profile.status}
-                  onChange={(e) =>
-                    void updateOrbitStatus(profile.uid, e.target.value as OrbitPresenceStatus)
-                  }
-                  options={[
-                    { value: 'online', label: 'Çevrimiçi' },
-                    { value: 'idle', label: 'Boşta' },
-                    { value: 'dnd', label: 'Rahatsız Etmeyin' },
-                    { value: 'offline', label: 'Görünmez' },
-                  ]}
-                />
+                <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Çevrimiçi durumu seç">
+                  {(Object.keys(ORBIT_STATUS_META) as OrbitPresenceStatus[]).map((st) => {
+                    const active = profile.status === st;
+                    return (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => void handleChangeStatus(st)}
+                        className={`min-h-[34px] px-2.5 py-1.5 rounded-[var(--orb-radius-md)] border text-left flex items-center gap-2 text-xs font-semibold cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-[var(--orb-accent-soft)] border-[var(--orb-accent)] text-[var(--orb-text-primary)]'
+                            : 'bg-[var(--orb-bg-dock)] border-[var(--orb-border-subtle)] text-[var(--orb-text-muted)] hover:bg-[var(--orb-bg-hover)] hover:text-[var(--orb-text-primary)]'
+                        }`}
+                      >
+                        <span
+                          className={`w-2.5 h-2.5 rounded-full shrink-0 ${ORBIT_STATUS_META[st].dotClass}`}
+                        />
+                        <span className="truncate">{ORBIT_STATUS_META[st].label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
                 <Button
                   type="button"
                   variant="secondary"
@@ -2483,7 +2532,7 @@ export function OrbitWorkspace() {
         />
         {profile.status === 'dnd' && (
           <OrbitDndBanner
-            onDisableDnd={() => void updateOrbitStatus(profile.uid, 'online')}
+            onDisableDnd={() => void handleChangeStatus('online')}
           />
         )}
         <div className="flex-1 flex min-w-0 min-h-0 relative">
@@ -2654,12 +2703,17 @@ export function OrbitWorkspace() {
                       {grp.members.map((m) => {
                         const highestRole = getHighestMemberRole(m, roles);
                         const isSrvOwner = m.role === 'owner' || m.uid === activeServer?.ownerUid;
+                        const memberStatus: OrbitPresenceStatus =
+                          m.uid === profile.uid ? profile.status : m.status || 'online';
                         return (
                           <button
                             key={m.uid}
                             type="button"
                             onClick={() => void handleOpenUserProfile(m.uid)}
-                            className="w-full px-2 py-1.5 rounded-[var(--orb-radius-sm)] hover:bg-[var(--orb-bg-hover)] flex items-center gap-2.5 text-left cursor-pointer"
+                            title={`${m.nickname || m.displayName} · ${ORBIT_STATUS_META[memberStatus].label}`}
+                            className={`w-full px-2 py-1.5 rounded-[var(--orb-radius-sm)] hover:bg-[var(--orb-bg-hover)] flex items-center gap-2.5 text-left cursor-pointer transition-opacity ${
+                              memberStatus === 'offline' ? 'opacity-60 hover:opacity-100' : ''
+                            }`}
                           >
                             <div className="relative shrink-0">
                               <OrbitAvatar
@@ -2674,8 +2728,9 @@ export function OrbitWorkspace() {
                                 frame={m.avatarFrame}
                               />
                               <span
+                                title={ORBIT_STATUS_META[memberStatus].label}
                                 className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[var(--orb-bg-sidebar)] ${
-                                  ORBIT_STATUS_META[m.status || 'online'].dotClass
+                                  ORBIT_STATUS_META[memberStatus].dotClass
                                 }`}
                               />
                             </div>
@@ -2701,7 +2756,9 @@ export function OrbitWorkspace() {
                               </p>
                               <p className="text-[11px] text-[var(--orb-text-muted)] truncate">
                                 @{m.username}
-                                {highestRole ? ` · ${highestRole.name}` : ''}
+                                {highestRole
+                                  ? ` · ${highestRole.name}`
+                                  : ` · ${ORBIT_STATUS_META[memberStatus].label}`}
                               </p>
                             </div>
                           </button>
@@ -3101,9 +3158,10 @@ export function OrbitWorkspace() {
       />
 
       <UserProfileSheet
-        open={Boolean(inspectedUser)}
+        open={Boolean(resolvedInspectedUser)}
         viewer={profile}
-        targetUser={inspectedUser}
+        targetUser={resolvedInspectedUser}
+        dmThreadIds={dmThreads.map((t) => t.id)}
         mutualServersCount={joinedServers.length}
         mutualServers={joinedServers}
         memberRoles={inspectedMemberRoles}
@@ -3176,6 +3234,8 @@ export function OrbitWorkspace() {
       <SetStatusModal
         open={statusModalOpen}
         profile={profile}
+        serverIds={joinedServers.map((s) => s.serverId)}
+        dmThreadIds={dmThreads.map((t) => t.id)}
         onClose={() => setStatusModalOpen(false)}
         onSaved={(msg) => showToast(msg)}
       />

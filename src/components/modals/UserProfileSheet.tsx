@@ -120,11 +120,15 @@ function resolveExpiryTimestamp(choice: StatusExpiryChoice): number {
 export function SetStatusModal({
   open,
   profile,
+  serverIds,
+  dmThreadIds,
   onClose,
   onSaved,
 }: {
   open: boolean;
   profile: UserPublicProfile | null;
+  serverIds?: string[];
+  dmThreadIds?: string[];
   onClose: () => void;
   onSaved?: (msg: string) => void;
 }) {
@@ -165,7 +169,7 @@ export function SetStatusModal({
         customStatusExpiresAtMs: expiresAtMs,
       });
       if (presence !== profile.status) {
-        await updateOrbitStatus(profile.uid, presence);
+        await updateOrbitStatus(profile.uid, presence, { serverIds, dmThreadIds });
       }
       onSaved?.(cleanText ? 'Özel durumun güncellendi.' : 'Çevrimiçi durumun güncellendi.');
       onClose();
@@ -415,6 +419,7 @@ export function UserProfileSheet({
   targetUser,
   mutualServersCount,
   mutualServers = [],
+  dmThreadIds,
   memberRoles = [],
   activeServerInviteCode,
   serverMember = null,
@@ -442,6 +447,7 @@ export function UserProfileSheet({
   targetUser: UserPublicProfile | null;
   mutualServersCount: number;
   mutualServers?: JoinedServerRef[];
+  dmThreadIds?: string[];
   memberRoles?: ServerRoleItem[];
   activeServerInviteCode?: string;
   serverMember?: ServerMemberItem | null;
@@ -558,6 +564,8 @@ export function UserProfileSheet({
   if (!open || !targetUser) return null;
 
   const isSelf = targetUser.uid === viewer.uid;
+  const liveStatus: OrbitPresenceStatus =
+    (isSelf ? viewer.status : targetUser.status) || 'online';
   const showingServerProfile = Boolean(serverMember && profileScope === 'server');
 
   const shownDisplayName =
@@ -587,7 +595,7 @@ export function UserProfileSheet({
       ? serverMember.displayNameStyle
       : targetUser.displayNameStyle) || 'default';
 
-  const activeCustomStatus = resolveActiveCustomStatus(targetUser);
+  const activeCustomStatus = resolveActiveCustomStatus(isSelf ? viewer : targetUser);
   const bannerGrad = BANNER_GRADIENTS[shownBannerId] || BANNER_GRADIENTS.nebula;
 
   const memberSince = targetUser.createdAt?.toDate
@@ -809,7 +817,10 @@ export function UserProfileSheet({
       id: `st-${st}`,
       label: ORBIT_STATUS_META[st].label,
       onSelect: () => {
-        void updateOrbitStatus(viewer.uid, st).then(() => {
+        void updateOrbitStatus(viewer.uid, st, {
+          serverIds: mutualServers.map((s) => s.serverId),
+          dmThreadIds,
+        }).then(() => {
           flashNotice(`Durumun "${ORBIT_STATUS_META[st].label}" olarak ayarlandı.`);
         });
       },
@@ -898,10 +909,11 @@ export function UserProfileSheet({
                   decoration={shownDecoration}
                 />
                 <span
+                  title={ORBIT_STATUS_META[liveStatus].label}
                   className={`absolute bottom-1.5 right-1.5 w-4 h-4 rounded-full border-2 border-[var(--orb-bg-surface)] ${
-                    ORBIT_STATUS_META[targetUser.status || 'online'].dotClass
+                    ORBIT_STATUS_META[liveStatus].dotClass
                   }`}
-                  aria-label={`Durum: ${ORBIT_STATUS_META[targetUser.status || 'online'].label}`}
+                  aria-label={`Durum: ${ORBIT_STATUS_META[liveStatus].label}`}
                 />
               </div>
 
@@ -986,6 +998,34 @@ export function UserProfileSheet({
                 @{targetUser.username}
                 {shownPronouns ? ` • ${shownPronouns}` : ''}
               </p>
+
+              {isSelf ? (
+                <Dropdown
+                  align="start"
+                  menuLabel="Çevrimiçi durumu değiştir"
+                  items={statusSwitchItems}
+                  trigger={({ buttonProps }) => (
+                    <button
+                      type="button"
+                      {...buttonProps}
+                      className="px-2 py-0.5 rounded-[var(--orb-radius-md)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] hover:border-[var(--orb-accent)] inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--orb-text-primary)] cursor-pointer transition-colors"
+                    >
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${ORBIT_STATUS_META[liveStatus].dotClass}`}
+                      />
+                      <span>{ORBIT_STATUS_META[liveStatus].label}</span>
+                      <Icon icon={ChevronDown} size="xs" tone="muted" className="w-3 h-3" />
+                    </button>
+                  )}
+                />
+              ) : (
+                <span className="px-2 py-0.5 rounded-[var(--orb-radius-md)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--orb-text-muted)]">
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${ORBIT_STATUS_META[liveStatus].dotClass}`}
+                  />
+                  <span>{ORBIT_STATUS_META[liveStatus].label}</span>
+                </span>
+              )}
 
               {targetUser.serverTagLabel && (
                 isSelf && onEditProfile ? (
@@ -1770,6 +1810,8 @@ export function UserProfileSheet({
       <SetStatusModal
         open={statusModalOpen}
         profile={viewer}
+        serverIds={mutualServers.map((s) => s.serverId)}
+        dmThreadIds={dmThreadIds}
         onClose={() => setStatusModalOpen(false)}
         onSaved={(msg) => flashNotice(msg)}
       />
