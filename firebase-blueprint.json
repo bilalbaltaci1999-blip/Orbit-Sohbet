@@ -306,6 +306,7 @@
         "voiceChannelId": { "type": "string", "maxLength": 128 },
         "voiceMuted": { "type": "boolean" },
         "voiceDeafened": { "type": "boolean" },
+        "voiceJoinedAtMs": { "type": "integer" },
         "isSpeaking": { "type": "boolean" },
         "joinedAt": { "type": "string", "format": "date-time" }
       },

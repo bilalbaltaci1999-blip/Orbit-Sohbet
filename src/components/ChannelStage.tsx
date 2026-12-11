@@ -170,13 +170,13 @@ export function VoiceElapsedClock({
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
-    if (!startedAtMs) return;
+    if (!startedAtMs || startedAtMs <= 0) return;
     setNowMs(Date.now());
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [startedAtMs]);
 
-  if (!startedAtMs) return null;
+  if (!startedAtMs || startedAtMs <= 0) return null;
 
   return (
     <span className={`tabular-nums ${className}`}>
@@ -1612,6 +1612,12 @@ export function ChannelStage({
                       m.uid === profile.uid
                         ? isInThisVoice && !voiceMuted && !voiceDeafened && liveIsSpeaking
                         : !m.voiceMuted && !m.voiceDeafened && Boolean(m.isSpeaking);
+                    const participantStartedAtMs =
+                      m.uid === profile.uid && isInThisVoice && voiceConnectedAtMs
+                        ? voiceConnectedAtMs
+                        : typeof m.voiceJoinedAtMs === 'number' && m.voiceJoinedAtMs > 0
+                          ? m.voiceJoinedAtMs
+                          : null;
                     return (
                       <button
                         key={m.uid}
@@ -1666,6 +1672,12 @@ export function ChannelStage({
                               'Konuşmaya Açık'
                             )}
                           </p>
+                          {participantStartedAtMs && (
+                            <p className="mt-1 inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-[var(--orb-radius-sm)] bg-[var(--orb-success-soft)] text-[10px] font-semibold text-[var(--orb-success-text)]">
+                              <Icon icon={Clock} size="xs" tone="success" className="w-2.5 h-2.5" />
+                              <VoiceElapsedClock startedAtMs={participantStartedAtMs} />
+                            </p>
+                          )}
                         </div>
                       </button>
                     );

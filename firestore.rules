@@ -374,7 +374,7 @@ service cloud.firestore {
           'uid', 'serverId', 'username', 'displayName', 'displayNameStyle', 'nickname', 'serverBio',
           'serverPronouns', 'serverBannerStyle', 'serverBannerUrl', 'serverNameplate', 'serverAvatarId', 'serverAvatarUrl',
           'customAvatarUrl', 'avatarId', 'avatarFrame', 'avatarDecoration', 'status', 'role', 'roleIds',
-          'voiceChannelId', 'voiceMuted', 'voiceDeafened', 'isSpeaking', 'joinedAt'
+          'voiceChannelId', 'voiceMuted', 'voiceDeafened', 'voiceJoinedAtMs', 'isSpeaking', 'joinedAt'
         ])
         && data.uid is string
         && data.uid == memberId
@@ -404,6 +404,7 @@ service cloud.firestore {
         && (!('voiceChannelId' in data) || (data.voiceChannelId is string && data.voiceChannelId.size() <= 128))
         && (!('voiceMuted' in data) || data.voiceMuted is bool)
         && (!('voiceDeafened' in data) || data.voiceDeafened is bool)
+        && (!('voiceJoinedAtMs' in data) || (data.voiceJoinedAtMs is int && data.voiceJoinedAtMs >= 0))
         && (!('isSpeaking' in data) || data.isSpeaking is bool)
         && data.joinedAt is timestamp;
     }
@@ -943,7 +944,7 @@ service cloud.firestore {
                 'displayName', 'displayNameStyle', 'nickname', 'serverBio', 'serverPronouns', 'serverBannerStyle',
                 'serverBannerUrl', 'serverNameplate', 'serverAvatarId', 'serverAvatarUrl', 'customAvatarUrl',
                 'avatarId', 'avatarFrame', 'avatarDecoration',
-                'status', 'voiceChannelId', 'voiceMuted', 'voiceDeafened', 'isSpeaking'
+                'status', 'voiceChannelId', 'voiceMuted', 'voiceDeafened', 'voiceJoinedAtMs', 'isSpeaking'
               ])
             ) || (
               isServerAdminOrOwner(serverId)

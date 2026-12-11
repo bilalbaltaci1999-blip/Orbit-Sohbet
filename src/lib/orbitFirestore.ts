@@ -69,6 +69,7 @@ function resolveSafeMemberDisplayName(profile: UserPublicProfile): string {
 }
 
 let isSpeakingRejectedByRules = false;
+let isVoiceJoinedAtRejectedByRules = false;
 
 export async function checkUsernameAvailable(username: string): Promise<boolean> {
   const path = `usernames/${username}`;
@@ -2182,6 +2183,7 @@ export async function updateVoiceMemberState(input: {
   voiceChannelId: string;
   voiceMuted: boolean;
   voiceDeafened: boolean;
+  voiceJoinedAtMs?: number;
   isSpeaking?: boolean;
 }): Promise<void> {
   const memberRef = doc(db, 'servers', input.serverId, 'members', input.uid);
@@ -2190,16 +2192,27 @@ export async function updateVoiceMemberState(input: {
     voiceMuted: input.voiceMuted,
     voiceDeafened: input.voiceDeafened,
   };
+  const safeJoinedAtMs =
+    typeof input.voiceJoinedAtMs === 'number' && Number.isFinite(input.voiceJoinedAtMs)
+      ? Math.max(0, Math.round(input.voiceJoinedAtMs))
+      : undefined;
   try {
     await updateDoc(memberRef, {
       ...basePayload,
+      ...(safeJoinedAtMs !== undefined && !isVoiceJoinedAtRejectedByRules
+        ? { voiceJoinedAtMs: safeJoinedAtMs }
+        : {}),
       ...(input.isSpeaking !== undefined && !isSpeakingRejectedByRules
         ? { isSpeaking: input.isSpeaking }
         : {}),
     });
   } catch (error) {
-    if (input.isSpeaking !== undefined && !isSpeakingRejectedByRules && isPermissionDeniedError(error)) {
-      isSpeakingRejectedByRules = true;
+    if (
+      (input.isSpeaking !== undefined || safeJoinedAtMs !== undefined) &&
+      isPermissionDeniedError(error)
+    ) {
+      if (input.isSpeaking !== undefined) isSpeakingRejectedByRules = true;
+      if (safeJoinedAtMs !== undefined) isVoiceJoinedAtRejectedByRules = true;
       try {
         await updateDoc(memberRef, basePayload);
         return;

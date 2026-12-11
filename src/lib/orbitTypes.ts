@@ -318,6 +318,7 @@ export interface ServerMemberItem {
   voiceChannelId?: string;
   voiceMuted?: boolean;
   voiceDeafened?: boolean;
+  voiceJoinedAtMs?: number;
   isSpeaking?: boolean;
   joinedAt?: Timestamp | null;
 }

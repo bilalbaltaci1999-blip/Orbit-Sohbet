@@ -269,6 +269,30 @@ function ServerRailButton({
   );
 }
 
+function resolveChannelVoiceMeta(
+  ch: ServerChannelItem,
+  members: ServerMemberItem[],
+  voiceConnectedChannelId: string | null,
+  voiceConnectedAtMs: number | null
+): { voiceMembers: ServerMemberItem[]; voiceStartedAtMs: number | null } {
+  if (ch.type !== 'voice') {
+    return { voiceMembers: [], voiceStartedAtMs: null };
+  }
+  const voiceMembers = members.filter((m) => m.voiceChannelId === ch.id);
+  if (voiceConnectedChannelId === ch.id && voiceConnectedAtMs && voiceConnectedAtMs > 0) {
+    return { voiceMembers, voiceStartedAtMs: voiceConnectedAtMs };
+  }
+  let earliestJoinedAt: number | null = null;
+  for (const vm of voiceMembers) {
+    if (typeof vm.voiceJoinedAtMs === 'number' && vm.voiceJoinedAtMs > 0) {
+      if (earliestJoinedAt === null || vm.voiceJoinedAtMs < earliestJoinedAt) {
+        earliestJoinedAt = vm.voiceJoinedAtMs;
+      }
+    }
+  }
+  return { voiceMembers, voiceStartedAtMs: earliestJoinedAt };
+}
+
 function ChannelRowButton({
   ch,
   isActive,
@@ -276,6 +300,7 @@ function ChannelRowButton({
   isPinned,
   isMuted,
   voiceCount,
+  voiceStartedAtMs,
   icon,
   onSelect,
   onLongPress,
@@ -286,6 +311,7 @@ function ChannelRowButton({
   isPinned?: boolean;
   isMuted?: boolean;
   voiceCount?: number;
+  voiceStartedAtMs?: number | null;
   icon: React.ReactNode;
   onSelect: () => void;
   onLongPress: () => void;
@@ -341,6 +367,15 @@ function ChannelRowButton({
             tone="warning"
             className="w-3 h-3 fill-current"
           />
+        )}
+        {voiceStartedAtMs && voiceStartedAtMs > 0 && (voiceCount || 0) > 0 && (
+          <span
+            title="Ses kanalında kalma süresi"
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[var(--orb-radius-sm)] bg-[var(--orb-success-soft)] text-[10px] font-semibold text-[var(--orb-success-text)] tabular-nums"
+          >
+            <Icon icon={Clock} size="xs" tone="success" className="w-2.5 h-2.5" />
+            <VoiceElapsedClock startedAtMs={voiceStartedAtMs} />
+          </span>
         )}
         {(voiceCount || 0) > 0 && (
           <span className="text-[11px] font-semibold text-[var(--orb-success-text)] tabular-nums">
@@ -485,6 +520,39 @@ export function OrbitWorkspace() {
     noiseSuppression: settings.voice.noiseSuppression !== 'none',
     autoGainControl: settings.voice.autoGainControl,
   });
+
+  const activeVoiceStorageKey = profile?.uid ? `orbit_active_voice_${profile.uid}` : null;
+  const voiceRestoredUidRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!profile?.uid || !activeVoiceStorageKey) return;
+    if (voiceRestoredUidRef.current === profile.uid) return;
+    voiceRestoredUidRef.current = profile.uid;
+    try {
+      const raw = window.sessionStorage.getItem(activeVoiceStorageKey);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as {
+        serverId?: string;
+        channelId?: string;
+        serverName?: string;
+        channelName?: string;
+        startedAtMs?: number;
+      };
+      if (parsed.serverId && parsed.channelId && typeof parsed.startedAtMs === 'number' && parsed.startedAtMs > 0) {
+        setVoiceConnectedServerId(parsed.serverId);
+        setVoiceConnectedChannelId(parsed.channelId);
+        setVoiceConnectedAtMs(parsed.startedAtMs);
+        setVoiceConnectedInfo({
+          serverId: parsed.serverId,
+          serverName: parsed.serverName || 'Sunucu',
+          channelId: parsed.channelId,
+          channelName: parsed.channelName || 'Ses Kanalı',
+        });
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [profile?.uid, activeVoiceStorageKey]);
 
   useEffect(() => {
     if (!profile || !voiceConnectedServerId || !voiceConnectedChannelId) return;
@@ -1145,6 +1213,11 @@ export function OrbitWorkspace() {
     const targetCh =
       visibleChannels.find((c) => c.id === chId) || channels.find((c) => c.id === chId) || null;
     const targetServerName = activeServer?.name || activeMembership?.name || 'Sunucu';
+    const isSameVoiceChannel = prevChannelId === chId && prevServerId === activeServerId;
+    const joinedAtMs =
+      isSameVoiceChannel && voiceConnectedAtMs && voiceConnectedAtMs > 0
+        ? voiceConnectedAtMs
+        : Date.now();
 
     setVoiceConnectedServerId(activeServerId);
     setVoiceConnectedChannelId(chId);
@@ -1154,8 +1227,22 @@ export function OrbitWorkspace() {
       channelId: chId,
       channelName: targetCh?.name || 'Ses Kanalı',
     });
-    if (prevChannelId !== chId || prevServerId !== activeServerId) {
-      setVoiceConnectedAtMs(Date.now());
+    setVoiceConnectedAtMs(joinedAtMs);
+    if (activeVoiceStorageKey) {
+      try {
+        window.sessionStorage.setItem(
+          activeVoiceStorageKey,
+          JSON.stringify({
+            serverId: activeServerId,
+            serverName: targetServerName,
+            channelId: chId,
+            channelName: targetCh?.name || 'Ses Kanalı',
+            startedAtMs: joinedAtMs,
+          })
+        );
+      } catch {
+        // ignore storage errors
+      }
     }
 
     if (prevServerId && prevServerId !== activeServerId) {
@@ -1165,6 +1252,7 @@ export function OrbitWorkspace() {
         voiceChannelId: '',
         voiceMuted,
         voiceDeafened,
+        voiceJoinedAtMs: 0,
         isSpeaking: false,
       }).catch(() => undefined);
     }
@@ -1176,6 +1264,7 @@ export function OrbitWorkspace() {
         voiceChannelId: chId,
         voiceMuted,
         voiceDeafened,
+        voiceJoinedAtMs: joinedAtMs,
         isSpeaking: false,
       });
     } catch (err) {
@@ -1190,6 +1279,13 @@ export function OrbitWorkspace() {
     setVoiceConnectedServerId(null);
     setVoiceConnectedInfo(null);
     setVoiceConnectedAtMs(null);
+    if (activeVoiceStorageKey) {
+      try {
+        window.sessionStorage.removeItem(activeVoiceStorageKey);
+      } catch {
+        // ignore storage errors
+      }
+    }
     if (srvId) {
       try {
         await updateVoiceMemberState({
@@ -1198,6 +1294,7 @@ export function OrbitWorkspace() {
           voiceChannelId: '',
           voiceMuted,
           voiceDeafened,
+          voiceJoinedAtMs: 0,
           isSpeaking: false,
         });
       } catch (err) {
@@ -1911,6 +2008,12 @@ export function OrbitWorkspace() {
                         activeMembership?.mutedChannelIds?.includes(ch.id) ||
                           activeMembership?.channelNotifications?.[ch.id] === 'muted'
                       );
+                      const { voiceMembers, voiceStartedAtMs } = resolveChannelVoiceMeta(
+                        ch,
+                        members,
+                        voiceConnectedChannelId,
+                        voiceConnectedAtMs
+                      );
                       return (
                         <ChannelRowButton
                           key={`pin-${ch.id}`}
@@ -1918,6 +2021,8 @@ export function OrbitWorkspace() {
                           isActive={isActive}
                           isPinned
                           isMuted={isMutedCh}
+                          voiceCount={voiceMembers.length}
+                          voiceStartedAtMs={voiceStartedAtMs}
                           icon={renderChannelIcon(ch, isActive)}
                           onSelect={() => {
                             setMainMode('server');
@@ -1954,12 +2059,20 @@ export function OrbitWorkspace() {
                     {!favoritesCollapsed &&
                       favoriteChannels.map((ch) => {
                         const isActive = mainMode === 'server' && activeChannel?.id === ch.id;
+                        const { voiceMembers, voiceStartedAtMs } = resolveChannelVoiceMeta(
+                          ch,
+                          members,
+                          voiceConnectedChannelId,
+                          voiceConnectedAtMs
+                        );
                         return (
                           <ChannelRowButton
                             key={`fav-${ch.id}`}
                             ch={ch}
                             isActive={isActive}
                             isFavorite
+                            voiceCount={voiceMembers.length}
+                            voiceStartedAtMs={voiceStartedAtMs}
                             icon={renderChannelIcon(ch, isActive)}
                             onSelect={() => {
                               setMainMode('server');
@@ -2032,10 +2145,12 @@ export function OrbitWorkspace() {
                             activeMembership?.mutedChannelIds?.includes(ch.id) ||
                               activeMembership?.channelNotifications?.[ch.id] === 'muted'
                           );
-                          const voiceMembers =
-                            ch.type === 'voice'
-                              ? members.filter((m) => m.voiceChannelId === ch.id)
-                              : [];
+                          const { voiceMembers, voiceStartedAtMs } = resolveChannelVoiceMeta(
+                            ch,
+                            members,
+                            voiceConnectedChannelId,
+                            voiceConnectedAtMs
+                          );
                           return (
                             <div key={ch.id} className="space-y-0.5">
                               <ChannelRowButton
@@ -2043,6 +2158,7 @@ export function OrbitWorkspace() {
                                 isActive={isActive}
                                 isMuted={isMutedCh}
                                 voiceCount={voiceMembers.length}
+                                voiceStartedAtMs={voiceStartedAtMs}
                                 icon={renderChannelIcon(ch, isActive)}
                                 onSelect={() => {
                                   setMainMode('server');
@@ -2056,6 +2172,14 @@ export function OrbitWorkspace() {
                                   vm.uid === profile.uid
                                     ? !voiceMuted && !voiceDeafened && liveIsSpeaking
                                     : !vm.voiceMuted && !vm.voiceDeafened && Boolean(vm.isSpeaking);
+                                const memberVoiceStartedAtMs =
+                                  vm.uid === profile.uid &&
+                                  voiceConnectedChannelId === ch.id &&
+                                  voiceConnectedAtMs
+                                    ? voiceConnectedAtMs
+                                    : typeof vm.voiceJoinedAtMs === 'number' && vm.voiceJoinedAtMs > 0
+                                      ? vm.voiceJoinedAtMs
+                                      : null;
                                 return (
                                   <button
                                     key={vm.uid}
@@ -2092,7 +2216,12 @@ export function OrbitWorkspace() {
                                         {vm.nickname || vm.displayName}
                                       </span>
                                     </span>
-                                    <span className="flex items-center gap-1 shrink-0">
+                                    <span className="flex items-center gap-1.5 shrink-0">
+                                      {memberVoiceStartedAtMs && (
+                                        <span className="text-[10px] font-semibold text-[var(--orb-success-text)] tabular-nums">
+                                          <VoiceElapsedClock startedAtMs={memberVoiceStartedAtMs} />
+                                        </span>
+                                      )}
                                       {vm.voiceMuted && (
                                         <Icon icon={MicOff} size="xs" tone="danger" className="w-3 h-3" />
                                       )}
