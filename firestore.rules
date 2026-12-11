@@ -901,7 +901,12 @@ service cloud.firestore {
               'boostLevel', 'isDiscoverable', 'memberCount', 'onlineCount', 'updatedAt'
             ])
           ) || (
-            (isServerMember(serverId) || existing().isDiscoverable == true)
+            isServerAdminOrOwner(serverId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'initials', 'iconColor', 'description', 'isDiscoverable', 'updatedAt'
+            ])
+          ) || (
+            (isServerMemberOrAfter(serverId) || existing().isDiscoverable == true)
             && incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'onlineCount', 'updatedAt'])
           ) || (
             isServerMember(serverId)
@@ -1136,7 +1141,7 @@ service cloud.firestore {
           && isValidServerEvent(incoming(), serverId, eventId)
           && incoming().createdAt == request.time;
 
-        allow delete: if isVerifiedUser() && isValidId(serverId) && isValidId(eventId) && (existing().createdBy == request.auth.uid || isServerOwner(serverId));
+        allow delete: if isVerifiedUser() && isValidId(serverId) && isValidId(eventId) && (existing().createdBy == request.auth.uid || isServerAdminOrOwner(serverId));
       }
 
       // Server Active Invites

@@ -117,11 +117,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!authReady || !user) return;
+    const uid = user?.uid;
+    if (!authReady || !uid) return;
 
-    const profilePath = `users/${user.uid}`;
+    const profilePath = `users/${uid}`;
     const unsubscribeProfile = onSnapshot(
-      doc(db, 'users', user.uid),
+      doc(db, 'users', uid),
       (snapshot) => {
         if (snapshot.exists()) {
           setProfile(snapshot.data() as UserPublicProfile);
@@ -142,20 +143,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     );
 
     return () => unsubscribeProfile();
-  }, [authReady, user, savePendingDraft]);
+  }, [authReady, user?.uid, savePendingDraft]);
 
   if (profileFatalError) {
     throw profileFatalError;
   }
 
   useEffect(() => {
-    if (!authReady || !user || !profile) {
+    const uid = user?.uid;
+    const profileUid = profile?.uid;
+    if (!authReady || !uid || !profileUid) {
       setPrivateAccount(null);
       return;
     }
 
     let cancelled = false;
-    fetchPrivateAccount(user.uid)
+    fetchPrivateAccount(uid)
       .then((record) => {
         if (!cancelled) {
           setPrivateAccount(record);
@@ -168,7 +171,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [authReady, user, profile]);
+  }, [authReady, user?.uid, profile?.uid]);
 
   const refreshAuthUser = useCallback(async (): Promise<User | null> => {
     if (!auth.currentUser) return null;

@@ -194,11 +194,15 @@ export function OrbitHubViews({
       return;
     }
     const nextBalance = profile.avatarFrame === frameId ? currentOrbs : Math.max(0, currentOrbs - price);
-    await updateUserEconomyOrCosmetic(profile.uid, {
-      avatarFrame: frameId,
-      orbsBalance: nextBalance,
-    });
-    setShopNotice('Avatar çerçevesi profiline uygulandı.');
+    try {
+      await updateUserEconomyOrCosmetic(profile.uid, {
+        avatarFrame: frameId,
+        orbsBalance: nextBalance,
+      });
+      setShopNotice('Avatar çerçevesi profiline uygulandı.');
+    } catch {
+      setShopNotice('Avatar çerçevesi güncellenemedi. Lütfen tekrar dene.');
+    }
   };
 
   const handleEquipOrBuyBanner = async (bannerId: string, price: number) => {
@@ -207,11 +211,15 @@ export function OrbitHubViews({
       return;
     }
     const nextBalance = profile.bannerStyle === bannerId ? currentOrbs : Math.max(0, currentOrbs - price);
-    await updateUserEconomyOrCosmetic(profile.uid, {
-      bannerStyle: bannerId,
-      orbsBalance: nextBalance,
-    });
-    setShopNotice('Profil afişi güncellendi.');
+    try {
+      await updateUserEconomyOrCosmetic(profile.uid, {
+        bannerStyle: bannerId,
+        orbsBalance: nextBalance,
+      });
+      setShopNotice('Profil afişi güncellendi.');
+    } catch {
+      setShopNotice('Profil afişi güncellenemedi. Lütfen tekrar dene.');
+    }
   };
 
   const handleToggleWishlist = async (itemId: string) => {
@@ -219,26 +227,34 @@ export function OrbitHubViews({
     const next = current.includes(itemId)
       ? current.filter((id) => id !== itemId)
       : [...current, itemId].slice(0, 12);
-    await updateUserEconomyOrCosmetic(profile.uid, { wishlistIds: next });
-    setShopNotice(
-      current.includes(itemId)
-        ? 'Öğe profil istek listenden çıkarıldı.'
-        : 'Öğe profil istek listene eklendi.'
-    );
+    try {
+      await updateUserEconomyOrCosmetic(profile.uid, { wishlistIds: next });
+      setShopNotice(
+        current.includes(itemId)
+          ? 'Öğe profil istek listenden çıkarıldı.'
+          : 'Öğe profil istek listene eklendi.'
+      );
+    } catch {
+      setShopNotice('İstek listesi güncellenemedi.');
+    }
   };
 
   const handleClaimQuest = async (questId: string, reward: number) => {
     if (claimedQuests.includes(questId)) return;
-    const next = [...claimedQuests, questId];
-    setClaimedQuests(next);
     try {
-      window.localStorage.setItem(`orbit_claimed_quests_${profile.uid}`, JSON.stringify(next));
+      await updateUserEconomyOrCosmetic(profile.uid, {
+        orbsBalance: currentOrbs + reward,
+      });
+      const next = [...claimedQuests, questId];
+      setClaimedQuests(next);
+      try {
+        window.localStorage.setItem(`orbit_claimed_quests_${profile.uid}`, JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
     } catch {
-      // ignore storage quota errors
+      setShopNotice('Görev ödülü alınamadı. Lütfen tekrar dene.');
     }
-    await updateUserEconomyOrCosmetic(profile.uid, {
-      orbsBalance: currentOrbs + reward,
-    });
   };
 
   const handleActivateNova = async () => {
@@ -247,12 +263,16 @@ export function OrbitHubViews({
       setShopNotice('Nova üyeliğini aktifleştirmek için en az 1.000 ORBS gerekir.');
       return;
     }
-    await updateUserEconomyOrCosmetic(profile.uid, {
-      isNova: true,
-      orbsBalance: currentOrbs - 1000,
-      avatarFrame: 'nova_gold',
-    });
-    setShopNotice('Orbit NOVA aktif! Altın çerçeve ve özel rozet eklendi.');
+    try {
+      await updateUserEconomyOrCosmetic(profile.uid, {
+        isNova: true,
+        orbsBalance: currentOrbs - 1000,
+        avatarFrame: 'nova_gold',
+      });
+      setShopNotice('Orbit NOVA aktif! Altın çerçeve ve özel rozet eklendi.');
+    } catch {
+      setShopNotice('Orbit NOVA aktifleştirilemedi. Lütfen tekrar dene.');
+    }
   };
 
   const handleFeedbackSubmit = async (e: React.FormEvent) => {

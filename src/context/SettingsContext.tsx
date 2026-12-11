@@ -81,7 +81,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [user, profile]);
+  }, [user?.uid, profile?.uid]);
 
   const [systemPrefersLight, setSystemPrefersLight] = useState<boolean>(() =>
     typeof window !== 'undefined' &&
@@ -122,6 +122,9 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   const latestSettingsRef = React.useRef(settings);
   latestSettingsRef.current = settings;
 
+  const userUid = user?.uid;
+  const profileUid = profile?.uid;
+
   const updateSettings = useCallback(
     async (updater: (prev: OrbitUserSettings) => OrbitUserSettings) => {
       const next = updater(latestSettingsRef.current);
@@ -132,15 +135,15 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       } catch {
         // ignore storage errors
       }
-      if (user && profile) {
+      if (userUid && profileUid) {
         try {
-          await saveUserSettings({ ...next, uid: user.uid });
+          await saveUserSettings({ ...next, uid: userUid });
         } catch (err) {
           console.error('Failed to persist settings to Firestore:', err);
         }
       }
     },
-    [user, profile]
+    [userUid, profileUid]
   );
 
   const resetTypingSettings = useCallback(async () => {

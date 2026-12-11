@@ -86,13 +86,13 @@ export function RoleManagerModal({
   );
 
   useEffect(() => {
-    if (!open || !server) return;
+    if (!open || !server?.id) return;
     if (canManageRoles && roles.length === 0) {
       void ensureDefaultServerRoles(server.id).catch(() => {
         // ignore if non-admin
       });
     }
-  }, [open, server, canManageRoles, roles.length]);
+  }, [open, server?.id, canManageRoles, roles.length]);
 
   const activeRole = useMemo(
     () => sortedRoles.find((r) => r.id === selectedRoleId) || sortedRoles[0] || null,
@@ -352,6 +352,7 @@ export function RoleManagerModal({
 
                     {canEditSelected && !activeRole.isDefault && (
                       <Button
+                        type="button"
                         variant="danger"
                         size="sm"
                         leftIcon={Trash2}
