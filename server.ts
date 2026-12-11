@@ -15,6 +15,10 @@ import {
   type KlipyGifItem,
 } from './src/lib/orbitKlipy.ts';
 import {
+  fetchLiveFallbackSearchGifs,
+  fetchLiveFallbackTrendingGifs,
+} from './src/lib/orbitLiveGifProvider.ts';
+import {
   buildEmailVerificationCodeContent,
   buildServerInviteEmailContent,
   buildSmtpTestEmailContent,
@@ -853,20 +857,8 @@ async function startServer() {
 
       const env = resolveCombinedEnv();
       const apiKey = cleanEnvString(env.KLIPY_API_KEY);
-      if (!apiKey) {
-        res.status(503).json({
-          ok: false,
-          configured: false,
-          code: 'klipy_not_configured',
-          message: 'Canlı GIF servisi şu anda devre dışı; dahili Orbit GIF koleksiyonu kullanılabilir.',
-          items: [],
-          page,
-          hasNext: false,
-        });
-        return;
-      }
+      const cacheKey = `trending:${apiKey ? 'klipy' : 'live'}:${page}:${perPage}`;
 
-      const cacheKey = `trending:${page}:${perPage}`;
       if (!forceRefresh) {
         const cached = getKlipyCache(cacheKey);
         if (cached) {
@@ -881,25 +873,49 @@ async function startServer() {
         }
       }
 
-      const upstream = await fetchFromKlipyUpstream(
-        'gifs/trending',
-        apiKey,
-        {
-          page: String(page),
-          per_page: String(perPage),
-          locale: 'tr_TR',
-          content_filter: 'medium',
-          customer_id: computeKlipyCustomerId(user.uid),
-        },
-        page
-      );
+      if (apiKey) {
+        const upstream = await fetchFromKlipyUpstream(
+          'gifs/trending',
+          apiKey,
+          {
+            page: String(page),
+            per_page: String(perPage),
+            locale: 'tr_TR',
+            content_filter: 'medium',
+            customer_id: computeKlipyCustomerId(user.uid),
+          },
+          page
+        );
 
-      if (!upstream.ok) {
-        res.status(upstream.status).json({
+        if (upstream.ok && upstream.items.length > 0) {
+          setKlipyCache(
+            cacheKey,
+            { items: upstream.items, page: upstream.page, hasNext: upstream.hasNext },
+            KLIPY_TRENDING_TTL_MS
+          );
+          res.json({
+            ok: true,
+            configured: true,
+            items: upstream.items,
+            page: upstream.page,
+            hasNext: upstream.hasNext,
+          });
+          return;
+        }
+      }
+
+      const liveFallback = await fetchLiveFallbackTrendingGifs({ page, perPage }).catch(() => ({
+        items: [] as KlipyGifItem[],
+        page,
+        hasNext: false,
+      }));
+
+      if (liveFallback.items.length === 0) {
+        res.status(502).json({
           ok: false,
           configured: true,
-          code: upstream.code,
-          message: upstream.message,
+          code: 'upstream_error',
+          message: 'Canlı GIF akışı şu anda yüklenemedi. Lütfen tekrar deneyin.',
           items: [],
           page,
           hasNext: false,
@@ -907,20 +923,18 @@ async function startServer() {
         return;
       }
 
-      if (upstream.items.length > 0) {
-        setKlipyCache(
-          cacheKey,
-          { items: upstream.items, page: upstream.page, hasNext: upstream.hasNext },
-          KLIPY_TRENDING_TTL_MS
-        );
-      }
+      setKlipyCache(
+        cacheKey,
+        { items: liveFallback.items, page: liveFallback.page, hasNext: liveFallback.hasNext },
+        KLIPY_TRENDING_TTL_MS
+      );
 
       res.json({
         ok: true,
         configured: true,
-        items: upstream.items,
-        page: upstream.page,
-        hasNext: upstream.hasNext,
+        items: liveFallback.items,
+        page: liveFallback.page,
+        hasNext: liveFallback.hasNext,
       });
     }
   );
@@ -980,20 +994,7 @@ async function startServer() {
 
       const env = resolveCombinedEnv();
       const apiKey = cleanEnvString(env.KLIPY_API_KEY);
-      if (!apiKey) {
-        res.status(503).json({
-          ok: false,
-          configured: false,
-          code: 'klipy_not_configured',
-          message: 'Canlı GIF servisi şu anda devre dışı; dahili Orbit GIF koleksiyonu kullanılabilir.',
-          items: [],
-          page,
-          hasNext: false,
-        });
-        return;
-      }
-
-      const cacheKey = `search:${foldTurkishText(cleanQuery)}:${page}:${perPage}`;
+      const cacheKey = `search:${apiKey ? 'klipy' : 'live'}:${foldTurkishText(cleanQuery)}:${page}:${perPage}`;
       const cached = getKlipyCache(cacheKey);
       if (cached) {
         res.json({
@@ -1006,61 +1007,76 @@ async function startServer() {
         return;
       }
 
-      const customerId = computeKlipyCustomerId(user.uid);
-      let upstream = await fetchFromKlipyUpstream(
-        'gifs/search',
-        apiKey,
-        {
-          q: cleanQuery,
-          page: String(page),
-          per_page: String(perPage),
-          locale: 'tr_TR',
-          content_filter: 'medium',
-          customer_id: customerId,
-        },
-        page
-      );
+      if (apiKey) {
+        const customerId = computeKlipyCustomerId(user.uid);
+        let upstream = await fetchFromKlipyUpstream(
+          'gifs/search',
+          apiKey,
+          {
+            q: cleanQuery,
+            page: String(page),
+            per_page: String(perPage),
+            locale: 'tr_TR',
+            content_filter: 'medium',
+            customer_id: customerId,
+          },
+          page
+        );
 
-      if (!upstream.ok) {
-        res.status(upstream.status).json({
-          ok: false,
-          configured: true,
-          code: upstream.code,
-          message: upstream.message,
-          items: [],
-          page,
-          hasNext: false,
-        });
-        return;
-      }
-
-      // If Klipy yields zero items for a Turkish colloquial term, retry once with mapped universal search term
-      if (upstream.items.length === 0) {
-        const fallbackTerm = getTurkishGifFallbackQuery(cleanQuery);
-        if (fallbackTerm && foldTurkishText(fallbackTerm) !== foldTurkishText(cleanQuery)) {
-          const fallbackUpstream = await fetchFromKlipyUpstream(
-            'gifs/search',
-            apiKey,
-            {
-              q: fallbackTerm,
-              page: String(page),
-              per_page: String(perPage),
-              locale: 'tr_TR',
-              content_filter: 'medium',
-              customer_id: customerId,
-            },
-            page
-          );
-          if (fallbackUpstream.ok && fallbackUpstream.items.length > 0) {
-            upstream = fallbackUpstream;
+        // If Klipy yields zero items for a Turkish colloquial term, retry once with mapped universal search term
+        if (upstream.ok && upstream.items.length === 0) {
+          const fallbackTerm = getTurkishGifFallbackQuery(cleanQuery);
+          if (fallbackTerm && foldTurkishText(fallbackTerm) !== foldTurkishText(cleanQuery)) {
+            const fallbackUpstream = await fetchFromKlipyUpstream(
+              'gifs/search',
+              apiKey,
+              {
+                q: fallbackTerm,
+                page: String(page),
+                per_page: String(perPage),
+                locale: 'tr_TR',
+                content_filter: 'medium',
+                customer_id: customerId,
+              },
+              page
+            );
+            if (fallbackUpstream.ok && fallbackUpstream.items.length > 0) {
+              upstream = fallbackUpstream;
+            }
           }
+        }
+
+        if (upstream.ok && upstream.items.length > 0) {
+          setKlipyCache(
+            cacheKey,
+            { items: upstream.items, page: upstream.page, hasNext: upstream.hasNext },
+            KLIPY_SEARCH_TTL_MS
+          );
+          res.json({
+            ok: true,
+            configured: true,
+            items: upstream.items,
+            page: upstream.page,
+            hasNext: upstream.hasNext,
+          });
+          return;
         }
       }
 
-      if (upstream.items.length > 0) {
+      const liveSearch = await fetchLiveFallbackSearchGifs({
+        query: cleanQuery,
+        page,
+        perPage,
+      }).catch(() => ({
+        items: [] as KlipyGifItem[],
+        page,
+        hasNext: false,
+      }));
+
+      if (liveSearch.items.length > 0) {
         setKlipyCache(
           cacheKey,
-          { items: upstream.items, page: upstream.page, hasNext: upstream.hasNext },
+          { items: liveSearch.items, page: liveSearch.page, hasNext: liveSearch.hasNext },
           KLIPY_SEARCH_TTL_MS
         );
       }
@@ -1068,9 +1084,9 @@ async function startServer() {
       res.json({
         ok: true,
         configured: true,
-        items: upstream.items,
-        page: upstream.page,
-        hasNext: upstream.hasNext,
+        items: liveSearch.items,
+        page: liveSearch.page,
+        hasNext: liveSearch.hasNext,
       });
     }
   );

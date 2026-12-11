@@ -10,6 +10,10 @@ import {
   sanitizeKlipyMediaUrl,
   sanitizeKlipySearchQuery,
 } from './orbitKlipy';
+import {
+  normalizeOpenverseGifResults,
+  resolveReactionsForQuery,
+} from './orbitLiveGifProvider';
 
 describe('orbitKlipy & Turkish GIF search', () => {
   it('folds Turkish diacritics consistently regardless of uppercase İ/I/ı', () => {
@@ -107,5 +111,56 @@ describe('orbitKlipy & Turkish GIF search', () => {
     expect(trending.length).toBeGreaterThanOrEqual(5);
     expect(searchOrbitGifs('günaydın', 'all').map((g) => g.id)).toContain('orbit-wave');
     expect(searchOrbitGifs('alkis', 'all').map((g) => g.id)).toContain('bravo-applause');
+  });
+
+  it('matches Turkish reaction queries and filters Openverse GIF payloads safely', () => {
+    const morningReactions = resolveReactionsForQuery('günaydın').map((r) => r.reaction);
+    expect(morningReactions).toEqual(expect.arrayContaining(['wave', 'happy', 'smile']));
+    expect(resolveReactionsForQuery('tepki').length).toBeGreaterThanOrEqual(3);
+    expect(resolveReactionsForQuery('qqqbilinmeyensorguxxx')).toEqual([]);
+
+    const normalized = normalizeOpenverseGifResults(
+      [
+        {
+          id: 'ov-valid',
+          title: 'File:Space_nebula_spin.gif',
+          url: 'https://upload.wikimedia.org/wikipedia/commons/a/ab/Space_nebula_spin.gif',
+          width: 480,
+          height: 360,
+        },
+        {
+          id: 'ov-tiny',
+          title: 'Tiny Sprite',
+          url: 'https://upload.wikimedia.org/wikipedia/commons/tiny.gif',
+          width: 32,
+          height: 32,
+        },
+        {
+          id: 'ov-http',
+          title: 'Insecure Gif',
+          url: 'http://upload.wikimedia.org/wikipedia/commons/insecure.gif',
+          width: 240,
+          height: 240,
+        },
+        {
+          id: 'ov-png',
+          title: 'Static PNG',
+          url: 'https://upload.wikimedia.org/wikipedia/commons/static.png',
+          width: 300,
+          height: 300,
+        },
+      ],
+      'uzay'
+    );
+
+    expect(normalized).toHaveLength(1);
+    expect(normalized[0]).toMatchObject({
+      id: 'ov-ov-valid',
+      title: 'Space nebula spin',
+      gifUrl: 'https://upload.wikimedia.org/wikipedia/commons/a/ab/Space_nebula_spin.gif',
+      width: 480,
+      height: 360,
+      source: 'orbit',
+    });
   });
 });

@@ -6,6 +6,7 @@ import {
   evaluateBetaInviteCode,
   extractInviteCodeFromInput,
   formatOrbsBalance,
+  formatVoiceElapsedDuration,
   normalizeChannelNameInput,
   normalizeServerTagInput,
   normalizeUsernameInput,
@@ -728,5 +729,18 @@ test('Server tag helpers enforce max 5 alphanumeric characters and build 5-char 
   assert.equal(validateServerTag('ORBIT'), null);
   assert.equal(validateServerTag(''), null);
   assert.notEqual(validateServerTag('A'), null);
+});
+
+test('formatVoiceElapsedDuration formats elapsed voice room time as MM:SS and HH:MM:SS', () => {
+  assert.equal(formatVoiceElapsedDuration(-5000), '00:00');
+  assert.equal(formatVoiceElapsedDuration(0), '00:00');
+  assert.equal(formatVoiceElapsedDuration(65_000), '01:05');
+  assert.equal(formatVoiceElapsedDuration(3_661_000), '01:01:01');
+});
+
+test('validateServerName accepts clamped 48-char names and rejects >48 chars', () => {
+  const exactMax = 'Orbit Topluluk Alanı Test İsim Uzunluğu Sınırı48'.slice(0, 48);
+  assert.equal(validateServerName(exactMax), null);
+  assert.notEqual(validateServerName('a'.repeat(49)), null);
 });
 

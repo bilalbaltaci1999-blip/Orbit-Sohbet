@@ -116,7 +116,7 @@ import { applyOrbitPageMeta } from '../lib/orbitSeo';
 import { formatOrbsBalance, resolveActiveCustomStatus } from '../lib/orbitValidation';
 import { useLongPress } from '../lib/useLongPress';
 import { useVoiceAudio } from '../lib/useVoiceAudio';
-import { ChannelStage } from './ChannelStage';
+import { ChannelStage, VoiceElapsedClock } from './ChannelStage';
 import { DmInboxSidebar } from './DmInboxSidebar';
 import { NetworkStatusBanner } from './NetworkStatusBanner';
 import { OrbitAppIconBadge, OrbitAvatar, OrbitDisplayName, OrbitNameplateBackdrop } from './OrbitBrand';
@@ -222,7 +222,7 @@ function ServerRailButton({
       }}
       title={`${srv.name} (Basılı tut veya sağ tıkla)`}
       aria-label={srv.name}
-      className="relative group cursor-pointer select-none touch-manipulation"
+      className="relative group cursor-pointer select-none orbit-no-callout touch-manipulation"
     >
       <span
         className={`absolute -left-3 top-1/2 -translate-y-1/2 w-1 rounded-r-full bg-[var(--orb-text-primary)] transition-all duration-150 ${
@@ -305,7 +305,7 @@ function ChannelRowButton({
         onSelect();
       }}
       title={`${ch.name} (Yönetmek için basılı tut veya sağ tıkla)`}
-      className={`relative w-full h-8 px-2 rounded-[var(--orb-radius-sm)] flex items-center justify-between gap-2 text-[14px] font-medium transition-colors cursor-pointer select-none touch-manipulation ${
+      className={`relative w-full min-h-[38px] lg:min-h-[34px] py-1 px-2 rounded-[var(--orb-radius-sm)] flex items-center justify-between gap-2 text-[14px] font-medium transition-colors cursor-pointer select-none orbit-no-callout touch-manipulation ${
         isActive
           ? 'bg-[var(--orb-bg-active)] text-[var(--orb-text-primary)]'
           : isPressing
@@ -387,6 +387,13 @@ export function OrbitWorkspace() {
   // Voice connection state synced across dock + stage
   const [voiceConnectedServerId, setVoiceConnectedServerId] = useState<string | null>(null);
   const [voiceConnectedChannelId, setVoiceConnectedChannelId] = useState<string | null>(null);
+  const [voiceConnectedAtMs, setVoiceConnectedAtMs] = useState<number | null>(null);
+  const [voiceConnectedInfo, setVoiceConnectedInfo] = useState<{
+    serverId: string;
+    serverName: string;
+    channelId: string;
+    channelName: string;
+  } | null>(null);
   const [voiceMuted, setVoiceMuted] = useState(false);
   const [voiceDeafened, setVoiceDeafened] = useState(false);
 
@@ -433,7 +440,30 @@ export function OrbitWorkspace() {
   const celebrationTimerRef = useRef<number | null>(null);
   const profileRef = useRef(profile);
   profileRef.current = profile;
+  const activeServerIdRef = useRef(activeServerId);
+  activeServerIdRef.current = activeServerId;
+  const pendingEnteredServerRef = useRef<{ id: string; untilMs: number } | null>(null);
+  const pendingChannelTargetRef = useRef<{
+    serverId: string;
+    channelId: string;
+    untilMs: number;
+  } | null>(null);
   const alertedReminderIdsRef = useRef<Set<string>>(new Set());
+
+  const enterServer = (srvId: string, targetChannelId?: string) => {
+    const now = Date.now();
+    pendingEnteredServerRef.current = { id: srvId, untilMs: now + 8000 };
+    if (targetChannelId) {
+      pendingChannelTargetRef.current = {
+        serverId: srvId,
+        channelId: targetChannelId,
+        untilMs: now + 8000,
+      };
+      setActiveChannelId(targetChannelId);
+    }
+    setActiveServerId(srvId);
+    setMainMode('server');
+  };
 
   const [contextServer, setContextServer] = useState<JoinedServerRef | null>(null);
   const [contextChannel, setContextChannel] = useState<ServerChannelItem | null>(null);
@@ -570,7 +600,16 @@ export function OrbitWorkspace() {
         const list = snap.docs.map((d) => d.data() as JoinedServerRef);
         setJoinedServers(list);
         setJoinedServersLoaded(true);
-        if (list.length > 0 && !list.some((s) => s.serverId === activeServerId)) {
+        const currServerId = activeServerIdRef.current;
+        const pendingSrv = pendingEnteredServerRef.current;
+        const hasPendingGrace = Boolean(
+          pendingSrv && pendingSrv.id === currServerId && Date.now() < pendingSrv.untilMs
+        );
+        if (list.some((s) => s.serverId === currServerId)) {
+          if (pendingSrv?.id === currServerId) {
+            pendingEnteredServerRef.current = null;
+          }
+        } else if (list.length > 0 && !hasPendingGrace) {
           setActiveServerId(list[0].serverId);
         }
       },
@@ -579,16 +618,17 @@ export function OrbitWorkspace() {
       }
     );
     return () => unsub();
-  }, [user, activeServerId]);
+  }, [user]);
 
   const activeMembership = useMemo(
     () => joinedServers.find((s) => s.serverId === activeServerId) || null,
     [joinedServers, activeServerId]
   );
+  const hasActiveMembership = Boolean(activeMembership);
 
   // Verify self membership doc exists on Firestore before subscribing to member-gated subcollections
   useEffect(() => {
-    if (!activeServerId || !user || !starterReady || !activeMembership) {
+    if (!activeServerId || !user || !starterReady || !hasActiveMembership) {
       setConfirmedMemberServerId(null);
       return;
     }
@@ -596,7 +636,7 @@ export function OrbitWorkspace() {
     const unsubSelfMember = onSnapshot(
       doc(db, 'servers', activeServerId, 'members', user.uid),
       (snap) => {
-        if (snap.exists() && !snap.metadata.hasPendingWrites) {
+        if (snap.exists()) {
           setConfirmedMemberServerId(activeServerId);
         } else {
           setConfirmedMemberServerId(null);
@@ -609,7 +649,7 @@ export function OrbitWorkspace() {
     );
 
     return () => unsubSelfMember();
-  }, [activeServerId, user, starterReady, activeMembership]);
+  }, [activeServerId, user, starterReady, hasActiveMembership]);
 
   const hasConfirmedMembership = Boolean(
     activeServerId &&
@@ -903,10 +943,24 @@ export function OrbitWorkspace() {
   }, [channels, categories, activeServer, currentMember, roles, activeMembership]);
 
   useEffect(() => {
-    if (visibleChannels.length > 0 && !visibleChannels.some((c) => c.id === activeChannelId)) {
+    if (visibleChannels.length === 0) return;
+    if (!visibleChannels.every((c) => c.serverId === activeServerId)) return;
+    const pendingTarget = pendingChannelTargetRef.current;
+    if (
+      pendingTarget &&
+      pendingTarget.serverId === activeServerId &&
+      Date.now() < pendingTarget.untilMs
+    ) {
+      if (visibleChannels.some((c) => c.id === pendingTarget.channelId)) {
+        setActiveChannelId(pendingTarget.channelId);
+        pendingChannelTargetRef.current = null;
+      }
+      return;
+    }
+    if (!visibleChannels.some((c) => c.id === activeChannelId)) {
       setActiveChannelId(visibleChannels[0].id);
     }
-  }, [visibleChannels, activeChannelId]);
+  }, [visibleChannels, activeChannelId, activeServerId]);
 
   const activeChannel = useMemo(
     () => visibleChannels.find((c) => c.id === activeChannelId) || visibleChannels[0] || null,
@@ -1086,31 +1140,70 @@ export function OrbitWorkspace() {
   };
 
   const handleJoinVoiceChannel = async (chId: string) => {
+    const prevServerId = voiceConnectedServerId;
+    const prevChannelId = voiceConnectedChannelId;
+    const targetCh =
+      visibleChannels.find((c) => c.id === chId) || channels.find((c) => c.id === chId) || null;
+    const targetServerName = activeServer?.name || activeMembership?.name || 'Sunucu';
+
     setVoiceConnectedServerId(activeServerId);
     setVoiceConnectedChannelId(chId);
-    await updateVoiceMemberState({
+    setVoiceConnectedInfo({
       serverId: activeServerId,
-      uid: profile.uid,
-      voiceChannelId: chId,
-      voiceMuted,
-      voiceDeafened,
-      isSpeaking: false,
+      serverName: targetServerName,
+      channelId: chId,
+      channelName: targetCh?.name || 'Ses Kanalı',
     });
+    if (prevChannelId !== chId || prevServerId !== activeServerId) {
+      setVoiceConnectedAtMs(Date.now());
+    }
+
+    if (prevServerId && prevServerId !== activeServerId) {
+      void updateVoiceMemberState({
+        serverId: prevServerId,
+        uid: profile.uid,
+        voiceChannelId: '',
+        voiceMuted,
+        voiceDeafened,
+        isSpeaking: false,
+      }).catch(() => undefined);
+    }
+
+    try {
+      await updateVoiceMemberState({
+        serverId: activeServerId,
+        uid: profile.uid,
+        voiceChannelId: chId,
+        voiceMuted,
+        voiceDeafened,
+        isSpeaking: false,
+      });
+    } catch (err) {
+      console.error('Voice join sync error:', err);
+      showToast('Ses odasına katılırken bağlantı güncellenemedi.');
+    }
   };
 
   const handleDisconnectVoice = async () => {
     const srvId = voiceConnectedServerId || activeServerId;
     setVoiceConnectedChannelId(null);
     setVoiceConnectedServerId(null);
+    setVoiceConnectedInfo(null);
+    setVoiceConnectedAtMs(null);
     if (srvId) {
-      await updateVoiceMemberState({
-        serverId: srvId,
-        uid: profile.uid,
-        voiceChannelId: '',
-        voiceMuted,
-        voiceDeafened,
-        isSpeaking: false,
-      });
+      try {
+        await updateVoiceMemberState({
+          serverId: srvId,
+          uid: profile.uid,
+          voiceChannelId: '',
+          voiceMuted,
+          voiceDeafened,
+          isSpeaking: false,
+        });
+      } catch (err) {
+        console.error('Voice disconnect sync error:', err);
+        showToast('Ses bağlantısı kapatılırken sunucu güncellenemedi.');
+      }
     }
   };
 
@@ -1118,14 +1211,18 @@ export function OrbitWorkspace() {
     const nextMuted = !voiceMuted;
     setVoiceMuted(nextMuted);
     if (voiceConnectedServerId && voiceConnectedChannelId) {
-      await updateVoiceMemberState({
-        serverId: voiceConnectedServerId,
-        uid: profile.uid,
-        voiceChannelId: voiceConnectedChannelId,
-        voiceMuted: nextMuted,
-        voiceDeafened,
-        isSpeaking: false,
-      });
+      try {
+        await updateVoiceMemberState({
+          serverId: voiceConnectedServerId,
+          uid: profile.uid,
+          voiceChannelId: voiceConnectedChannelId,
+          voiceMuted: nextMuted,
+          voiceDeafened,
+          isSpeaking: false,
+        });
+      } catch {
+        showToast('Mikrofon durumu güncellenemedi.');
+      }
     }
   };
 
@@ -1133,14 +1230,18 @@ export function OrbitWorkspace() {
     const nextDeafened = !voiceDeafened;
     setVoiceDeafened(nextDeafened);
     if (voiceConnectedServerId && voiceConnectedChannelId) {
-      await updateVoiceMemberState({
-        serverId: voiceConnectedServerId,
-        uid: profile.uid,
-        voiceChannelId: voiceConnectedChannelId,
-        voiceMuted,
-        voiceDeafened: nextDeafened,
-        isSpeaking: false,
-      });
+      try {
+        await updateVoiceMemberState({
+          serverId: voiceConnectedServerId,
+          uid: profile.uid,
+          voiceChannelId: voiceConnectedChannelId,
+          voiceMuted,
+          voiceDeafened: nextDeafened,
+          isSpeaking: false,
+        });
+      } catch {
+        showToast('Kulaklık durumu güncellenemedi.');
+      }
     }
   };
 
@@ -1439,11 +1540,15 @@ export function OrbitWorkspace() {
                       },
                       position: channels.length + 1,
                       createdBy: profile.uid,
-                    }).then((newId) => {
-                      setMainMode('server');
-                      setActiveChannelId(newId);
-                      showToast(`#${contextChannel.name}-kopya oluşturuldu.`);
-                    });
+                    })
+                      .then((newId) => {
+                        setMainMode('server');
+                        setActiveChannelId(newId);
+                        showToast(`#${contextChannel.name}-kopya oluşturuldu.`);
+                      })
+                      .catch(() => {
+                        showToast('Kanal çoğaltılamadı.');
+                      });
                   },
                 },
               ]
@@ -1491,7 +1596,7 @@ export function OrbitWorkspace() {
     : [];
 
   return (
-    <div className="h-screen w-full orbit-bg flex overflow-hidden relative">
+    <div className="h-[100dvh] w-full orbit-bg flex overflow-hidden relative">
       {/* Toast Notification */}
       <AnimatePresence>
         {toastText && (
@@ -1527,10 +1632,10 @@ export function OrbitWorkspace() {
           mobileDrawerOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
       >
-        {/* FAR-LEFT SERVER RAIL (72px) */}
+        {/* FAR-LEFT SERVER RAIL */}
         <nav
           aria-label="Orbit Sunucu Çubuğu"
-          className="w-[72px] orbit-rail border-r border-[var(--orb-divider)] flex flex-col items-center py-3 gap-2 shrink-0 overflow-y-auto orbit-scroll"
+          className="w-[68px] sm:w-[72px] orbit-rail border-r border-[var(--orb-divider)] flex flex-col items-center py-3 gap-2 shrink-0 overflow-y-auto orbit-scroll pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         >
           {/* Direkt Mesajlar */}
           <motion.button
@@ -1572,8 +1677,7 @@ export function OrbitWorkspace() {
                 active={active}
                 appIcon={settings.appIcon}
                 onSelect={() => {
-                  setActiveServerId(srv.serverId);
-                  setMainMode('server');
+                  enterServer(srv.serverId);
                   if (srv.unreadCount) {
                     void updateJoinedServerPrefs(profile.uid, srv.serverId, { unreadCount: 0 });
                   }
@@ -1654,8 +1758,8 @@ export function OrbitWorkspace() {
           <div className="flex-1" />
         </nav>
 
-        {/* SECONDARY SIDEBAR (252px–264px): DM Inbox OR Server Channels */}
-        <div className="w-[252px] sm:w-[264px] orbit-sidebar border-r border-[var(--orb-divider)] flex flex-col justify-between shrink-0 min-h-0">
+        {/* SECONDARY SIDEBAR: DM Inbox OR Server Channels */}
+        <div className="w-[min(calc(100vw-72px),300px)] sm:w-[276px] lg:w-[264px] orbit-sidebar border-r border-[var(--orb-divider)] flex flex-col justify-between shrink-0 min-h-0">
           {mainMode === 'dm' ? (
             <DmInboxSidebar
               profile={profile}
@@ -2010,42 +2114,59 @@ export function OrbitWorkspace() {
           )}
 
           {/* LIVE VOICE CONNECTED BAR */}
-          {voiceConnectedChannelId && connectedVoiceChannel && (
-            <div className="orbit-dock px-3 py-2 border-t border-[var(--orb-divider)] flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setMainMode('server');
-                  setActiveChannelId(connectedVoiceChannel.id);
-                  setMobileDrawerOpen(false);
-                }}
-                className="min-w-0 text-left cursor-pointer"
-              >
-                <p className="text-xs font-bold text-[var(--orb-success-text)] inline-flex items-center gap-1">
-                  <Icon icon={Signal} size="xs" tone="success" />
-                  <span>Ses Bağlantısı Kuruldu</span>
-                </p>
-                <p className="text-[11px] text-[var(--orb-text-muted)] truncate">
-                  {connectedVoiceChannel.name}
-                </p>
-              </button>
-              <IconButton
-                icon={PhoneOff}
-                label="Bağlantıyı Kes"
-                tone="danger"
-                size="sm"
-                onClick={() => void handleDisconnectVoice()}
-              />
-            </div>
-          )}
+          {voiceConnectedChannelId && (connectedVoiceChannel || voiceConnectedInfo) && (() => {
+            const targetSrvId =
+              voiceConnectedInfo?.serverId || voiceConnectedServerId || activeServerId;
+            const targetChId =
+              connectedVoiceChannel?.id || voiceConnectedInfo?.channelId || voiceConnectedChannelId;
+            const targetChName =
+              connectedVoiceChannel?.name || voiceConnectedInfo?.channelName || 'Ses Kanalı';
+            const targetSrvName = voiceConnectedInfo?.serverName;
+            return (
+              <div className="orbit-dock px-3 py-2 border-t border-[var(--orb-divider)] flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    enterServer(targetSrvId, targetChId);
+                    setMobileDrawerOpen(false);
+                  }}
+                  className="min-w-0 flex-1 text-left cursor-pointer"
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <p className="text-xs font-bold text-[var(--orb-success-text)] inline-flex items-center gap-1 min-w-0">
+                      <Icon icon={Signal} size="xs" tone="success" className="shrink-0" />
+                      <span className="truncate">Ses Bağlantısı</span>
+                    </p>
+                    {voiceConnectedAtMs && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--orb-success-text)] shrink-0">
+                        <Icon icon={Clock} size="xs" tone="success" className="w-3 h-3" />
+                        <VoiceElapsedClock startedAtMs={voiceConnectedAtMs} />
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-[var(--orb-text-muted)] truncate">
+                    {targetChName}
+                    {targetSrvName && targetSrvId !== activeServerId ? ` · ${targetSrvName}` : ''}
+                  </p>
+                </button>
+                <IconButton
+                  icon={PhoneOff}
+                  label="Bağlantıyı Kes"
+                  tone="danger"
+                  size="sm"
+                  onClick={() => void handleDisconnectVoice()}
+                />
+              </div>
+            );
+          })()}
 
           {/* BOTTOM USER DOCK */}
-          <div className="orbit-dock px-2 py-2 border-t border-[var(--orb-divider)] relative overflow-hidden">
+          <div className="orbit-dock px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:pb-2 border-t border-[var(--orb-divider)] relative overflow-hidden">
             {profile.nameplateStyle && profile.nameplateStyle !== 'none' && (
               <OrbitNameplateBackdrop styleId={profile.nameplateStyle} />
             )}
-            <div className="relative z-10 flex items-center justify-between gap-1">
-              <div className="flex items-center gap-2 min-w-0 flex-1 px-1 py-0.5 rounded-[var(--orb-radius-sm)]">
+            <div className="relative z-10 flex items-center justify-between gap-1.5">
+              <div className="flex items-center gap-2 min-w-0 flex-1 py-0.5 rounded-[var(--orb-radius-sm)]">
                 <button
                   type="button"
                   onClick={() => setInspectedUser(profile)}
@@ -2089,7 +2210,7 @@ export function OrbitWorkspace() {
                         <span className="truncate">
                           {activeStatus
                             ? `${activeStatus.emoji ? `${activeStatus.emoji} ` : ''}${activeStatus.text}`
-                            : `${ORBIT_STATUS_META[profile.status].label} · ${formatOrbsBalance(profile.orbsBalance ?? 1200)} ORBS`}
+                            : ORBIT_STATUS_META[profile.status].label}
                         </span>
                         <Icon icon={ChevronDown} size="xs" tone="muted" className="w-3 h-3 shrink-0" />
                       </button>
@@ -2098,12 +2219,13 @@ export function OrbitWorkspace() {
                 </div>
               </div>
 
-              <div className="flex items-center shrink-0">
+              <div className="flex items-center gap-0.5 shrink-0">
                 <IconButton
                   icon={voiceMuted ? MicOff : Mic}
                   label={voiceMuted ? 'Mikrofonu aç' : 'Mikrofonu sustur'}
                   tone={voiceMuted ? 'danger' : 'ghost'}
                   size="sm"
+                  className="!w-7 !h-7 sm:!w-8 sm:!h-8"
                   onClick={() => void handleToggleMute()}
                 />
                 <IconButton
@@ -2111,6 +2233,7 @@ export function OrbitWorkspace() {
                   label={voiceDeafened ? 'Kulaklığı aç' : 'Sağırlaştır'}
                   tone={voiceDeafened ? 'danger' : 'ghost'}
                   size="sm"
+                  className="!w-7 !h-7 sm:!w-8 sm:!h-8"
                   onClick={() => void handleToggleDeafen()}
                 />
                 <div className="relative">
@@ -2118,17 +2241,19 @@ export function OrbitWorkspace() {
                     icon={Bell}
                     label="Durum ve Bildirimler"
                     size="sm"
+                    className="!w-7 !h-7 sm:!w-8 sm:!h-8"
                     active={notificationsOpen}
                     onClick={() => setNotificationsOpen((v) => !v)}
                   />
                   {(totalUnread > 0 || pendingRemindersCount > 0) && (
-                    <span className="pointer-events-none absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[var(--orb-danger)]" />
+                    <span className="pointer-events-none absolute top-1 right-1 w-2 h-2 rounded-full bg-[var(--orb-danger)]" />
                   )}
                 </div>
                 <IconButton
                   icon={Settings}
                   label="Kullanıcı Ayarları"
                   size="sm"
+                  className="!w-7 !h-7 sm:!w-8 sm:!h-8"
                   onClick={() => {
                     setSettingsInitialPage('root');
                     setSettingsOpen(true);
@@ -2177,10 +2302,15 @@ export function OrbitWorkspace() {
                 >
                   Özel Durumu Düzenle
                 </Button>
-                <p className="text-[11px] text-[var(--orb-text-muted)] leading-snug">
-                  Okunmamış sunucu bildirimi:{' '}
-                  <strong className="text-[var(--orb-text-primary)]">{totalUnread}</strong>
-                </p>
+                <div className="flex items-center justify-between text-[11px] text-[var(--orb-text-muted)] leading-snug">
+                  <span>
+                    Okunmamış bildirim:{' '}
+                    <strong className="text-[var(--orb-text-primary)]">{totalUnread}</strong>
+                  </span>
+                  <span className="font-semibold text-[var(--orb-warning-text)] tabular-nums">
+                    {formatOrbsBalance(profile.orbsBalance ?? 1200)} ORBS
+                  </span>
+                </div>
                 <div className="grid grid-cols-2 gap-1.5 pt-1">
                   <Button
                     type="button"
@@ -2216,7 +2346,7 @@ export function OrbitWorkspace() {
       </aside>
 
       {/* MAIN STAGE */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-0 relative pb-14 lg:pb-0">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 relative pb-[calc(3.5rem+env(safe-area-inset-bottom))] lg:pb-0">
         <NetworkStatusBanner
           syncError={syncError}
           onRetry={() => setSyncNonce((n) => n + 1)}
@@ -2314,6 +2444,7 @@ export function OrbitWorkspace() {
                   onPinnedMessagesChange={setPinnedChannelMessages}
                   onToast={showToast}
                   voiceConnectedChannelId={voiceConnectedChannelId}
+                  voiceConnectedAtMs={voiceConnectedAtMs}
                   voiceMuted={voiceMuted}
                   voiceDeafened={voiceDeafened}
                   liveMicLevel={liveMicLevel}
@@ -2350,8 +2481,7 @@ export function OrbitWorkspace() {
                   profile={profile}
                   joinedServerIds={joinedServers.map((s) => s.serverId)}
                   onEnterServer={(id) => {
-                    setActiveServerId(id);
-                    setMainMode('server');
+                    enterServer(id);
                   }}
                   onOpenMobileMenu={() => setMobileDrawerOpen(true)}
                   onOpenCredits={() => {
@@ -2535,9 +2665,13 @@ export function OrbitWorkspace() {
                 if (!deleteConfirmChannel) return;
                 const target = deleteConfirmChannel;
                 setDeleteConfirmChannel(null);
-                void deleteServerChannel(target.serverId, target.id).then(() => {
-                  showToast(`#${target.name} kanalı silindi.`);
-                });
+                void deleteServerChannel(target.serverId, target.id)
+                  .then(() => {
+                    showToast(`#${target.name} kanalı silindi.`);
+                  })
+                  .catch(() => {
+                    showToast('Kanal silinirken bir sorun oluştu.');
+                  });
               }}
             >
               Evet, Sil
@@ -2567,8 +2701,7 @@ export function OrbitWorkspace() {
           )
         }
         onServerEntered={(srvId) => {
-          setActiveServerId(srvId);
-          setMainMode('server');
+          enterServer(srvId);
           setMobileDrawerOpen(false);
           showToast('Sunucuya başarıyla geçildi.');
         }}
@@ -2850,6 +2983,7 @@ export function OrbitWorkspace() {
         activeServerName={mainMode === 'server' ? activeServer?.name : undefined}
         activeServerInitials={mainMode === 'server' ? activeServer?.initials : undefined}
         activeServerIconColor={mainMode === 'server' ? activeServer?.iconColor : undefined}
+        activeServerIconUrl={mainMode === 'server' ? activeServer?.iconUrl : undefined}
         canModerateMember={Boolean(
           mainMode === 'server' &&
             inspectedMember &&
@@ -2859,8 +2993,7 @@ export function OrbitWorkspace() {
         developerMode={settings.advanced.developerMode}
         onClose={() => setInspectedUser(null)}
         onSelectMutualServer={(srvId) => {
-          setActiveServerId(srvId);
-          setMainMode('server');
+          enterServer(srvId);
           setInspectedUser(null);
           setMobileDrawerOpen(false);
         }}
@@ -2974,9 +3107,7 @@ export function OrbitWorkspace() {
                         variant="secondary"
                         onClick={() => {
                           if (bm.sourceType === 'channel' && bm.serverId && bm.channelId) {
-                            setActiveServerId(bm.serverId);
-                            setActiveChannelId(bm.channelId);
-                            setMainMode('server');
+                            enterServer(bm.serverId, bm.channelId);
                           } else if (bm.sourceType === 'dm' && bm.threadId) {
                             setActiveDmThreadId(bm.threadId);
                             setMainMode('dm');
@@ -3107,7 +3238,7 @@ export function OrbitWorkspace() {
       {/* Ergonomic Mobile Bottom Navigation Bar (< lg) */}
       <nav
         aria-label="Mobil Gezinme"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-[var(--orb-z-dropdown)] h-14 orbit-dock border-t border-[var(--orb-divider)] flex items-center justify-around px-2"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-[var(--orb-z-dropdown)] min-h-[3.5rem] pb-[env(safe-area-inset-bottom)] orbit-dock border-t border-[var(--orb-divider)] flex items-center justify-around px-2"
       >
         <button
           type="button"

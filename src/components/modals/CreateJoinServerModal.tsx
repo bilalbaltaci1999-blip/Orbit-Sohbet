@@ -134,7 +134,7 @@ export function CreateJoinServerModal({
     if (!open) return;
     setStep(initialStep);
     setTemplate('custom');
-    setServerName(`${profile.displayName} Sunucusu`);
+    setServerName(`${profile.displayName} Sunucusu`.trim().slice(0, 48));
     setIsDiscoverable(false);
     setInviteInput('');
     setPreviewInvite(null);
@@ -162,19 +162,21 @@ export function CreateJoinServerModal({
 
   const handleSelectTemplate = (tpl: OrbitServerTemplateId, defaultLabel?: string) => {
     setTemplate(tpl);
-    setServerName(
+    const rawName =
       tpl === 'custom'
         ? `${profile.displayName} Sunucusu`
-        : `${profile.displayName} · ${defaultLabel}`
-    );
+        : `${profile.displayName} · ${defaultLabel || 'Topluluk'}`;
+    setServerName(rawName.trim().slice(0, 48));
     setError(null);
     setStep('customize');
   };
 
   const handleCreateServer = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setError(null);
-    const err = validateServerName(serverName);
+    const cleanName = serverName.trim().slice(0, 48);
+    const err = validateServerName(cleanName);
     if (err) {
       setError(err);
       return;
@@ -183,15 +185,19 @@ export function CreateJoinServerModal({
     try {
       const serverId = await createOrbitServerWithTemplate({
         profile,
-        name: serverName,
+        name: cleanName,
         template,
         isDiscoverable,
       });
       onServerCreated?.(serverId);
       onServerEntered(serverId);
       resetAndClose();
-    } catch {
-      setError('Sunucu oluşturulamadı. Lütfen tekrar deneyin.');
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Sunucu oluşturulamadı. Lütfen tekrar deneyin.'
+      );
       setBusy(false);
     }
   };
@@ -236,20 +242,31 @@ export function CreateJoinServerModal({
   };
 
   const handleJoinStudentHub = async (hubName: string) => {
+    if (busy) return;
+    const cleanHubName = (hubName.trim().slice(0, 48) || 'Orbit Öğrenci Merkezi');
+    const nameErr = validateServerName(cleanHubName);
+    if (nameErr) {
+      setError(nameErr);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       const serverId = await createOrbitServerWithTemplate({
         profile,
-        name: hubName,
+        name: cleanHubName,
         template: 'school',
         isDiscoverable: true,
       });
       onServerCreated?.(serverId);
       onServerEntered(serverId);
       resetAndClose();
-    } catch {
-      setError('Öğrenci Merkezi oluşturulamadı.');
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Öğrenci Merkezi oluşturulamadı.'
+      );
       setBusy(false);
     }
   };
@@ -487,6 +504,7 @@ export function CreateJoinServerModal({
               <Input
                 id="campus-mail"
                 label="Kampüs veya Kulüp Adı"
+                maxLength={48}
                 value={campusEmail}
                 onChange={(e) => setCampusEmail(e.target.value)}
                 placeholder="Örn. Bilgisayar Mühendisliği Kulübü"
@@ -497,7 +515,7 @@ export function CreateJoinServerModal({
                 fullWidth
                 loading={busy}
                 onClick={() =>
-                  void handleJoinStudentHub(campusEmail.trim() || 'Orbit Öğrenci Merkezi')
+                  void handleJoinStudentHub(campusEmail.trim().slice(0, 48) || 'Orbit Öğrenci Merkezi')
                 }
               >
                 {busy ? 'Bağlanılıyor...' : 'Öğrenci Merkezini Aç'}

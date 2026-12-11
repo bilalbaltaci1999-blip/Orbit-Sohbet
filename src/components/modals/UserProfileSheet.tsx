@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import {
   ArrowUpRight,
+  Award,
   Ban,
   Calendar,
   Check,
@@ -14,17 +15,17 @@ import {
   Edit3,
   EyeOff,
   Flag,
+  Gem,
   Heart,
   Layers,
   LayoutGrid,
+  Leaf,
   MessageCircle,
   MoreHorizontal,
   NotebookPen,
   Pencil,
   Phone,
   Settings,
-  Shield,
-  ShieldCheck,
   Smile,
   Store,
   Tag,
@@ -68,12 +69,13 @@ import {
 } from '../../lib/orbitTypes';
 import { formatOrbsBalance, resolveActiveCustomStatus } from '../../lib/orbitValidation';
 import {
+  ORBIT_LOGO_SRC,
   OrbitAvatar,
-  OrbitBetaEmblem,
   OrbitDisplayName,
   OrbitNameplateBackdrop,
   OrbitProfileEffectOverlay,
 } from '../OrbitBrand';
+import { OrbitMarkdown } from '../OrbitMarkdown';
 import { OrbitBetaBadgeModal } from './OrbitBetaBadgeModal';
 
 const BANNER_GRADIENTS: Record<string, string> = Object.fromEntries(
@@ -419,6 +421,7 @@ export function UserProfileSheet({
   activeServerName,
   activeServerInitials,
   activeServerIconColor,
+  activeServerIconUrl,
   canModerateMember = false,
   developerMode = false,
   onClose,
@@ -445,6 +448,7 @@ export function UserProfileSheet({
   activeServerName?: string;
   activeServerInitials?: string;
   activeServerIconColor?: string;
+  activeServerIconUrl?: string;
   canModerateMember?: boolean;
   developerMode?: boolean;
   onClose: () => void;
@@ -478,23 +482,8 @@ export function UserProfileSheet({
   const [badgeModalOpen, setBadgeModalOpen] = useState(false);
   const [statusModalOpen, setStatusModalOpen] = useState(false);
   const [appsModalOpen, setAppsModalOpen] = useState(false);
-  const [beautifyDismissed, setBeautifyDismissed] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem(`orbit_hide_beautify_${viewer.uid}`) === '1';
-    } catch {
-      return false;
-    }
-  });
   const [betaStats, setBetaStats] = useState<BetaCohortStats | null>(null);
   const [confirmAction, setConfirmAction] = useState<'block' | 'ignore' | null>(null);
-
-  useEffect(() => {
-    try {
-      setBeautifyDismissed(window.localStorage.getItem(`orbit_hide_beautify_${viewer.uid}`) === '1');
-    } catch {
-      setBeautifyDismissed(false);
-    }
-  }, [viewer.uid]);
 
   const hasServerOverrides = Boolean(
     serverMember &&
@@ -533,7 +522,7 @@ export function UserProfileSheet({
   }, [open]);
 
   useEffect(() => {
-    if (!open || !targetUser || targetUser.uid === viewer.uid) return;
+    if (!open || !targetUser) return;
     const unsub = onSnapshot(
       doc(db, 'users', viewer.uid, 'notes', targetUser.uid),
       (snap) => {
@@ -640,6 +629,27 @@ export function UserProfileSheet({
       isFriend: next.isFriend,
     });
     if (feedback) flashNotice(feedback);
+  };
+
+  const savePersonalNoteText = async (nextText: string) => {
+    const clean = nextText.slice(0, 300);
+    if (clean === noteState.note) return;
+    const next: UserPersonalNote = {
+      ...noteState,
+      note: clean,
+      ownerUid: viewer.uid,
+      targetUid: targetUser.uid,
+    };
+    setNoteState(next);
+    await upsertPersonalNote({
+      ownerUid: viewer.uid,
+      targetUid: targetUser.uid,
+      note: clean,
+      ignored: isSelf ? false : next.ignored,
+      blocked: isSelf ? false : next.blocked,
+      isFriend: isSelf ? false : next.isFriend,
+    });
+    flashNotice('Özel not kaydedildi.');
   };
 
   const handleSaveBoardNote = async () => {
@@ -817,7 +827,12 @@ export function UserProfileSheet({
       open={Boolean(open && targetUser)}
       onClose={onClose}
       size="md"
-      closeOnEsc={!badgeModalOpen && !confirmAction && !statusModalOpen && !appsModalOpen}
+      closeOnEsc={
+        !badgeModalOpen &&
+        !confirmAction &&
+        !statusModalOpen &&
+        !appsModalOpen
+      }
       bodyClassName="p-0 overflow-hidden flex-1 min-h-0 flex flex-col relative"
     >
       {/* Floating Top-Right Actions (Always Accessible) */}
@@ -832,7 +847,7 @@ export function UserProfileSheet({
               label="Profil seçenekleri"
               size="sm"
               tone="secondary"
-              className="rounded-full"
+              className="rounded-full !bg-black/45 hover:!bg-black/65 !text-white !border-white/15 backdrop-blur-xs"
               {...buttonProps}
             />
           )}
@@ -842,13 +857,13 @@ export function UserProfileSheet({
           label="Profili kapat"
           size="sm"
           tone="secondary"
-          className="rounded-full"
+          className="rounded-full !bg-black/45 hover:!bg-black/65 !text-white !border-white/15 backdrop-blur-xs"
           onClick={onClose}
         />
       </div>
 
       <ScrollArea className="flex-1 min-h-0">
-        {/* Banner + Profile Effect (inside ScrollArea so overlapping avatar is never clipped) */}
+        {/* Banner + Drag Pill + Profile Effect (inside ScrollArea so avatar never clips & pill never overlaps scrolled buttons) */}
         <div className={`h-28 bg-gradient-to-br ${bannerGrad} relative overflow-hidden`}>
           {shownCustomBannerUrl && (
             <img
@@ -862,6 +877,10 @@ export function UserProfileSheet({
           <div
             className="absolute inset-0 bg-gradient-to-t from-[var(--orb-backdrop)] to-transparent"
             aria-hidden="true"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute top-2.5 left-1/2 -translate-x-1/2 w-9 h-1 rounded-full bg-white/80 shadow-xs z-20"
           />
         </div>
 
@@ -900,7 +919,7 @@ export function UserProfileSheet({
                     <button
                       type="button"
                       onClick={() => setStatusModalOpen(true)}
-                      className="relative z-10 px-3 py-1.5 rounded-[var(--orb-radius-xl)] bg-[var(--orb-bg-dock)] hover:bg-[var(--orb-bg-hover)] border border-[var(--orb-border-subtle)] shadow-[var(--orb-shadow-2)] inline-flex items-center gap-1.5 max-w-[205px] cursor-pointer transition-colors"
+                      className="relative z-10 px-3 py-1.5 rounded-[16px] bg-[var(--orb-bg-dock)] hover:bg-[var(--orb-bg-hover)] border border-[var(--orb-border-subtle)] shadow-[var(--orb-shadow-2)] inline-flex items-center gap-1.5 max-w-[225px] cursor-pointer transition-colors"
                     >
                       {activeCustomStatus?.emoji ? (
                         <span className="text-sm shrink-0">{activeCustomStatus.emoji}</span>
@@ -913,7 +932,7 @@ export function UserProfileSheet({
                     </button>
                   ) : (
                     activeCustomStatus && (
-                      <div className="relative z-10 px-3 py-1.5 rounded-[var(--orb-radius-xl)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] shadow-[var(--orb-shadow-2)] inline-flex items-center gap-1.5 max-w-[205px]">
+                      <div className="relative z-10 px-3 py-1.5 rounded-[16px] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] shadow-[var(--orb-shadow-2)] inline-flex items-center gap-1.5 max-w-[225px]">
                         {activeCustomStatus.emoji && (
                           <span className="text-sm shrink-0">{activeCustomStatus.emoji}</span>
                         )}
@@ -941,7 +960,7 @@ export function UserProfileSheet({
                       <button
                         type="button"
                         {...buttonProps}
-                        className="inline-flex items-center gap-1 text-xl font-bold text-[var(--orb-text-primary)] hover:opacity-90 cursor-pointer"
+                        className="inline-flex items-center gap-1 text-[22px] leading-tight font-bold text-[var(--orb-text-primary)] hover:opacity-90 cursor-pointer"
                       >
                         <span className="truncate">
                           <OrbitDisplayName name={shownDisplayName} styleId={shownDisplayNameStyle} />
@@ -951,33 +970,9 @@ export function UserProfileSheet({
                     )}
                   />
                 ) : (
-                  <h2 className="text-xl font-bold text-[var(--orb-text-primary)] truncate">
+                  <h2 className="text-[22px] leading-tight font-bold text-[var(--orb-text-primary)] truncate">
                     <OrbitDisplayName name={shownDisplayName} styleId={shownDisplayNameStyle} />
                   </h2>
-                )}
-                {targetUser.serverTagLabel && (
-                  isSelf && onEditProfile ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onEditProfile('main');
-                      }}
-                      title="Sunucu etiketini düzenle"
-                      className="cursor-pointer"
-                    >
-                      <Badge tone="neutral" size="sm" className="font-mono tracking-wider uppercase hover:border-[var(--orb-accent)]">
-                        {targetUser.serverTagLabel}
-                      </Badge>
-                    </button>
-                  ) : (
-                    <Badge tone="neutral" size="sm" className="font-mono tracking-wider uppercase">
-                      {targetUser.serverTagLabel}
-                    </Badge>
-                  )
-                )}
-                {targetUser.isNova && targetUser.showBadges !== false && (
-                  <Badge tone="accent">NOVA</Badge>
                 )}
                 {noteState.blocked && <Badge tone="danger">Engellendi</Badge>}
                 {noteState.ignored && !noteState.blocked && (
@@ -986,28 +981,65 @@ export function UserProfileSheet({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 flex-wrap">
-              <p className="text-xs font-mono text-[var(--orb-text-muted)]">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <p className="text-xs text-[var(--orb-text-muted)]">
                 @{targetUser.username}
                 {shownPronouns ? ` • ${shownPronouns}` : ''}
               </p>
+
+              {targetUser.serverTagLabel && (
+                isSelf && onEditProfile ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onEditProfile('main');
+                    }}
+                    title="Sunucu etiketini düzenle"
+                    className="px-2 py-0.5 rounded-[var(--orb-radius-md)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] hover:border-[var(--orb-accent)] inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-[var(--orb-text-primary)] cursor-pointer transition-colors"
+                  >
+                    <Leaf className="w-3 h-3 text-[var(--orb-success-text)] shrink-0" />
+                    <span>{targetUser.serverTagLabel}</span>
+                  </button>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-[var(--orb-radius-md)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-[var(--orb-text-primary)]">
+                    <Leaf className="w-3 h-3 text-[var(--orb-success-text)] shrink-0" />
+                    <span>{targetUser.serverTagLabel}</span>
+                  </span>
+                )
+              )}
+
               {targetUser.showBadges !== false &&
                 (() => {
                   const cohort = targetUser.betaCohort || 'open_beta';
+                  const isFounding = cohort === 'founding_beta';
                   const total = Math.max(1, betaStats?.totalUsers || 1);
-                  const count =
-                    cohort === 'founding_beta'
-                      ? betaStats?.foundingBetaCount ?? 1
-                      : betaStats?.openBetaCount ?? 1;
+                  const count = isFounding
+                    ? betaStats?.foundingBetaCount ?? 1
+                    : betaStats?.openBetaCount ?? 1;
                   const pct = ((count / total) * 100).toFixed(0);
                   return (
-                    <OrbitBetaEmblem
-                      cohort={cohort}
-                      rarityLabel={`${count} kişi · %${pct}`}
+                    <button
+                      type="button"
                       onClick={() => setBadgeModalOpen(true)}
-                    />
+                      title={`${isFounding ? 'Kurucu Beta Üyesi' : 'Açık Beta Üyesi'} (${count} kişi · %${pct})`}
+                      aria-label={`Rozetler: ${isFounding ? 'Kurucu Beta Üyesi' : 'Açık Beta Üyesi'}`}
+                      className="px-2 py-0.5 rounded-[var(--orb-radius-md)] bg-[var(--orb-bg-dock)] hover:bg-[var(--orb-bg-hover)] border border-[var(--orb-border-subtle)] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Award
+                        className={`w-3.5 h-3.5 ${
+                          isFounding
+                            ? 'text-[var(--orb-warning-text)]'
+                            : 'text-[var(--orb-accent-text)]'
+                        }`}
+                      />
+                      {targetUser.isNova && (
+                        <Gem className="w-3.5 h-3.5 text-[var(--orb-info-text)]" />
+                      )}
+                    </button>
                   );
                 })()}
+
               {targetUser.showBadges === false && isSelf && (
                 <Badge tone="neutral" size="sm">
                   Rozetler gizli
@@ -1044,6 +1076,7 @@ export function UserProfileSheet({
                   size="md"
                   fullWidth
                   leftIcon={Pencil}
+                  className="!rounded-full"
                   onClick={() => {
                     if (onEditProfile) {
                       onClose();
@@ -1061,6 +1094,7 @@ export function UserProfileSheet({
                   size="md"
                   fullWidth
                   leftIcon={Pencil}
+                  className="!rounded-full"
                   onClick={() => {
                     onClose();
                     if (onOpenServerProfile) {
@@ -1079,6 +1113,7 @@ export function UserProfileSheet({
                 size="md"
                 fullWidth
                 leftIcon={Pencil}
+                className="!rounded-full"
                 onClick={() => {
                   onClose();
                   if (onEditProfile) {
@@ -1161,91 +1196,17 @@ export function UserProfileSheet({
 
           {activeTab === 'home' && (
             <div className="space-y-4">
-              {isSelf && !beautifyDismissed && (
-                <Card
-                  surface="dock"
-                  padding="sm"
-                  elevation={0}
-                  className="border border-[var(--orb-accent)]/35 bg-gradient-to-br from-[var(--orb-accent-soft)] via-[var(--orb-bg-dock)] to-[var(--orb-bg-elevated)] space-y-2.5"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 space-y-0.5">
-                      <p className="text-xs font-bold text-[var(--orb-text-primary)] flex items-center gap-1.5">
-                        <Icon icon={Crown} size="xs" tone="accent" />
-                        <span>Profilini güzelleştir</span>
-                      </p>
-                      <p className="text-[11px] text-[var(--orb-text-muted)] leading-relaxed">
-                        Orbit NOVA ve mağaza kozmetikleriyle afiş, çerçeve ve görünen ad stillerini öne çıkar.
-                      </p>
-                    </div>
-                    <IconButton
-                      icon={X}
-                      label="Öneriyi gizle"
-                      size="sm"
-                      tone="ghost"
-                      onClick={() => {
-                        setBeautifyDismissed(true);
-                        try {
-                          window.localStorage.setItem(`orbit_hide_beautify_${viewer.uid}`, '1');
-                        } catch {
-                          // ignore storage quota errors
-                        }
-                      }}
-                    />
-                  </div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {onOpenWallet && (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        leftIcon={Crown}
-                        onClick={() => {
-                          onClose();
-                          onOpenWallet();
-                        }}
-                      >
-                        NOVA Al
-                      </Button>
-                    )}
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      leftIcon={Store}
-                      onClick={() => {
-                        onClose();
-                        onOpenShop();
-                      }}
-                    >
-                      Mağaza
-                    </Button>
-                  </div>
-                </Card>
-              )}
-
-              {isSelf && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenShop();
-                  }}
-                  className="w-full px-4 py-3 rounded-[var(--orb-radius-xl)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between gap-3 cursor-pointer transition-colors"
-                >
-                  <span className="text-sm font-semibold text-[var(--orb-text-primary)]">
-                    Orbs Bakiyesi
-                  </span>
-                  <span className="px-2.5 py-1 rounded-[var(--orb-radius-md)] bg-[var(--orb-bg-elevated)] border border-[var(--orb-border-subtle)] text-xs font-bold text-[var(--orb-text-primary)] inline-flex items-center gap-1.5 tabular-nums">
-                    <Icon icon={Coins} size="xs" tone="warning" />
-                    <span>{formatOrbsBalance(viewer.orbsBalance ?? 0)}</span>
-                  </span>
-                </button>
-              )}
-
               <div className="space-y-1.5">
                 <p className="text-xs font-semibold text-[var(--orb-text-muted)]">Biyografi</p>
-                <p className="text-sm text-[var(--orb-text-primary)] leading-relaxed whitespace-pre-line">
-                  {shownBio || 'Henüz biyografi eklenmemiş.'}
-                </p>
+                {shownBio ? (
+                  <div className="text-sm text-[var(--orb-text-primary)] leading-relaxed">
+                    <OrbitMarkdown content={shownBio} currentUsername={viewer.username} />
+                  </div>
+                ) : (
+                  <p className="text-sm text-[var(--orb-text-muted)]">
+                    Henüz biyografi eklenmemiş.
+                  </p>
+                )}
               </div>
 
               <div className="space-y-1.5">
@@ -1254,20 +1215,33 @@ export function UserProfileSheet({
                 </p>
                 <div className="flex items-center gap-2.5 flex-wrap text-xs text-[var(--orb-text-primary)]">
                   <span className="inline-flex items-center gap-1.5">
-                    <Icon icon={ShieldCheck} size="sm" tone="accent" />
+                    <img
+                      src={ORBIT_LOGO_SRC}
+                      alt="Orbit"
+                      className="w-4 h-4 rounded-full object-cover shrink-0"
+                    />
                     <span>{memberSince}</span>
                   </span>
                   {serverJoinedSince && activeServerName && (
                     <>
                       <span className="text-[var(--orb-text-muted)]">•</span>
                       <span className="inline-flex items-center gap-1.5">
-                        <span
-                          className={`w-4 h-4 rounded-[4px] bg-gradient-to-br ${
-                            activeServerIconColor || 'from-indigo-600 to-violet-700'
-                          } text-[9px] font-bold text-white flex items-center justify-center shrink-0`}
-                        >
-                          {activeServerInitials || activeServerName[0]}
-                        </span>
+                        {activeServerIconUrl ? (
+                          <img
+                            src={activeServerIconUrl}
+                            alt={activeServerName}
+                            referrerPolicy="no-referrer"
+                            className="w-4 h-4 rounded-full object-cover shrink-0"
+                          />
+                        ) : (
+                          <span
+                            className={`w-4 h-4 rounded-full bg-gradient-to-br ${
+                              activeServerIconColor || 'from-indigo-600 to-violet-700'
+                            } text-[9px] font-bold text-white flex items-center justify-center shrink-0`}
+                          >
+                            {activeServerInitials || activeServerName[0]}
+                          </span>
+                        )}
                         <span>{serverJoinedSince}</span>
                       </span>
                     </>
@@ -1275,45 +1249,63 @@ export function UserProfileSheet({
                 </div>
               </div>
 
-              {isSelf && onOpenFriends && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenFriends();
-                  }}
-                  className="w-full px-4 py-3 rounded-[var(--orb-radius-xl)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between gap-3 cursor-pointer transition-colors"
-                >
-                  <span className="inline-flex items-center gap-2.5 text-sm font-semibold text-[var(--orb-text-primary)]">
-                    <Icon icon={Users} size="sm" tone="muted" />
-                    <span>Arkadaşlar</span>
-                  </span>
-                  <Icon icon={ChevronRight} size="sm" tone="muted" />
-                </button>
-              )}
-
               {!isSelf && canModerateMember && serverMember && onOpenModeration && (
-                <Card surface="dock" padding="sm" elevation={0} className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-[var(--orb-text-primary)]">
-                      Moderatör Eylemleri
-                    </p>
-                    <p className="text-[11px] text-[var(--orb-text-muted)] truncate">
-                      Rol, atma ve sunucu moderasyonu
-                    </p>
-                  </div>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    leftIcon={Shield}
+                <div className="space-y-1.5">
+                  <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
+                    Moderatör Eylemleri
+                  </p>
+                  <button
+                    type="button"
                     onClick={() => {
                       onClose();
                       onOpenModeration(serverMember);
                     }}
+                    className="w-full px-4 py-3.5 rounded-[16px] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between gap-3 cursor-pointer transition-colors"
                   >
-                    Yönet
-                  </Button>
-                </Card>
+                    <span className="inline-flex items-center gap-3 text-sm font-semibold text-[var(--orb-text-primary)]">
+                      <Icon icon={Settings} size="sm" tone="muted" />
+                      <span>Yönet</span>
+                    </span>
+                    <Icon icon={ChevronRight} size="sm" tone="muted" />
+                  </button>
+                </div>
+              )}
+
+              {isSelf && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenShop();
+                    }}
+                    className="px-4 py-3 rounded-[16px] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                  >
+                    <span className="text-xs font-semibold text-[var(--orb-text-primary)]">
+                      Orbs Bakiyesi
+                    </span>
+                    <span className="px-2 py-0.5 rounded-[var(--orb-radius-md)] bg-[var(--orb-bg-elevated)] border border-[var(--orb-border-subtle)] text-xs font-bold text-[var(--orb-text-primary)] inline-flex items-center gap-1 tabular-nums">
+                      <Icon icon={Coins} size="xs" tone="warning" />
+                      <span>{formatOrbsBalance(viewer.orbsBalance ?? 0)}</span>
+                    </span>
+                  </button>
+                  {onOpenFriends && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenFriends();
+                      }}
+                      className="px-4 py-3 rounded-[16px] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                    >
+                      <span className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--orb-text-primary)]">
+                        <Icon icon={Users} size="xs" tone="muted" />
+                        <span>Arkadaşlar</span>
+                      </span>
+                      <Icon icon={ChevronRight} size="xs" tone="muted" />
+                    </button>
+                  )}
+                </div>
               )}
 
               {displayedMutualServers.length > 0 && !isSelf && (
@@ -1455,31 +1447,30 @@ export function UserProfileSheet({
                 </div>
               )}
 
-              {!isSelf && (
-                <Card surface="dock" padding="sm" elevation={0} className="space-y-2">
-                  <label
-                    htmlFor="private-user-note"
-                    className="text-xs font-medium text-[var(--orb-text-muted)] flex items-center justify-between"
-                  >
-                    <span>Not (sadece sana görünür)</span>
-                    <Icon icon={NotebookPen} size="sm" tone="muted" />
-                  </label>
-                  <input
-                    id="private-user-note"
-                    type="text"
-                    maxLength={300}
-                    value={noteDraft}
-                    onChange={(e) => setNoteDraft(e.target.value)}
-                    onBlur={() => {
-                      if (noteDraft !== noteState.note) {
-                        void saveRelation({ note: noteDraft }, 'Özel not kaydedildi.');
-                      }
-                    }}
-                    placeholder="Not ekle..."
-                    className="w-full bg-transparent text-xs text-[var(--orb-text-primary)] placeholder:text-[var(--orb-text-subtle)] focus:outline-none"
-                  />
-                </Card>
-              )}
+              <div className="rounded-[16px] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] px-4 py-3 space-y-1.5">
+                <label
+                  htmlFor="private-user-note"
+                  className="text-xs font-medium text-[var(--orb-text-muted)] flex items-center justify-between"
+                >
+                  <span>Not (sadece sana görünür)</span>
+                  <Icon icon={NotebookPen} size="sm" tone="muted" />
+                </label>
+                <input
+                  id="private-user-note"
+                  type="text"
+                  maxLength={300}
+                  value={noteDraft}
+                  onChange={(e) => setNoteDraft(e.target.value)}
+                  onBlur={() => void savePersonalNoteText(noteDraft)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  placeholder="Not ekle..."
+                  className="w-full bg-transparent text-xs text-[var(--orb-text-primary)] placeholder:text-[var(--orb-text-subtle)] focus:outline-none"
+                />
+              </div>
             </div>
           )}
 
@@ -1678,7 +1669,7 @@ export function UserProfileSheet({
 
       {/* Own Profile Bottom Dock */}
       {isSelf && (
-        <div className="shrink-0 border-t border-[var(--orb-divider)] bg-[var(--orb-bg-surface)] px-3 py-2 flex justify-center">
+        <div className="shrink-0 border-t border-[var(--orb-divider)] bg-[var(--orb-bg-surface)] px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex justify-center">
           <div className="inline-flex items-center gap-1 px-2 py-1 rounded-[var(--orb-radius-xl)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)]">
             {onOpenQuests && (
               <button

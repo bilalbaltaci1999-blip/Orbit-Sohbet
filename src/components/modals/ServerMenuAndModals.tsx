@@ -1072,8 +1072,20 @@ export function ServerSettingsModal({
   const [renameDraft, setRenameDraft] = useState('');
   const [renamingBusy, setRenamingBusy] = useState(false);
 
+  const wasOpenRef = useRef(false);
+  const loadedServerIdRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (!open || !server) return;
+    if (!open || !server) {
+      wasOpenRef.current = false;
+      loadedServerIdRef.current = null;
+      return;
+    }
+    if (wasOpenRef.current && loadedServerIdRef.current === server.id) {
+      return;
+    }
+    wasOpenRef.current = true;
+    loadedServerIdRef.current = server.id;
     setActiveTab('genel');
     setName(server.name);
     setDescription(server.description || '');
@@ -1165,8 +1177,12 @@ export function ServerSettingsModal({
       });
       onToast('Sunucu ayarları ve marka görünümü güncellendi.');
       onClose();
-    } catch {
-      setError('Sunucu ayarları kaydedilemedi.');
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Sunucu ayarları kaydedilemedi.'
+      );
     } finally {
       setBusy(false);
     }
@@ -1924,9 +1940,13 @@ export function ServerSettingsModal({
                               size="sm"
                               tone="danger"
                               onClick={() => {
-                                void revokeServerInvite(server.id, inv.code).then(() => {
-                                  onToast(`Davet iptal edildi: ${inv.code}`);
-                                });
+                                void revokeServerInvite(server.id, inv.code)
+                                  .then(() => {
+                                    onToast(`Davet iptal edildi: ${inv.code}`);
+                                  })
+                                  .catch(() => {
+                                    onToast('Davet iptal edilemedi.');
+                                  });
                               }}
                             />
                           )}
@@ -2096,9 +2116,13 @@ export function ServerSettingsModal({
                                   size="sm"
                                   tone="danger"
                                   onClick={() => {
-                                    void deleteServerEmoji(server.id, emo.id).then(() => {
-                                      onToast(`:${emo.name}: emojisi kaldırıldı.`);
-                                    });
+                                    void deleteServerEmoji(server.id, emo.id)
+                                      .then(() => {
+                                        onToast(`:${emo.name}: emojisi kaldırıldı.`);
+                                      })
+                                      .catch(() => {
+                                        onToast('Emoji kaldırılamadı.');
+                                      });
                                   }}
                                 />
                               </>
@@ -3333,8 +3357,20 @@ export function QuickCreateEntityModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const wasOpenRef = useRef(false);
+  const prevModeRef = useRef<'channel' | 'category' | 'event' | null>(null);
+
   useEffect(() => {
-    if (!mode) return;
+    if (!mode) {
+      wasOpenRef.current = false;
+      prevModeRef.current = null;
+      return;
+    }
+    if (wasOpenRef.current && prevModeRef.current === mode) {
+      return;
+    }
+    wasOpenRef.current = true;
+    prevModeRef.current = mode;
     setName('');
     setDesc('');
     setIsPrivate(false);
@@ -3349,14 +3385,39 @@ export function QuickCreateEntityModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
-    setBusy(true);
+    if (busy || !name.trim()) return;
     setError(null);
+
+    if (mode === 'category') {
+      const cleanCat = name.trim().slice(0, 48);
+      if (cleanCat.length < 1) {
+        setError('Kategori adı boş bırakılamaz.');
+        return;
+      }
+    } else if (mode === 'channel') {
+      const normalized =
+        channelType === 'voice'
+          ? name.trim().slice(0, 48)
+          : normalizeChannelNameInput(name).slice(0, 48);
+      const chErr = validateChannelName(normalized);
+      if (chErr) {
+        setError(chErr);
+        return;
+      }
+    } else if (mode === 'event') {
+      const cleanTitle = name.trim().slice(0, 80);
+      if (cleanTitle.length < 2) {
+        setError('Etkinlik başlığı en az 2 karakter olmalıdır.');
+        return;
+      }
+    }
+
+    setBusy(true);
     try {
       if (mode === 'category') {
         await createServerCategory({
           serverId,
-          name,
+          name: name.trim().slice(0, 48),
           position: categories.length,
         });
       } else if (mode === 'channel') {
@@ -3364,7 +3425,10 @@ export function QuickCreateEntityModal({
         const chId = await createServerChannel({
           serverId,
           categoryId: targetCategoryId,
-          name: channelType === 'voice' ? name : normalizeChannelNameInput(name) || 'yeni-kanal',
+          name:
+            channelType === 'voice'
+              ? name.trim().slice(0, 48)
+              : normalizeChannelNameInput(name).slice(0, 48) || 'yeni-kanal',
           type: channelType,
           topic: desc,
           position: 10,
@@ -3375,7 +3439,7 @@ export function QuickCreateEntityModal({
       } else if (mode === 'event') {
         await createServerEvent({
           serverId,
-          title: name,
+          title: name.trim().slice(0, 80),
           description: desc || 'Topluluk buluşması',
           locationLabel: 'Sesli Sohbet',
           startsAtLabel: startsAt,
@@ -3383,8 +3447,12 @@ export function QuickCreateEntityModal({
         });
       }
       onClose();
-    } catch {
-      setError('İşlem kaydedilemedi. Lütfen tekrar deneyin.');
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'İşlem kaydedilemedi. Lütfen tekrar deneyin.'
+      );
       setBusy(false);
     }
   };
@@ -3443,6 +3511,7 @@ export function QuickCreateEntityModal({
         <Input
           label={mode === 'event' ? 'ETKİNLİK BAŞLIĞI' : 'AD'}
           type="text"
+          maxLength={mode === 'event' ? 80 : 48}
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder={

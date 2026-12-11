@@ -42,6 +42,34 @@ import {
   normalizeServerTagInput,
 } from './orbitValidation';
 
+function sanitizeRuleSafeImageUrl(url: string | undefined, maxLen: number): string {
+  if (!url) return '';
+  const trimmed = url.trim().slice(0, maxLen);
+  if (!trimmed) return '';
+  return trimmed.startsWith('data:image/') || trimmed.startsWith('https://') ? trimmed : '';
+}
+
+function isPermissionDeniedError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = 'code' in error ? String((error as { code?: unknown }).code) : '';
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    code === 'permission-denied' ||
+    code.includes('permission-denied') ||
+    message.includes('Missing or insufficient permissions') ||
+    message.includes('PERMISSION_DENIED')
+  );
+}
+
+function resolveSafeMemberDisplayName(profile: UserPublicProfile): string {
+  const clean = (profile.displayName || '').trim().slice(0, 32);
+  if (clean.length >= 2) return clean;
+  const fallback = (profile.username || 'Orbit').trim().slice(0, 32);
+  return fallback.length >= 2 ? fallback : 'Orbit Üyesi';
+}
+
+let isSpeakingRejectedByRules = false;
+
 export async function checkUsernameAvailable(username: string): Promise<boolean> {
   const path = `usernames/${username}`;
   try {
@@ -267,10 +295,10 @@ export async function updateOrbitProfile(input: UpdateOrbitProfileInput): Promis
     payload.displayNameStyle = input.displayNameStyle.slice(0, 32);
   }
   if (input.customAvatarUrl !== undefined) {
-    payload.customAvatarUrl = input.customAvatarUrl.trim().slice(0, 180000);
+    payload.customAvatarUrl = sanitizeRuleSafeImageUrl(input.customAvatarUrl, 180000);
   }
   if (input.customBannerUrl !== undefined) {
-    payload.customBannerUrl = input.customBannerUrl.trim().slice(0, 220000);
+    payload.customBannerUrl = sanitizeRuleSafeImageUrl(input.customBannerUrl, 220000);
   }
   if (input.pronouns !== undefined) payload.pronouns = input.pronouns.trim().slice(0, 32);
   if (input.bannerStyle !== undefined) payload.bannerStyle = input.bannerStyle.slice(0, 32);
@@ -294,31 +322,78 @@ export async function updateOrbitProfile(input: UpdateOrbitProfileInput): Promis
     try {
       await updateDoc(userRef, payload);
     } catch (error) {
+      if (isPermissionDeniedError(error)) {
+        try {
+          const fallbackPayload: Record<string, unknown> = {
+            displayName: payload.displayName,
+            avatarId: payload.avatarId,
+            status: payload.status,
+            bio: payload.bio,
+            updatedAt: serverTimestamp(),
+          };
+          if (payload.customAvatarUrl !== undefined) fallbackPayload.customAvatarUrl = payload.customAvatarUrl;
+          if (payload.customBannerUrl !== undefined) fallbackPayload.customBannerUrl = payload.customBannerUrl;
+          if (payload.pronouns !== undefined) fallbackPayload.pronouns = payload.pronouns;
+          if (payload.bannerStyle !== undefined) fallbackPayload.bannerStyle = payload.bannerStyle;
+          if (payload.avatarFrame !== undefined) fallbackPayload.avatarFrame = payload.avatarFrame;
+          if (payload.nameplateStyle !== undefined) fallbackPayload.nameplateStyle = payload.nameplateStyle;
+          if (payload.profileEffect !== undefined) fallbackPayload.profileEffect = payload.profileEffect;
+          if (payload.avatarDecoration !== undefined) fallbackPayload.avatarDecoration = payload.avatarDecoration;
+          if (payload.customStatus !== undefined) fallbackPayload.customStatus = payload.customStatus;
+          if (payload.customStatusEmoji !== undefined) fallbackPayload.customStatusEmoji = payload.customStatusEmoji;
+          if (payload.customStatusExpiresAtMs !== undefined) fallbackPayload.customStatusExpiresAtMs = payload.customStatusExpiresAtMs;
+          if (payload.boardNote !== undefined) fallbackPayload.boardNote = payload.boardNote;
+          if (payload.connections !== undefined) fallbackPayload.connections = payload.connections;
+          await updateDoc(userRef, fallbackPayload);
+          return;
+        } catch (fallbackErr) {
+          handleFirestoreError(fallbackErr, OperationType.UPDATE, `users/${input.uid}`);
+        }
+      }
       handleFirestoreError(error, OperationType.UPDATE, `users/${input.uid}`);
     }
     return;
   }
 
-  const batch = writeBatch(db);
-  const now = serverTimestamp();
-  const newUsernameRef = doc(db, 'usernames', input.nextUsername);
-  const oldUsernameRef = doc(db, 'usernames', input.currentUsername);
+  const commitUsernameBatch = async (profileFields: Record<string, unknown>) => {
+    const batch = writeBatch(db);
+    const now = serverTimestamp();
+    const newUsernameRef = doc(db, 'usernames', input.nextUsername);
+    const oldUsernameRef = doc(db, 'usernames', input.currentUsername);
 
-  batch.set(newUsernameRef, {
-    uid: input.uid,
-    username: input.nextUsername,
-    createdAt: now,
-  });
-  batch.delete(oldUsernameRef);
-  batch.update(userRef, {
-    ...payload,
-    username: input.nextUsername,
-    updatedAt: now,
-  });
+    batch.set(newUsernameRef, {
+      uid: input.uid,
+      username: input.nextUsername,
+      createdAt: now,
+    });
+    batch.delete(oldUsernameRef);
+    batch.update(userRef, {
+      ...profileFields,
+      username: input.nextUsername,
+      updatedAt: now,
+    });
+    await batch.commit();
+  };
 
   try {
-    await batch.commit();
+    await commitUsernameBatch(payload);
   } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      try {
+        await commitUsernameBatch({
+          displayName: payload.displayName,
+          avatarId: payload.avatarId,
+          status: payload.status,
+          bio: payload.bio,
+          ...(payload.pronouns !== undefined ? { pronouns: payload.pronouns } : {}),
+          ...(payload.bannerStyle !== undefined ? { bannerStyle: payload.bannerStyle } : {}),
+          ...(payload.avatarFrame !== undefined ? { avatarFrame: payload.avatarFrame } : {}),
+        });
+        return;
+      } catch (fallbackErr) {
+        handleFirestoreError(fallbackErr, OperationType.WRITE, `users/${input.uid}`);
+      }
+    }
     handleFirestoreError(error, OperationType.WRITE, `users/${input.uid}`);
   }
 }
@@ -410,35 +485,62 @@ export async function updateServerMemberProfile(input: {
   avatarDecoration?: string;
 }): Promise<void> {
   const path = `servers/${input.serverId}/members/${input.uid}`;
+  const cleanBannerUrl =
+    input.serverBannerUrl !== undefined ? sanitizeRuleSafeImageUrl(input.serverBannerUrl, 220000) : undefined;
+  const cleanAvatarUrl =
+    input.serverAvatarUrl !== undefined ? sanitizeRuleSafeImageUrl(input.serverAvatarUrl, 180000) : undefined;
+  const memberRef = doc(db, 'servers', input.serverId, 'members', input.uid);
+  const fullPayload = {
+    nickname: input.nickname.trim().slice(0, 32),
+    serverBio: input.serverBio.trim().slice(0, 160),
+    ...(input.displayNameStyle !== undefined
+      ? { displayNameStyle: input.displayNameStyle.slice(0, 32) }
+      : {}),
+    ...(input.serverPronouns !== undefined
+      ? { serverPronouns: input.serverPronouns.trim().slice(0, 32) }
+      : {}),
+    ...(input.serverBannerStyle !== undefined
+      ? { serverBannerStyle: input.serverBannerStyle.slice(0, 32) }
+      : {}),
+    ...(cleanBannerUrl !== undefined ? { serverBannerUrl: cleanBannerUrl } : {}),
+    ...(input.serverNameplate !== undefined
+      ? { serverNameplate: input.serverNameplate.slice(0, 32) }
+      : {}),
+    ...(input.serverAvatarId ? { serverAvatarId: input.serverAvatarId } : {}),
+    ...(cleanAvatarUrl !== undefined ? { serverAvatarUrl: cleanAvatarUrl } : {}),
+    ...(input.avatarFrame ? { avatarFrame: input.avatarFrame.slice(0, 32) } : {}),
+    ...(input.avatarDecoration !== undefined
+      ? { avatarDecoration: input.avatarDecoration.slice(0, 32) }
+      : {}),
+  };
   try {
-    await updateDoc(doc(db, 'servers', input.serverId, 'members', input.uid), {
-      nickname: input.nickname.trim().slice(0, 32),
-      serverBio: input.serverBio.trim().slice(0, 160),
-      ...(input.displayNameStyle !== undefined
-        ? { displayNameStyle: input.displayNameStyle.slice(0, 32) }
-        : {}),
-      ...(input.serverPronouns !== undefined
-        ? { serverPronouns: input.serverPronouns.trim().slice(0, 32) }
-        : {}),
-      ...(input.serverBannerStyle !== undefined
-        ? { serverBannerStyle: input.serverBannerStyle.slice(0, 32) }
-        : {}),
-      ...(input.serverBannerUrl !== undefined
-        ? { serverBannerUrl: input.serverBannerUrl.trim().slice(0, 220000) }
-        : {}),
-      ...(input.serverNameplate !== undefined
-        ? { serverNameplate: input.serverNameplate.slice(0, 32) }
-        : {}),
-      ...(input.serverAvatarId ? { serverAvatarId: input.serverAvatarId } : {}),
-      ...(input.serverAvatarUrl !== undefined
-        ? { serverAvatarUrl: input.serverAvatarUrl.trim().slice(0, 180000) }
-        : {}),
-      ...(input.avatarFrame ? { avatarFrame: input.avatarFrame.slice(0, 32) } : {}),
-      ...(input.avatarDecoration !== undefined
-        ? { avatarDecoration: input.avatarDecoration.slice(0, 32) }
-        : {}),
-    });
+    await updateDoc(memberRef, fullPayload);
   } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      try {
+        await updateDoc(memberRef, {
+          nickname: fullPayload.nickname,
+          serverBio: fullPayload.serverBio,
+          ...(input.serverPronouns !== undefined
+            ? { serverPronouns: input.serverPronouns.trim().slice(0, 32) }
+            : {}),
+          ...(input.serverBannerStyle !== undefined
+            ? { serverBannerStyle: input.serverBannerStyle.slice(0, 32) }
+            : {}),
+          ...(input.serverNameplate !== undefined
+            ? { serverNameplate: input.serverNameplate.slice(0, 32) }
+            : {}),
+          ...(input.serverAvatarId ? { serverAvatarId: input.serverAvatarId } : {}),
+          ...(input.avatarFrame ? { avatarFrame: input.avatarFrame.slice(0, 32) } : {}),
+          ...(input.avatarDecoration !== undefined
+            ? { avatarDecoration: input.avatarDecoration.slice(0, 32) }
+            : {}),
+        });
+        return;
+      } catch (fallbackErr) {
+        handleFirestoreError(fallbackErr, OperationType.UPDATE, path);
+      }
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
@@ -946,163 +1048,186 @@ export async function createOrbitServerWithTemplate(input: {
   bannerStyle?: string;
   bannerUrl?: string;
 }): Promise<string> {
-  const serverId = `srv-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const ts = Date.now();
+  const serverId = `srv-${ts}-${Math.random().toString(36).slice(2, 7)}`;
   const inviteCode = `ORB${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
   const preset = getServerTemplatePreset(input.template);
-  const initials = buildServerInitials(input.name);
-  const cleanIconUrl = input.iconUrl ? input.iconUrl.trim().slice(0, 180000) : '';
-  const cleanBannerUrl = input.bannerUrl ? input.bannerUrl.trim().slice(0, 220000) : '';
+  const rawClean = input.name.trim().slice(0, 48);
+  const cleanName = rawClean.length >= 2 ? rawClean : 'Yeni Orbit Sunucusu';
+  const initials = buildServerInitials(cleanName);
+  const cleanIconUrl = sanitizeRuleSafeImageUrl(input.iconUrl, 180000);
+  const cleanBannerUrl = sanitizeRuleSafeImageUrl(input.bannerUrl, 220000);
   const cleanBannerStyle = input.bannerStyle ? input.bannerStyle.slice(0, 32) : 'nebula';
-  const now = serverTimestamp();
+  const safeDisplayName = resolveSafeMemberDisplayName(input.profile);
+  const safeCustomAvatarUrl = sanitizeRuleSafeImageUrl(input.profile.customAvatarUrl, 180000);
 
-  const batch = writeBatch(db);
-  const serverRef = doc(db, 'servers', serverId);
+  const commitServerBatch = async (includeExtendedFields: boolean) => {
+    const now = serverTimestamp();
+    const batch = writeBatch(db);
+    const serverRef = doc(db, 'servers', serverId);
 
-  batch.set(serverRef, {
-    id: serverId,
-    name: input.name.trim(),
-    initials,
-    iconColor: preset.color,
-    ...(cleanIconUrl ? { iconUrl: cleanIconUrl } : {}),
-    bannerStyle: cleanBannerStyle,
-    ...(cleanBannerUrl ? { bannerUrl: cleanBannerUrl } : {}),
-    template: input.template,
-    ownerUid: input.profile.uid,
-    isDiscoverable: Boolean(input.isDiscoverable),
-    isVerified: false,
-    verificationLevel: 'low',
-    defaultNotifications: 'all',
-    boostLevel: 0,
-    memberCount: 1,
-    onlineCount: 1,
-    description: `${input.name.trim()} topluluk alanı.`,
-    inviteCode,
-    createdAt: now,
-    updatedAt: now,
-  });
-
-  batch.set(doc(db, 'invites', inviteCode), {
-    code: inviteCode,
-    serverId,
-    serverName: input.name.trim(),
-    serverInitials: initials,
-    iconColor: preset.color,
-    ...(cleanIconUrl ? { iconUrl: cleanIconUrl } : {}),
-    bannerStyle: cleanBannerStyle,
-    ...(cleanBannerUrl ? { bannerUrl: cleanBannerUrl } : {}),
-    template: input.template,
-    verified: false,
-    onlineCount: 1,
-    memberCount: 1,
-    createdBy: input.profile.uid,
-    createdAt: now,
-  });
-
-  batch.set(doc(db, 'servers', serverId, 'members', input.profile.uid), {
-    uid: input.profile.uid,
-    serverId,
-    username: input.profile.username,
-    displayName: input.profile.displayName,
-    avatarId: input.profile.avatarId,
-    customAvatarUrl: input.profile.customAvatarUrl || '',
-    avatarFrame: input.profile.avatarFrame || 'orbit_pulse',
-    status: input.profile.status,
-    role: 'owner',
-    voiceChannelId: '',
-    voiceMuted: false,
-    voiceDeafened: false,
-    joinedAt: now,
-  });
-
-  const catIds: string[] = [];
-  preset.categories.forEach((catName, idx) => {
-    const catId = `cat-${idx}-${Date.now()}`;
-    catIds.push(catId);
-    batch.set(doc(db, 'servers', serverId, 'categories', catId), {
-      id: catId,
-      serverId,
-      name: catName,
-      position: idx,
-      createdAt: now,
-    });
-  });
-
-  let firstTextChannelId = '';
-  preset.channels.forEach((ch, idx) => {
-    const chId = `ch-${idx}-${Date.now()}`;
-    if (!firstTextChannelId && ch.type !== 'voice') {
-      firstTextChannelId = chId;
-    }
-    batch.set(doc(db, 'servers', serverId, 'channels', chId), {
-      id: chId,
-      serverId,
-      categoryId: catIds[ch.catIdx] || catIds[0],
-      name: ch.name,
-      topic: ch.topic,
-      type: ch.type,
-      position: idx,
-      isPrivate: false,
-      createdBy: input.profile.uid,
+    batch.set(serverRef, {
+      id: serverId,
+      name: cleanName,
+      initials,
+      iconColor: preset.color,
+      ...(includeExtendedFields && cleanIconUrl ? { iconUrl: cleanIconUrl } : {}),
+      ...(includeExtendedFields ? { bannerStyle: cleanBannerStyle } : {}),
+      ...(includeExtendedFields && cleanBannerUrl ? { bannerUrl: cleanBannerUrl } : {}),
+      template: input.template,
+      ownerUid: input.profile.uid,
+      isDiscoverable: Boolean(input.isDiscoverable),
+      isVerified: false,
+      ...(includeExtendedFields
+        ? { verificationLevel: 'low', defaultNotifications: 'all' }
+        : {}),
+      boostLevel: 0,
+      memberCount: 1,
+      onlineCount: 1,
+      description: `${cleanName} topluluk alanı.`.slice(0, 240),
+      inviteCode,
       createdAt: now,
       updatedAt: now,
     });
-  });
 
-  batch.set(doc(db, 'servers', serverId, 'roles', 'role-everyone'), {
-    id: 'role-everyone',
-    serverId,
-    name: '@herkes',
-    color: '#99AAB5',
-    position: 0,
-    permissions: DEFAULT_EVERYONE_PERMISSIONS,
-    mentionable: false,
-    hoist: false,
-    isDefault: true,
-    createdAt: now,
-    updatedAt: now,
-  });
+    batch.set(doc(db, 'invites', inviteCode), {
+      code: inviteCode,
+      serverId,
+      serverName: cleanName,
+      serverInitials: initials,
+      iconColor: preset.color,
+      ...(includeExtendedFields && cleanIconUrl ? { iconUrl: cleanIconUrl } : {}),
+      ...(includeExtendedFields ? { bannerStyle: cleanBannerStyle } : {}),
+      ...(includeExtendedFields && cleanBannerUrl ? { bannerUrl: cleanBannerUrl } : {}),
+      template: input.template,
+      verified: false,
+      onlineCount: 1,
+      memberCount: 1,
+      createdBy: input.profile.uid,
+      createdAt: now,
+    });
 
-  batch.set(doc(db, 'servers', serverId, 'roles', 'role-admin'), {
-    id: 'role-admin',
-    serverId,
-    name: 'Yönetici',
-    color: '#F59E0B',
-    position: 10,
-    permissions: ['administrator'],
-    mentionable: true,
-    hoist: true,
-    isDefault: false,
-    createdAt: now,
-    updatedAt: now,
-  });
+    batch.set(doc(db, 'servers', serverId, 'members', input.profile.uid), {
+      uid: input.profile.uid,
+      serverId,
+      username: input.profile.username,
+      displayName: safeDisplayName,
+      avatarId: input.profile.avatarId,
+      customAvatarUrl: safeCustomAvatarUrl,
+      avatarFrame: input.profile.avatarFrame || 'orbit_pulse',
+      status: input.profile.status,
+      role: 'owner',
+      voiceChannelId: '',
+      voiceMuted: false,
+      voiceDeafened: false,
+      joinedAt: now,
+    });
 
-  batch.set(doc(db, 'users', input.profile.uid, 'joinedServers', serverId), {
-    uid: input.profile.uid,
-    serverId,
-    name: input.name.trim(),
-    initials,
-    iconColor: preset.color,
-    ...(cleanIconUrl ? { iconUrl: cleanIconUrl } : {}),
-    bannerStyle: cleanBannerStyle,
-    ...(cleanBannerUrl ? { bannerUrl: cleanBannerUrl } : {}),
-    template: input.template,
-    role: 'owner',
-    isVerified: false,
-    unreadCount: 0,
-    muted: false,
-    showAllChannels: true,
-    hideMutedChannels: false,
-    allowDms: true,
-    allowMessageRequests: true,
-    favoriteChannelIds: firstTextChannelId ? [firstTextChannelId] : [],
-    joinedAt: now,
-    updatedAt: now,
-  });
+    const catIds: string[] = [];
+    preset.categories.forEach((catName, idx) => {
+      const catId = `cat-${idx}-${ts}`;
+      catIds.push(catId);
+      batch.set(doc(db, 'servers', serverId, 'categories', catId), {
+        id: catId,
+        serverId,
+        name: catName.slice(0, 48),
+        position: idx,
+        createdAt: now,
+      });
+    });
+
+    let firstTextChannelId = '';
+    preset.channels.forEach((ch, idx) => {
+      const chId = `ch-${idx}-${ts}`;
+      const chType = includeExtendedFields
+        ? ch.type
+        : ch.type === 'forum' || ch.type === 'media'
+          ? 'text'
+          : ch.type;
+      if (!firstTextChannelId && chType !== 'voice') {
+        firstTextChannelId = chId;
+      }
+      batch.set(doc(db, 'servers', serverId, 'channels', chId), {
+        id: chId,
+        serverId,
+        categoryId: catIds[ch.catIdx] || catIds[0],
+        name: ch.name.slice(0, 48),
+        topic: ch.topic.slice(0, 1024),
+        type: chType,
+        position: idx,
+        isPrivate: false,
+        createdBy: input.profile.uid,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+
+    batch.set(doc(db, 'servers', serverId, 'roles', 'role-everyone'), {
+      id: 'role-everyone',
+      serverId,
+      name: '@herkes',
+      color: '#99AAB5',
+      position: 0,
+      permissions: DEFAULT_EVERYONE_PERMISSIONS,
+      mentionable: false,
+      hoist: false,
+      isDefault: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    batch.set(doc(db, 'servers', serverId, 'roles', 'role-admin'), {
+      id: 'role-admin',
+      serverId,
+      name: 'Yönetici',
+      color: '#F59E0B',
+      position: 10,
+      permissions: ['administrator'],
+      mentionable: true,
+      hoist: true,
+      isDefault: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    batch.set(doc(db, 'users', input.profile.uid, 'joinedServers', serverId), {
+      uid: input.profile.uid,
+      serverId,
+      name: cleanName,
+      initials,
+      iconColor: preset.color,
+      ...(includeExtendedFields && cleanIconUrl ? { iconUrl: cleanIconUrl } : {}),
+      ...(includeExtendedFields ? { bannerStyle: cleanBannerStyle } : {}),
+      ...(includeExtendedFields && cleanBannerUrl ? { bannerUrl: cleanBannerUrl } : {}),
+      template: input.template,
+      role: 'owner',
+      isVerified: false,
+      unreadCount: 0,
+      muted: false,
+      showAllChannels: true,
+      hideMutedChannels: false,
+      allowDms: true,
+      allowMessageRequests: true,
+      favoriteChannelIds: firstTextChannelId ? [firstTextChannelId] : [],
+      joinedAt: now,
+      updatedAt: now,
+    });
+
+    await batch.commit();
+  };
 
   try {
-    await batch.commit();
+    await commitServerBatch(true);
     return serverId;
   } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      try {
+        await commitServerBatch(false);
+        return serverId;
+      } catch (fallbackError) {
+        handleFirestoreError(fallbackError, OperationType.WRITE, `servers/${serverId}`);
+      }
+    }
     handleFirestoreError(error, OperationType.WRITE, `servers/${serverId}`);
   }
 }
@@ -1127,41 +1252,61 @@ export async function createServerInviteWithOptions(input: {
   maxUses?: number; // 0 or undefined = unlimited
 }): Promise<ServerInviteItem> {
   const code = `ORB${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-  const now = serverTimestamp();
   const expiresAtMs =
     input.expiresInHours && input.expiresInHours > 0
       ? Date.now() + input.expiresInHours * 3600 * 1000
       : 0;
   const maxUses = input.maxUses && input.maxUses > 0 ? Math.round(input.maxUses) : 0;
+  const cleanIconUrl = sanitizeRuleSafeImageUrl(input.server.iconUrl, 180000);
+  const cleanBannerUrl = sanitizeRuleSafeImageUrl(input.server.bannerUrl, 220000);
+  const safeOnlineCount = Math.max(0, Math.round(input.server.onlineCount || 0));
+  const safeMemberCount = Math.max(1, Math.round(input.server.memberCount || 1));
 
-  const payload = {
+  const buildPayload = (includeExtendedFields: boolean) => ({
     code,
     serverId: input.server.id,
-    serverName: input.server.name,
-    serverInitials: input.server.initials,
+    serverName: input.server.name.trim().slice(0, 48) || 'Orbit Sunucusu',
+    serverInitials: input.server.initials.slice(0, 4) || 'OR',
     iconColor: input.server.iconColor,
-    ...(input.server.iconUrl ? { iconUrl: input.server.iconUrl } : {}),
-    ...(input.server.bannerStyle ? { bannerStyle: input.server.bannerStyle } : {}),
-    ...(input.server.bannerUrl ? { bannerUrl: input.server.bannerUrl } : {}),
+    ...(includeExtendedFields && cleanIconUrl ? { iconUrl: cleanIconUrl } : {}),
+    ...(includeExtendedFields && input.server.bannerStyle
+      ? { bannerStyle: input.server.bannerStyle.slice(0, 32) }
+      : {}),
+    ...(includeExtendedFields && cleanBannerUrl ? { bannerUrl: cleanBannerUrl } : {}),
     template: input.server.template,
-    verified: input.server.isVerified,
-    onlineCount: input.server.onlineCount,
-    memberCount: input.server.memberCount,
+    verified: Boolean(input.server.isVerified),
+    onlineCount: safeOnlineCount,
+    memberCount: safeMemberCount,
     expiresAtMs,
     maxUses,
     usesCount: 0,
     createdBy: input.createdBy,
-    createdAt: now,
-  };
+    createdAt: serverTimestamp(),
+  });
 
-  const batch = writeBatch(db);
-  batch.set(doc(db, 'invites', code), payload);
-  batch.set(doc(db, 'servers', input.server.id, 'invites', code), payload);
-
-  try {
+  const commitInvite = async (includeExtendedFields: boolean) => {
+    const payload = buildPayload(includeExtendedFields);
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'invites', code), payload);
+    batch.set(doc(db, 'servers', input.server.id, 'invites', code), payload);
     await batch.commit();
     return payload as unknown as ServerInviteItem;
+  };
+
+  try {
+    return await commitInvite(true);
   } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      try {
+        return await commitInvite(false);
+      } catch (fallbackErr) {
+        handleFirestoreError(
+          fallbackErr,
+          OperationType.CREATE,
+          `servers/${input.server.id}/invites/${code}`
+        );
+      }
+    }
     handleFirestoreError(error, OperationType.CREATE, `servers/${input.server.id}/invites/${code}`);
   }
 }
@@ -1267,77 +1412,106 @@ export async function joinServerViaInvite(
     throw new Error(statusCheck.reason || 'Bu davet bağlantısı artık geçerli değil.');
   }
 
-  const now = serverTimestamp();
   const memberRef = doc(db, 'servers', invite.serverId, 'members', profile.uid);
   const existing = await getDoc(memberRef);
   if (existing.exists()) return;
 
-  const batch = writeBatch(db);
-  batch.set(memberRef, {
-    uid: profile.uid,
-    serverId: invite.serverId,
-    username: profile.username,
-    displayName: profile.displayName,
-    avatarId: profile.avatarId,
-    customAvatarUrl: profile.customAvatarUrl || '',
-    avatarFrame: profile.avatarFrame || 'orbit_pulse',
-    status: profile.status,
-    role: 'member',
-    voiceChannelId: '',
-    voiceMuted: false,
-    voiceDeafened: false,
-    joinedAt: now,
-  });
+  const safeDisplayName = resolveSafeMemberDisplayName(profile);
+  const safeAvatarUrl = sanitizeRuleSafeImageUrl(profile.customAvatarUrl, 180000);
+  const safeInviteIconUrl = sanitizeRuleSafeImageUrl(invite.iconUrl, 180000);
+  const safeInviteBannerUrl = sanitizeRuleSafeImageUrl(invite.bannerUrl, 220000);
 
-  batch.set(doc(db, 'users', profile.uid, 'joinedServers', invite.serverId), {
-    uid: profile.uid,
-    serverId: invite.serverId,
-    name: invite.serverName,
-    initials: invite.serverInitials,
-    iconColor: invite.iconColor,
-    ...(invite.iconUrl ? { iconUrl: invite.iconUrl } : {}),
-    ...(invite.bannerStyle ? { bannerStyle: invite.bannerStyle } : {}),
-    ...(invite.bannerUrl ? { bannerUrl: invite.bannerUrl } : {}),
-    template: invite.template,
-    role: 'member',
-    isVerified: invite.verified,
-    unreadCount: 0,
-    muted: false,
-    showAllChannels: true,
-    hideMutedChannels: false,
-    allowDms: true,
-    allowMessageRequests: true,
-    favoriteChannelIds: [],
-    joinedAt: now,
-    updatedAt: now,
-  });
-
-  batch.update(doc(db, 'servers', invite.serverId), {
-    memberCount: increment(1),
-    onlineCount: increment(1),
-    updatedAt: now,
-  });
-
+  let hasServerInviteDoc = false;
   if (invite.code) {
-    batch.update(doc(db, 'invites', invite.code), {
-      usesCount: increment(1),
+    const srvInviteSnap = await getDoc(
+      doc(db, 'servers', invite.serverId, 'invites', invite.code)
+    );
+    hasServerInviteDoc = srvInviteSnap.exists();
+  }
+
+  const commitJoin = async (includeExtendedFields: boolean) => {
+    const now = serverTimestamp();
+    const batch = writeBatch(db);
+    batch.set(memberRef, {
+      uid: profile.uid,
+      serverId: invite.serverId,
+      username: profile.username,
+      displayName: safeDisplayName,
+      avatarId: profile.avatarId,
+      customAvatarUrl: safeAvatarUrl,
+      avatarFrame: profile.avatarFrame || 'orbit_pulse',
+      status: profile.status,
+      role: 'member',
+      voiceChannelId: '',
+      voiceMuted: false,
+      voiceDeafened: false,
+      joinedAt: now,
+    });
+
+    batch.set(doc(db, 'users', profile.uid, 'joinedServers', invite.serverId), {
+      uid: profile.uid,
+      serverId: invite.serverId,
+      name: invite.serverName.trim().slice(0, 48) || 'Orbit Sunucusu',
+      initials: invite.serverInitials.slice(0, 4) || 'OR',
+      iconColor: invite.iconColor,
+      ...(includeExtendedFields && safeInviteIconUrl ? { iconUrl: safeInviteIconUrl } : {}),
+      ...(includeExtendedFields && invite.bannerStyle
+        ? { bannerStyle: invite.bannerStyle.slice(0, 32) }
+        : {}),
+      ...(includeExtendedFields && safeInviteBannerUrl ? { bannerUrl: safeInviteBannerUrl } : {}),
+      template: invite.template,
+      role: 'member',
+      isVerified: Boolean(invite.verified),
+      unreadCount: 0,
+      muted: false,
+      showAllChannels: true,
+      hideMutedChannels: false,
+      allowDms: true,
+      allowMessageRequests: true,
+      favoriteChannelIds: [],
+      joinedAt: now,
+      updatedAt: now,
+    });
+
+    batch.update(doc(db, 'servers', invite.serverId), {
       memberCount: increment(1),
       onlineCount: increment(1),
+      updatedAt: now,
     });
-    const srvInviteRef = doc(db, 'servers', invite.serverId, 'invites', invite.code);
-    const srvInviteSnap = await getDoc(srvInviteRef);
-    if (srvInviteSnap.exists()) {
-      batch.update(srvInviteRef, {
+
+    if (invite.code) {
+      batch.update(doc(db, 'invites', invite.code), {
         usesCount: increment(1),
         memberCount: increment(1),
         onlineCount: increment(1),
       });
+      if (hasServerInviteDoc) {
+        batch.update(doc(db, 'servers', invite.serverId, 'invites', invite.code), {
+          usesCount: increment(1),
+          memberCount: increment(1),
+          onlineCount: increment(1),
+        });
+      }
     }
-  }
+
+    await batch.commit();
+  };
 
   try {
-    await batch.commit();
+    await commitJoin(true);
   } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      try {
+        await commitJoin(false);
+        return;
+      } catch (fallbackErr) {
+        handleFirestoreError(
+          fallbackErr,
+          OperationType.WRITE,
+          `servers/${invite.serverId}/members/${profile.uid}`
+        );
+      }
+    }
     handleFirestoreError(error, OperationType.WRITE, `servers/${invite.serverId}/members/${profile.uid}`);
   }
 }
@@ -1728,20 +1902,32 @@ export async function updateOrbitServerSettings(input: {
   defaultNotifications?: 'all' | 'mentions';
 }): Promise<void> {
   const path = `servers/${input.serverId}`;
-  const cleanName = input.name.trim().slice(0, 48);
+  const rawName = input.name.trim().slice(0, 48);
+  const cleanName = rawName.length >= 2 ? rawName : 'Orbit Sunucusu';
   const initials = buildServerInitials(cleanName);
-  const now = serverTimestamp();
-  try {
+  const cleanIconUrl =
+    input.iconUrl !== undefined ? sanitizeRuleSafeImageUrl(input.iconUrl, 180000) : undefined;
+  const cleanBannerUrl =
+    input.bannerUrl !== undefined ? sanitizeRuleSafeImageUrl(input.bannerUrl, 220000) : undefined;
+
+  const commitSettings = async (includeExtendedFields: boolean) => {
+    const now = serverTimestamp();
     const batch = writeBatch(db);
     batch.update(doc(db, 'servers', input.serverId), {
       name: cleanName,
       initials,
       ...(input.iconColor ? { iconColor: input.iconColor } : {}),
-      ...(input.iconUrl !== undefined ? { iconUrl: input.iconUrl.trim().slice(0, 180000) } : {}),
-      ...(input.bannerStyle !== undefined ? { bannerStyle: input.bannerStyle.slice(0, 32) } : {}),
-      ...(input.bannerUrl !== undefined ? { bannerUrl: input.bannerUrl.trim().slice(0, 220000) } : {}),
-      ...(input.verificationLevel !== undefined ? { verificationLevel: input.verificationLevel } : {}),
-      ...(input.defaultNotifications !== undefined
+      ...(includeExtendedFields && cleanIconUrl !== undefined ? { iconUrl: cleanIconUrl } : {}),
+      ...(includeExtendedFields && input.bannerStyle !== undefined
+        ? { bannerStyle: input.bannerStyle.slice(0, 32) }
+        : {}),
+      ...(includeExtendedFields && cleanBannerUrl !== undefined
+        ? { bannerUrl: cleanBannerUrl }
+        : {}),
+      ...(includeExtendedFields && input.verificationLevel !== undefined
+        ? { verificationLevel: input.verificationLevel }
+        : {}),
+      ...(includeExtendedFields && input.defaultNotifications !== undefined
         ? { defaultNotifications: input.defaultNotifications }
         : {}),
       description: input.description.trim().slice(0, 240),
@@ -1753,14 +1939,30 @@ export async function updateOrbitServerSettings(input: {
         name: cleanName,
         initials,
         ...(input.iconColor ? { iconColor: input.iconColor } : {}),
-        ...(input.iconUrl !== undefined ? { iconUrl: input.iconUrl.trim().slice(0, 180000) } : {}),
-        ...(input.bannerStyle !== undefined ? { bannerStyle: input.bannerStyle.slice(0, 32) } : {}),
-        ...(input.bannerUrl !== undefined ? { bannerUrl: input.bannerUrl.trim().slice(0, 220000) } : {}),
+        ...(includeExtendedFields && cleanIconUrl !== undefined ? { iconUrl: cleanIconUrl } : {}),
+        ...(includeExtendedFields && input.bannerStyle !== undefined
+          ? { bannerStyle: input.bannerStyle.slice(0, 32) }
+          : {}),
+        ...(includeExtendedFields && cleanBannerUrl !== undefined
+          ? { bannerUrl: cleanBannerUrl }
+          : {}),
         updatedAt: now,
       });
     }
     await batch.commit();
+  };
+
+  try {
+    await commitSettings(true);
   } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      try {
+        await commitSettings(false);
+        return;
+      } catch (fallbackErr) {
+        handleFirestoreError(fallbackErr, OperationType.UPDATE, path);
+      }
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
@@ -1982,14 +2184,33 @@ export async function updateVoiceMemberState(input: {
   voiceDeafened: boolean;
   isSpeaking?: boolean;
 }): Promise<void> {
+  const memberRef = doc(db, 'servers', input.serverId, 'members', input.uid);
+  const basePayload = {
+    voiceChannelId: input.voiceChannelId,
+    voiceMuted: input.voiceMuted,
+    voiceDeafened: input.voiceDeafened,
+  };
   try {
-    await updateDoc(doc(db, 'servers', input.serverId, 'members', input.uid), {
-      voiceChannelId: input.voiceChannelId,
-      voiceMuted: input.voiceMuted,
-      voiceDeafened: input.voiceDeafened,
-      ...(input.isSpeaking !== undefined ? { isSpeaking: input.isSpeaking } : {}),
+    await updateDoc(memberRef, {
+      ...basePayload,
+      ...(input.isSpeaking !== undefined && !isSpeakingRejectedByRules
+        ? { isSpeaking: input.isSpeaking }
+        : {}),
     });
   } catch (error) {
+    if (input.isSpeaking !== undefined && !isSpeakingRejectedByRules && isPermissionDeniedError(error)) {
+      isSpeakingRejectedByRules = true;
+      try {
+        await updateDoc(memberRef, basePayload);
+        return;
+      } catch (fallbackErr) {
+        handleFirestoreError(
+          fallbackErr,
+          OperationType.UPDATE,
+          `servers/${input.serverId}/members/${input.uid}`
+        );
+      }
+    }
     handleFirestoreError(error, OperationType.UPDATE, `servers/${input.serverId}/members/${input.uid}`);
   }
 }

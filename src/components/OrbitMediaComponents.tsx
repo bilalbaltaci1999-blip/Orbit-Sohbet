@@ -131,7 +131,7 @@ export function OrbitAnimatedGif({
             }}
             className={`w-full transition-opacity duration-200 ${
               imgLoaded ? 'opacity-100' : 'opacity-0'
-            } ${compact ? 'h-24 sm:h-28 object-cover' : 'max-h-[260px] object-cover'}`}
+            } ${compact ? 'h-24 sm:h-28 object-cover' : 'max-h-[280px] object-contain bg-black/20'}`}
           />
         )}
 
@@ -1210,13 +1210,13 @@ export function OrbitMediaPicker({
                 <div className="flex items-center justify-between px-0.5">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
                     {debouncedGifQuery
-                      ? `Klipy Sonuçları · "${debouncedGifQuery}"`
+                      ? `${klipyItems[0]?.source === 'klipy' ? 'Klipy' : 'Canlı'} Sonuçları · "${debouncedGifQuery}"`
                       : gifCategory === 'trending'
-                        ? 'Klipy · Trend GIF\'ler'
-                        : `Klipy · ${GIF_CATEGORIES.find((c) => c.id === gifCategory)?.label || 'GIF'}`}
+                        ? `${klipyItems[0]?.source === 'klipy' ? 'Klipy' : 'Orbit Canlı'} · Trend GIF'ler`
+                        : `${klipyItems[0]?.source === 'klipy' ? 'Klipy' : 'Orbit Canlı'} · ${GIF_CATEGORIES.find((c) => c.id === gifCategory)?.label || 'GIF'}`}
                   </span>
                   <span className="text-[10px] font-semibold text-[var(--orb-text-subtle)]">
-                    KLIPY
+                    {klipyItems[0]?.source === 'klipy' ? 'KLIPY' : 'CANLI GIF'}
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-2">

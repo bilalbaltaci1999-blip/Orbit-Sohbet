@@ -18,6 +18,7 @@ import {
   Copy,
   Eye,
   EyeOff,
+  Film,
   Flag,
   Forward,
   Hash,
@@ -108,6 +109,7 @@ import { getHighestMemberRole } from '../lib/orbitPermissions';
 import {
   convertEmoticons,
   formatAudioDuration,
+  formatVoiceElapsedDuration,
   getRemainingSlowmodeSeconds,
   toggleMessageReaction,
   validateAttachmentPayload,
@@ -156,6 +158,31 @@ function playSynthTone(freq: number, volumePct: number) {
   } catch {
     // ignore Web Audio errors on restricted devices
   }
+}
+
+export function VoiceElapsedClock({
+  startedAtMs,
+  className = '',
+}: {
+  startedAtMs: number | null | undefined;
+  className?: string;
+}) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!startedAtMs) return;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [startedAtMs]);
+
+  if (!startedAtMs) return null;
+
+  return (
+    <span className={`tabular-nums ${className}`}>
+      {formatVoiceElapsedDuration(nowMs - startedAtMs)}
+    </span>
+  );
 }
 
 function MessageRow({
@@ -805,6 +832,7 @@ export function ChannelStage({
   onPinnedMessagesChange,
   onToast,
   voiceConnectedChannelId,
+  voiceConnectedAtMs,
   voiceMuted,
   voiceDeafened,
   liveMicLevel = 0,
@@ -853,6 +881,7 @@ export function ChannelStage({
   onPinnedMessagesChange?: (pins: ChannelMessageItem[]) => void;
   onToast?: (msg: string) => void;
   voiceConnectedChannelId: string | null;
+  voiceConnectedAtMs?: number | null;
   voiceMuted: boolean;
   voiceDeafened: boolean;
   liveMicLevel?: number;
@@ -996,11 +1025,13 @@ export function ChannelStage({
       )
     : 0;
 
+  const isSlowmodeActive = remainingSlowmodeSec > 0;
+
   useEffect(() => {
-    if (!channel || slowmodeSeconds <= 0 || remainingSlowmodeSec <= 0) return;
+    if (!channel || slowmodeSeconds <= 0 || !isSlowmodeActive) return;
     const timer = window.setInterval(() => setSlowmodeNowTick(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [channel, slowmodeSeconds, remainingSlowmodeSec, slowmodeNowTick]);
+  }, [channel, slowmodeSeconds, isSlowmodeActive]);
 
   useEffect(() => {
     try {
@@ -1483,6 +1514,12 @@ export function ChannelStage({
             <h2 className="text-sm font-bold text-[var(--orb-text-primary)] truncate">
               {channel.name}
             </h2>
+            {isInThisVoice && voiceConnectedAtMs && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--orb-radius-md)] bg-[var(--orb-success-soft)] text-[var(--orb-success-text)] text-[11px] font-semibold shrink-0">
+                <Icon icon={Clock} size="xs" tone="success" />
+                <VoiceElapsedClock startedAtMs={voiceConnectedAtMs} />
+              </span>
+            )}
             {channel.topic && (
               <>
                 <span className="hidden md:inline-block w-px h-4 bg-[var(--orb-divider)] mx-1" />
@@ -1534,6 +1571,13 @@ export function ChannelStage({
                     Ses Çıkış %{settings.voice.outputVolume} · Giriş:{' '}
                     {settings.voice.inputMode === 'voice_activity' ? 'Ses Etkinliği' : 'Bas-Konuş'}
                   </p>
+                  {isInThisVoice && voiceConnectedAtMs && (
+                    <p className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--orb-radius-md)] bg-[var(--orb-success-soft)] border border-[var(--orb-success)]/30 text-xs font-semibold text-[var(--orb-success-text)]">
+                      <Icon icon={Clock} size="xs" tone="success" />
+                      <span>Odada geçen süre:</span>
+                      <VoiceElapsedClock startedAtMs={voiceConnectedAtMs} className="font-bold" />
+                    </p>
+                  )}
                 </div>
                 <Button
                   variant={isInThisVoice ? 'danger' : 'primary'}
@@ -3037,6 +3081,18 @@ export function ChannelStage({
                     >
                       <Icon icon={ImagePlus} size="xs" tone="info" />
                       <span>Fotoğraf / Görsel Yükle</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPlusMenuOpen(false);
+                        setReactionTargetMsg(null);
+                        setPickerMode('gif');
+                      }}
+                      className="w-full min-h-[44px] sm:min-h-[36px] px-3 py-2 rounded-[var(--orb-radius-md)] text-left text-xs font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center gap-2 cursor-pointer"
+                    >
+                      <Icon icon={Film} size="xs" tone="accent" />
+                      <span>GIF Ara ve Gönder</span>
                     </button>
                   </>
                 )}

@@ -259,19 +259,31 @@ export function SettingsModal({
   const [debugNotice, setDebugNotice] = useState<string | null>(null);
   const [debugPayloadJson, setDebugPayloadJson] = useState<string | null>(null);
 
+  const wasOpenRef = useRef(false);
+  const loadedProfileUidRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (!open) return;
-    setPage(initialPage);
-    setProfileTab(initialProfileTab);
-    setSearchQuery('');
-    setProfileNotice(null);
-    setServerProfileNotice(null);
-    setDebugNotice(null);
-    setSelectedServerId(activeServerId || joinedServers[0]?.serverId || '');
+    if (!open) {
+      wasOpenRef.current = false;
+      loadedProfileUidRef.current = null;
+      return;
+    }
+    if (!wasOpenRef.current) {
+      wasOpenRef.current = true;
+      setPage(initialPage);
+      setProfileTab(initialProfileTab);
+      setSearchQuery('');
+      setProfileNotice(null);
+      setServerProfileNotice(null);
+      setDebugNotice(null);
+      setSelectedServerId(activeServerId || joinedServers[0]?.serverId || '');
+    }
   }, [open, initialPage, initialProfileTab, activeServerId, joinedServers]);
 
   useEffect(() => {
     if (!open || !profile) return;
+    if (loadedProfileUidRef.current === profile.uid) return;
+    loadedProfileUidRef.current = profile.uid;
     setDisplayName(profile.displayName);
     setDisplayNameStyle(sanitizeDisplayNameStyle(profile.displayNameStyle));
     setUsername(profile.username);
@@ -290,15 +302,18 @@ export function SettingsModal({
     setShowBadges(profile.showBadges !== false);
   }, [open, profile]);
 
+  const profileUid = profile?.uid || '';
+  const profileFallbackAvatarId = profile?.avatarId || 'eclipse';
+
   // Load selected server's member profile for "Sunucu başına profiller"
   useEffect(() => {
-    if (!open || page !== 'profile' || profileTab !== 'server' || !selectedServerId || !profile) {
+    if (!open || page !== 'profile' || profileTab !== 'server' || !selectedServerId || !profileUid) {
       return;
     }
     let active = true;
     setServerProfileLoading(true);
     setServerProfileNotice(null);
-    void getDoc(doc(db, 'servers', selectedServerId, 'members', profile.uid))
+    void getDoc(doc(db, 'servers', selectedServerId, 'members', profileUid))
       .then((snap) => {
         if (!active) return;
         const m = snap.exists() ? (snap.data() as ServerMemberItem) : null;
@@ -306,7 +321,7 @@ export function SettingsModal({
         setServerDisplayNameStyle(sanitizeDisplayNameStyle(m?.displayNameStyle));
         setServerPronouns(m?.serverPronouns || '');
         setServerBio(m?.serverBio || '');
-        setServerAvatarId(m?.serverAvatarId || m?.avatarId || profile.avatarId);
+        setServerAvatarId(m?.serverAvatarId || m?.avatarId || profileFallbackAvatarId);
         setServerAvatarUrl(m?.serverAvatarUrl || '');
         setServerBannerStyle(m?.serverBannerStyle || '');
         setServerBannerUrl(m?.serverBannerUrl || '');
@@ -320,7 +335,7 @@ export function SettingsModal({
         setServerDisplayNameStyle('default');
         setServerPronouns('');
         setServerBio('');
-        setServerAvatarId(profile.avatarId);
+        setServerAvatarId(profileFallbackAvatarId);
         setServerAvatarUrl('');
         setServerBannerStyle('');
         setServerBannerUrl('');
@@ -334,7 +349,7 @@ export function SettingsModal({
     return () => {
       active = false;
     };
-  }, [open, page, profileTab, selectedServerId, profile]);
+  }, [open, page, profileTab, selectedServerId, profileUid, profileFallbackAvatarId]);
 
   useEffect(() => {
     if (!open) return;
