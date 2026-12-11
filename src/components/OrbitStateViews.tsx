@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Bell,
   BellOff,
+  CheckCircle2,
   Compass,
   Home,
   Moon,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Badge, Button, Card, Icon, IconButton, Modal } from '../design-system';
+import orbitVoiceStudioImg from '../assets/images/orbit_voice_studio_1797025458444.jpg';
 import { OrbitFoxMascot, type OrbitFoxPose, type OrbitFoxSize } from './OrbitFoxMascot';
 import { OrbitWordmark } from './OrbitBrand';
 
@@ -125,57 +127,108 @@ export function OrbitFirstWelcomeModal({
     <Modal
       open={open}
       onClose={onDismiss}
-      size="md"
+      size="lg"
     >
-      <div className="text-center space-y-5 py-2">
-        <div className="flex justify-center">
-          <div className="relative p-3 rounded-full bg-[var(--orb-accent-soft)] border border-[var(--orb-border-subtle)]">
-            <OrbitFoxMascot pose="happy" size="xl" />
+      <div className="space-y-5">
+        {/* Görsel Başlangıç Bandı */}
+        <div className="relative rounded-[var(--orb-radius-xl)] overflow-hidden border border-[var(--orb-border-subtle)] bg-gradient-to-br from-[var(--orb-bg-dock)] to-[var(--orb-bg-elevated)] aspect-[16/7] min-h-[140px]">
+          <img
+            src={orbitVoiceStudioImg}
+            alt="Orbit topluluk alanı ve ses odaları"
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-black/15" />
+          <div className="absolute inset-x-4 sm:inset-x-6 bottom-4 flex items-end gap-3.5 text-white">
+            <div className="p-2 rounded-[var(--orb-radius-lg)] bg-black/50 backdrop-blur-sm border border-white/15 shrink-0">
+              <OrbitFoxMascot pose="happy" size="md" />
+            </div>
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-[11px] font-semibold text-indigo-300">
+                Orbit Başlangıç Rehberi
+              </p>
+              <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight text-white">
+                Hoş geldin! İlk topluluğunu kuralım.
+              </h2>
+            </div>
           </div>
         </div>
 
-        <div className="space-y-2 max-w-sm mx-auto">
-          <Badge tone="accent" size="sm">
-            Orbit Başlangıç Rehberi
-          </Badge>
-          <h2 className="text-xl font-bold text-[var(--orb-text-primary)] tracking-tight">
-            Hoş geldin! İlk topluluğunu kuralım.
-          </h2>
-          <p className="text-xs sm:text-sm text-[var(--orb-text-muted)] leading-relaxed">
-            Merhaba <span className="font-semibold text-[var(--orb-text-primary)]">{displayName}</span>,
-            kendi sunucunu kurarak arkadaşlarını toplayabilir ya da davet koduyla mevcut bir
-            topluluğa katılabilirsin.
-          </p>
+        <p className="text-xs sm:text-sm text-[var(--orb-text-muted)] leading-relaxed">
+          Merhaba{' '}
+          <span className="font-semibold text-[var(--orb-text-primary)]">{displayName}</span>,
+          hesabın hazır. Kendi sunucunu kurarak arkadaşlarını toplayabilir ya da davet koduyla
+          mevcut bir topluluğa hemen katılabilirsin.
+        </p>
+
+        {/* İki Net Başlangıç Seçeneği */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="rounded-[var(--orb-radius-xl)] border border-[var(--orb-accent)]/40 bg-[var(--orb-bg-dock)] p-4 flex flex-col justify-between gap-3.5">
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-[var(--orb-text-primary)]">
+                Kendi alanını yönet
+              </p>
+              <p className="text-xs text-[var(--orb-text-muted)] leading-relaxed">
+                Metin kanalları, rol izinleri ve düşük gecikmeli ses odalarını saniyeler içinde aç.
+              </p>
+            </div>
+            <Button
+              variant="primary"
+              size="lg"
+              leftIcon={Plus}
+              onClick={onCreateCommunity}
+              fullWidth
+            >
+              Topluluk Oluştur
+            </Button>
+          </div>
+
+          <div className="rounded-[var(--orb-radius-xl)] border border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)] p-4 flex flex-col justify-between gap-3.5">
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-[var(--orb-text-primary)]">
+                Ekibine hemen katıl
+              </p>
+              <p className="text-xs text-[var(--orb-text-muted)] leading-relaxed">
+                Elindeki davet bağlantısını gir veya keşif vitrininden açık topluluklara göz at.
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              size="lg"
+              leftIcon={Compass}
+              onClick={onJoinCommunity}
+              fullWidth
+            >
+              Topluluğa Katıl
+            </Button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-          <Button
-            variant="primary"
-            size="lg"
-            leftIcon={Plus}
-            onClick={onCreateCommunity}
-            fullWidth
-          >
-            Topluluk Oluştur
-          </Button>
-          <Button
-            variant="secondary"
-            size="lg"
-            leftIcon={Compass}
-            onClick={onJoinCommunity}
-            fullWidth
-          >
-            Topluluğa Katıl
-          </Button>
+        {/* Hızlı Başlangıç İpuçları */}
+        <div className="pt-3 border-t border-[var(--orb-divider)] grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px] text-[var(--orb-text-muted)]">
+          <div className="flex items-center gap-1.5">
+            <Icon icon={CheckCircle2} size="xs" tone="accent" className="shrink-0" />
+            <span>Özel kanallar &amp; alt konular</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <Icon icon={CheckCircle2} size="xs" tone="accent" className="shrink-0" />
+            <span>Tek tıkla sesli odalar</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <Icon icon={CheckCircle2} size="xs" tone="accent" className="shrink-0" />
+            <span>Kişisel profil &amp; kapak</span>
+          </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onDismiss}
-          className="text-xs font-medium text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)] transition-colors cursor-pointer"
-        >
-          Şimdilik Orbit Resmi sunucusuna göz at
-        </button>
+        <div className="text-center pt-1">
+          <button
+            type="button"
+            onClick={onDismiss}
+            className="min-h-[40px] px-3 text-xs font-medium text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)] hover:underline underline-offset-4 transition-colors cursor-pointer"
+          >
+            Şimdilik Orbit Resmi sunucusuna göz at
+          </button>
+        </div>
       </div>
     </Modal>
   );

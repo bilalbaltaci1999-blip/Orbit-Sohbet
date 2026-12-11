@@ -1,8 +1,8 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { getRedirectResult, onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { fetchPrivateAccount } from '../lib/orbitFirestore';
+import { fetchPrivateAccount, fetchUserProfile } from '../lib/orbitFirestore';
 import { translateFirebaseAuthError } from '../lib/orbitValidation';
 import type {
   PendingRegistrationDraft,
@@ -30,6 +30,7 @@ interface AuthContextValue {
   clearAuthRedirectError: () => void;
   savePendingDraft: (draft: PendingRegistrationDraft | null) => void;
   refreshAuthUser: () => Promise<User | null>;
+  refreshProfile: () => Promise<UserPublicProfile | null>;
   refreshPrivateAccount: () => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -49,6 +50,9 @@ function loadDraftFromStorage(): PendingRegistrationDraft | null {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserPublicProfile | null>(null);
+  const profileRef = useRef<UserPublicProfile | null>(null);
+  profileRef.current = profile;
+  const activeUidRef = useRef<string | null>(null);
   const [privateAccount, setPrivateAccount] = useState<UserPrivateAccount | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [profileLoading, setProfileLoading] = useState(true);
@@ -98,6 +102,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(firebaseUser);
       setAuthReady(true);
       if (!firebaseUser) {
+        activeUidRef.current = null;
+        profileRef.current = null;
         setProfile(null);
         setPrivateAccount(null);
         setVerificationNotice(null);
@@ -106,7 +112,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (firebaseUser.emailVerified) {
           setVerificationNotice(null);
         }
-        setProfileLoading(true);
+        if (activeUidRef.current !== firebaseUser.uid) {
+          activeUidRef.current = firebaseUser.uid;
+          setProfileLoading(true);
+        }
       }
     });
 
@@ -125,9 +134,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       doc(db, 'users', uid),
       (snapshot) => {
         if (snapshot.exists()) {
-          setProfile(snapshot.data() as UserPublicProfile);
-          savePendingDraft(null);
+          // Wait for server acknowledgement before entering OrbitWorkspace so a rejected
+          // writeBatch never enters Workspace briefly and kicks the user back.
+          if (snapshot.metadata.hasPendingWrites && !profileRef.current) {
+            return;
+          }
+          const nextProfile = snapshot.data() as UserPublicProfile;
+          profileRef.current = nextProfile;
+          setProfile(nextProfile);
+          if (!snapshot.metadata.hasPendingWrites) {
+            savePendingDraft(null);
+          }
         } else {
+          profileRef.current = null;
           setProfile(null);
         }
         setProfileLoading(false);
@@ -183,6 +202,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return refreshed;
   }, []);
 
+  const refreshProfile = useCallback(async (): Promise<UserPublicProfile | null> => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return null;
+    try {
+      const record = await fetchUserProfile(uid);
+      if (record) {
+        profileRef.current = record;
+        setProfile(record);
+        savePendingDraft(null);
+      }
+      return record;
+    } catch {
+      return null;
+    }
+  }, [savePendingDraft]);
+
   const refreshPrivateAccount = useCallback(async (): Promise<void> => {
     if (!auth.currentUser) return;
     try {
@@ -197,6 +232,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     savePendingDraft(null);
     setAuthRedirectError(null);
     setVerificationNotice(null);
+    profileRef.current = null;
     await signOut(auth);
   }, [savePendingDraft]);
 
@@ -215,6 +251,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         clearAuthRedirectError,
         savePendingDraft,
         refreshAuthUser,
+        refreshProfile,
         refreshPrivateAccount,
         logout,
       }}

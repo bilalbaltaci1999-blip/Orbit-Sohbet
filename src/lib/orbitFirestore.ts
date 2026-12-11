@@ -31,6 +31,7 @@ import {
   type OrbitPushPlatform,
   type OrbitServer,
   type OrbitServerTemplateId,
+  type OrbitThemeMode,
   type OrbitUserSettings,
   type SafetyReportCategory,
   type SafetyReportTargetType,
@@ -127,13 +128,30 @@ export async function fetchPrivateAccount(uid: string): Promise<UserPrivateAccou
   }
 }
 
+function buildCoreOrbitSettingsPayload(
+  settings: OrbitUserSettings,
+  updatedAtValue: unknown
+): Record<string, unknown> {
+  return {
+    uid: settings.uid,
+    appearance: settings.appearance,
+    voice: settings.voice,
+    chat: settings.chat,
+    typing: settings.typing,
+    notifications: settings.notifications,
+    appIcon: settings.appIcon,
+    advanced: settings.advanced,
+    updatedAt: updatedAtValue,
+  };
+}
+
 export async function fetchOrInitUserSettings(uid: string): Promise<OrbitUserSettings> {
   const path = `users/${uid}/private/settings`;
   const ref = doc(db, 'users', uid, 'private', 'settings');
+  const defaults = createDefaultOrbitSettings(uid);
   try {
     const snap = await getDoc(ref);
     if (snap.exists()) {
-      const defaults = createDefaultOrbitSettings(uid);
       const data = snap.data() as Partial<OrbitUserSettings>;
       return {
         ...defaults,
@@ -149,13 +167,30 @@ export async function fetchOrInitUserSettings(uid: string): Promise<OrbitUserSet
         advanced: { ...defaults.advanced, ...(data.advanced || {}) },
       };
     }
-    const defaults = createDefaultOrbitSettings(uid);
-    await setDoc(ref, {
-      ...defaults,
-      updatedAt: serverTimestamp(),
-    });
-    return defaults;
+    try {
+      await setDoc(ref, {
+        ...defaults,
+        updatedAt: serverTimestamp(),
+      });
+      return defaults;
+    } catch (writeErr) {
+      if (isPermissionDeniedError(writeErr)) {
+        try {
+          await setDoc(ref, buildCoreOrbitSettingsPayload(defaults, serverTimestamp()));
+          return defaults;
+        } catch (coreWriteErr) {
+          if (isPermissionDeniedError(coreWriteErr)) {
+            return defaults;
+          }
+          handleFirestoreError(coreWriteErr, OperationType.WRITE, path);
+        }
+      }
+      handleFirestoreError(writeErr, OperationType.WRITE, path);
+    }
   } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      return defaults;
+    }
     handleFirestoreError(error, OperationType.GET, path);
   }
 }
@@ -181,6 +216,14 @@ export async function saveUserSettings(settings: OrbitUserSettings): Promise<voi
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      try {
+        await setDoc(ref, buildCoreOrbitSettingsPayload(settings, serverTimestamp()));
+        return;
+      } catch (coreErr) {
+        handleFirestoreError(coreErr, OperationType.WRITE, path);
+      }
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
@@ -192,79 +235,250 @@ export interface CreateOrbitAccountInput {
   displayName: string;
   birthDate: string;
   avatarId: OrbitAvatarId;
+  customAvatarUrl?: string;
+  customBannerUrl?: string;
+  bannerStyle?: string;
+  themeMode?: OrbitThemeMode;
   bio: string;
   betaCohort: OrbitBetaCohort;
   inviteCode: string;
   authProvider: OrbitAuthProvider;
 }
 
+type AccountUserPayloadTier = 'full' | 'legacyExtended' | 'coreV1' | 'strictMinimal';
+type AccountSettingsMode = 'full' | 'core' | 'none';
+
 export async function createOrbitAccountRecords(
   input: CreateOrbitAccountInput
 ): Promise<void> {
-  const batch = writeBatch(db);
-  const now = serverTimestamp();
-
   const userRef = doc(db, 'users', input.uid);
   const privateRef = doc(db, 'users', input.uid, 'private', 'account');
   const settingsRef = doc(db, 'users', input.uid, 'private', 'settings');
   const usernameRef = doc(db, 'usernames', input.username);
 
-  batch.set(usernameRef, {
-    uid: input.uid,
-    username: input.username,
-    createdAt: now,
-  });
+  const [existingUserSnap, existingPrivateSnap, existingSettingsSnap, existingUsernameSnap] =
+    await Promise.all([
+      getDoc(userRef).catch(() => null),
+      getDoc(privateRef).catch(() => null),
+      getDoc(settingsRef).catch(() => null),
+      getDoc(usernameRef).catch(() => null),
+    ]);
 
-  batch.set(userRef, {
-    uid: input.uid,
-    username: input.username,
-    displayName: input.displayName.trim(),
-    displayNameStyle: 'default',
-    avatarId: input.avatarId,
-    customAvatarUrl: '',
-    customBannerUrl: '',
-    status: 'online' as OrbitPresenceStatus,
-    bio: input.bio.trim(),
-    betaCohort: input.betaCohort,
-    pronouns: '',
-    bannerStyle: 'nebula',
-    avatarFrame: input.betaCohort === 'founding_beta' ? 'nova_gold' : 'orbit_pulse',
-    orbsBalance: input.betaCohort === 'founding_beta' ? 2500 : 1200,
-    isNova: input.betaCohort === 'founding_beta',
-    customStatus: '',
-    customStatusEmoji: '',
-    customStatusExpiresAtMs: 0,
-    nameplateStyle: 'none',
-    profileEffect: 'none',
-    avatarDecoration: 'none',
-    serverTagServerId: '',
-    serverTagLabel: '',
-    boardNote: 'Orbit Beta topluluklarına hoş geldiniz.',
-    connections: [],
-    createdAt: now,
-    updatedAt: now,
-  });
+  if (existingUserSnap?.exists()) {
+    return;
+  }
 
-  batch.set(privateRef, {
-    uid: input.uid,
-    email: input.email,
-    birthDate: input.birthDate,
-    authProvider: input.authProvider,
-    inviteCode: input.inviteCode,
-    acceptedTermsAt: now,
-    createdAt: now,
-    updatedAt: now,
-  });
+  let shouldClaimUsername = true;
+  if (existingUsernameSnap?.exists()) {
+    const claimedUid = existingUsernameSnap.data()?.uid;
+    if (claimedUid === input.uid) {
+      shouldClaimUsername = false;
+    } else {
+      throw new Error('USERNAME_TAKEN');
+    }
+  }
 
-  batch.set(settingsRef, {
-    ...createDefaultOrbitSettings(input.uid),
-    updatedAt: now,
-  });
+  const resolveAuthTokenEmail = async (forceRefresh: boolean): Promise<string> => {
+    const currentUser = auth.currentUser;
+    if (currentUser && currentUser.uid === input.uid) {
+      try {
+        if (forceRefresh) {
+          await currentUser.getIdToken(true);
+        }
+        const tokenRes = await currentUser.getIdTokenResult();
+        if (typeof tokenRes.claims?.email === 'string' && tokenRes.claims.email.trim()) {
+          return tokenRes.claims.email.trim();
+        }
+      } catch {
+        // Fallback to user.email / input.email
+      }
+      if (currentUser.email?.trim()) {
+        return currentUser.email.trim();
+      }
+    }
+    return input.email.trim();
+  };
+
+  let resolvedEmail = await resolveAuthTokenEmail(false);
+  const rawDisplay = input.displayName.trim().slice(0, 32);
+  const cleanDisplayName = rawDisplay.length >= 2 ? rawDisplay : 'Orbit Üyesi';
+  const cleanBio = input.bio.trim().slice(0, 160);
+  const cleanBirthDate = /^\d{4}-\d{2}-\d{2}$/.test(input.birthDate)
+    ? input.birthDate
+    : '2000-01-01';
+  const cleanInviteCode = input.inviteCode.trim().slice(0, 24);
+  const cleanBannerStyle = (input.bannerStyle || 'nebula').slice(0, 32);
+  const cleanAvatarUrl = sanitizeRuleSafeImageUrl(input.customAvatarUrl, 180000);
+  const cleanBannerUrl = sanitizeRuleSafeImageUrl(input.customBannerUrl, 220000);
+  const avatarFrame = input.betaCohort === 'founding_beta' ? 'nova_gold' : 'orbit_pulse';
+  const orbsBalance = input.betaCohort === 'founding_beta' ? 2500 : 1200;
+  const isNova = input.betaCohort === 'founding_beta';
+
+  const baseDefaultSettings = createDefaultOrbitSettings(input.uid);
+  const effectiveDefaultSettings: OrbitUserSettings = input.themeMode
+    ? {
+        ...baseDefaultSettings,
+        appearance: {
+          ...baseDefaultSettings.appearance,
+          sameAsDevice: false,
+          theme: input.themeMode,
+        },
+      }
+    : baseDefaultSettings;
+
+  const buildUserPayload = (tier: AccountUserPayloadTier, now: unknown): Record<string, unknown> => {
+    const strictMinimal: Record<string, unknown> = {
+      uid: input.uid,
+      username: input.username,
+      displayName: cleanDisplayName,
+      avatarId: input.avatarId,
+      status: 'online' as OrbitPresenceStatus,
+      bio: cleanBio,
+      betaCohort: input.betaCohort,
+      createdAt: now,
+      updatedAt: now,
+    };
+    if (tier === 'strictMinimal') return strictMinimal;
+
+    const coreV1: Record<string, unknown> = {
+      ...strictMinimal,
+      pronouns: '',
+      bannerStyle: cleanBannerStyle,
+      avatarFrame,
+      orbsBalance,
+      isNova,
+    };
+    if (tier === 'coreV1') return coreV1;
+
+    const legacyExtended: Record<string, unknown> = {
+      ...coreV1,
+      customAvatarUrl: cleanAvatarUrl,
+      customBannerUrl: cleanBannerUrl,
+      customStatus: '',
+      customStatusEmoji: '',
+      customStatusExpiresAtMs: 0,
+      nameplateStyle: 'none',
+      profileEffect: 'none',
+      avatarDecoration: 'none',
+      boardNote: 'Orbit Beta topluluklarına hoş geldiniz.',
+      connections: [],
+    };
+    if (tier === 'legacyExtended') return legacyExtended;
+
+    return {
+      ...legacyExtended,
+      displayNameStyle: 'default',
+      serverTagServerId: '',
+      serverTagLabel: '',
+    };
+  };
+
+  const commitAccountBatch = async (
+    tier: AccountUserPayloadTier,
+    settingsMode: AccountSettingsMode,
+    includePrivate: boolean
+  ): Promise<void> => {
+    const batch = writeBatch(db);
+    const now = serverTimestamp();
+
+    if (shouldClaimUsername) {
+      batch.set(usernameRef, {
+        uid: input.uid,
+        username: input.username,
+        createdAt: now,
+      });
+    }
+
+    batch.set(userRef, buildUserPayload(tier, now));
+
+    if (includePrivate && !existingPrivateSnap?.exists()) {
+      batch.set(privateRef, {
+        uid: input.uid,
+        email: resolvedEmail,
+        birthDate: cleanBirthDate,
+        authProvider: input.authProvider,
+        inviteCode: cleanInviteCode,
+        acceptedTermsAt: now,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    if (settingsMode !== 'none' && !existingSettingsSnap?.exists()) {
+      batch.set(
+        settingsRef,
+        settingsMode === 'full'
+          ? { ...effectiveDefaultSettings, updatedAt: now }
+          : buildCoreOrbitSettingsPayload(effectiveDefaultSettings, now)
+      );
+    }
+
+    await batch.commit();
+  };
+
+  const backfillOptionalSubdocs = async (
+    ranSettingsMode: AccountSettingsMode,
+    ranIncludePrivate: boolean
+  ): Promise<void> => {
+    const now = serverTimestamp();
+    if (!ranIncludePrivate && !existingPrivateSnap?.exists()) {
+      await setDoc(privateRef, {
+        uid: input.uid,
+        email: resolvedEmail,
+        birthDate: cleanBirthDate,
+        authProvider: input.authProvider,
+        inviteCode: cleanInviteCode,
+        acceptedTermsAt: now,
+        createdAt: now,
+        updatedAt: now,
+      }).catch(() => undefined);
+    }
+    if (ranSettingsMode === 'none' && !existingSettingsSnap?.exists()) {
+      await setDoc(
+        settingsRef,
+        buildCoreOrbitSettingsPayload(effectiveDefaultSettings, now)
+      ).catch(() => undefined);
+    }
+  };
 
   try {
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `users/${input.uid}`);
+    await commitAccountBatch('full', 'full', true);
+    return;
+  } catch (initialError) {
+    if (!isPermissionDeniedError(initialError)) {
+      handleFirestoreError(initialError, OperationType.WRITE, `users/${input.uid}`);
+    }
+
+    resolvedEmail = await resolveAuthTokenEmail(true);
+
+    const fallbackPlan: Array<{
+      tier: AccountUserPayloadTier;
+      settingsMode: AccountSettingsMode;
+      includePrivate: boolean;
+    }> = [
+      { tier: 'full', settingsMode: 'full', includePrivate: true },
+      { tier: 'legacyExtended', settingsMode: 'core', includePrivate: true },
+      { tier: 'coreV1', settingsMode: 'core', includePrivate: true },
+      { tier: 'strictMinimal', settingsMode: 'core', includePrivate: true },
+      { tier: 'strictMinimal', settingsMode: 'none', includePrivate: true },
+      { tier: 'strictMinimal', settingsMode: 'none', includePrivate: false },
+    ];
+
+    let lastError: unknown = initialError;
+    for (const step of fallbackPlan) {
+      try {
+        await commitAccountBatch(step.tier, step.settingsMode, step.includePrivate);
+        await backfillOptionalSubdocs(step.settingsMode, step.includePrivate);
+        return;
+      } catch (stepErr) {
+        lastError = stepErr;
+        if (!isPermissionDeniedError(stepErr)) {
+          handleFirestoreError(stepErr, OperationType.WRITE, `users/${input.uid}`);
+        }
+      }
+    }
+
+    handleFirestoreError(lastError, OperationType.WRITE, `users/${input.uid}`);
   }
 }
 

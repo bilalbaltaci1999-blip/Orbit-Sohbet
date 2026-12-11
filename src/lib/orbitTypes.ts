@@ -607,6 +607,9 @@ export interface PendingRegistrationDraft {
   displayName?: string;
   birthDate?: string;
   avatarId?: OrbitAvatarId;
+  customAvatarUrl?: string;
+  customBannerUrl?: string;
+  bannerStyle?: string;
   bio?: string;
   inviteCode: string;
   betaCohort: OrbitBetaCohort;

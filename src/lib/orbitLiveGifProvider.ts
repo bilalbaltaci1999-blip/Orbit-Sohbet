@@ -4,7 +4,7 @@ import {
   sanitizeKlipyMediaUrl,
   sanitizeKlipyTitle,
   type KlipyGifItem,
-} from './orbitKlipy';
+} from './orbitKlipy.ts';
 
 interface ReactionDescriptor {
   reaction: string;

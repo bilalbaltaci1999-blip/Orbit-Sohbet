@@ -1382,27 +1382,17 @@ export function OrbitWorkspace() {
     }
   }, [profile?.uid]);
 
-  // First-time welcome modal check (persisted in localStorage per UID)
+  // First-time welcome modal stays opt-in (do not auto-popup on arrival)
   useEffect(() => {
     if (!profile?.uid || !starterReady || !joinedServersLoaded) return;
     if (welcomeCheckedUidRef.current === profile.uid) return;
     welcomeCheckedUidRef.current = profile.uid;
-
-    const welcomeKey = `orbit_first_welcome_done_${profile.uid}`;
     try {
-      if (window.localStorage.getItem(welcomeKey) === '1') return;
-      const alreadyOwnsServer = joinedServers.some(
-        (s) => s.role === 'owner' && s.serverId !== 'orbit-resmi'
-      );
-      if (alreadyOwnsServer) {
-        window.localStorage.setItem(welcomeKey, '1');
-        return;
-      }
-      setWelcomeOpen(true);
+      window.localStorage.setItem(`orbit_first_welcome_done_${profile.uid}`, '1');
     } catch {
       // ignore storage errors
     }
-  }, [profile?.uid, starterReady, joinedServersLoaded, joinedServers]);
+  }, [profile?.uid, starterReady, joinedServersLoaded]);
 
   // Celebrate when user adds their first friend during an active session
   useEffect(() => {
