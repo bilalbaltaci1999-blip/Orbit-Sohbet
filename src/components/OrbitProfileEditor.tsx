@@ -38,7 +38,11 @@ import {
 import {
   compressAvatarFileToDataUrl,
   compressBannerFileToDataUrl,
+  detectAnimatedImageFile,
+  isAnimatedImageDataUrl,
+  readFileAsDataUrl,
 } from '../lib/orbitMediaUtils';
+import { ImageCropModal } from './modals/ImageCropModal';
 import {
   ORBIT_AVATAR_ASSETS,
   ORBIT_AVATAR_DECORATION_PRESETS,
@@ -174,6 +178,11 @@ export function OrbitProfileEditor({
   const [serverNameplate, setServerNameplate] = useState('none');
   const [serverProfileSaving, setServerProfileSaving] = useState(false);
   const [serverProfileNotice, setServerProfileNotice] = useState<NoticeState | null>(null);
+  const [cropModalState, setCropModalState] = useState<{
+    mode: 'avatar' | 'banner';
+    target: 'main' | 'server';
+    sourceDataUrl: string;
+  } | null>(null);
 
   const loadedUidRef = useRef<string | null>(null);
 
@@ -380,12 +389,22 @@ export function OrbitProfileEditor({
     setAvatarUploading(true);
     setProfileNotice(null);
     try {
-      const dataUrl = await compressAvatarFileToDataUrl(file);
-      setCustomAvatarUrl(dataUrl);
-      setProfileNotice({
-        type: 'info',
-        text: 'Yeni profil fotoğrafı hazırlandı. Kalıcı olması için Kaydet butonuna bas.',
-      });
+      const animated = await detectAnimatedImageFile(file);
+      if (animated) {
+        const dataUrl = await compressAvatarFileToDataUrl(file);
+        setCustomAvatarUrl(dataUrl);
+        setProfileNotice({
+          type: 'info',
+          text: 'Hareketli profil fotoğrafı kareleri korunarak hazırlandı. Kalıcı olması için Kaydet butonuna bas.',
+        });
+      } else {
+        const rawDataUrl = await readFileAsDataUrl(file);
+        setCropModalState({
+          mode: 'avatar',
+          target: 'main',
+          sourceDataUrl: rawDataUrl,
+        });
+      }
     } catch (err) {
       setProfileNotice({
         type: 'error',
@@ -403,12 +422,22 @@ export function OrbitProfileEditor({
     setBannerUploading(true);
     setProfileNotice(null);
     try {
-      const dataUrl = await compressBannerFileToDataUrl(file);
-      setCustomBannerUrl(dataUrl);
-      setProfileNotice({
-        type: 'info',
-        text: 'Yeni profil afişi hazırlandı. Kalıcı olması için Kaydet butonuna bas.',
-      });
+      const animated = await detectAnimatedImageFile(file);
+      if (animated) {
+        const dataUrl = await compressBannerFileToDataUrl(file);
+        setCustomBannerUrl(dataUrl);
+        setProfileNotice({
+          type: 'info',
+          text: 'Hareketli profil afişi hazırlandı. Kalıcı olması için Kaydet butonuna bas.',
+        });
+      } else {
+        const rawDataUrl = await readFileAsDataUrl(file);
+        setCropModalState({
+          mode: 'banner',
+          target: 'main',
+          sourceDataUrl: rawDataUrl,
+        });
+      }
     } catch (err) {
       setProfileNotice({
         type: 'error',
@@ -426,12 +455,22 @@ export function OrbitProfileEditor({
     setServerAvatarUploading(true);
     setServerProfileNotice(null);
     try {
-      const dataUrl = await compressAvatarFileToDataUrl(file);
-      setServerAvatarUrl(dataUrl);
-      setServerProfileNotice({
-        type: 'info',
-        text: 'Sunucuya özel avatar hazırlandı. Uygulamak için Kaydet butonuna bas.',
-      });
+      const animated = await detectAnimatedImageFile(file);
+      if (animated) {
+        const dataUrl = await compressAvatarFileToDataUrl(file);
+        setServerAvatarUrl(dataUrl);
+        setServerProfileNotice({
+          type: 'info',
+          text: 'Hareketli sunucu avatarı kareleri korunarak hazırlandı. Uygulamak için Kaydet butonuna bas.',
+        });
+      } else {
+        const rawDataUrl = await readFileAsDataUrl(file);
+        setCropModalState({
+          mode: 'avatar',
+          target: 'server',
+          sourceDataUrl: rawDataUrl,
+        });
+      }
     } catch (err) {
       setServerProfileNotice({
         type: 'error',
@@ -449,12 +488,22 @@ export function OrbitProfileEditor({
     setServerBannerUploading(true);
     setServerProfileNotice(null);
     try {
-      const dataUrl = await compressBannerFileToDataUrl(file);
-      setServerBannerUrl(dataUrl);
-      setServerProfileNotice({
-        type: 'info',
-        text: 'Sunucuya özel afiş hazırlandı. Uygulamak için Kaydet butonuna bas.',
-      });
+      const animated = await detectAnimatedImageFile(file);
+      if (animated) {
+        const dataUrl = await compressBannerFileToDataUrl(file);
+        setServerBannerUrl(dataUrl);
+        setServerProfileNotice({
+          type: 'info',
+          text: 'Hareketli sunucu afişi hazırlandı. Uygulamak için Kaydet butonuna bas.',
+        });
+      } else {
+        const rawDataUrl = await readFileAsDataUrl(file);
+        setCropModalState({
+          mode: 'banner',
+          target: 'server',
+          sourceDataUrl: rawDataUrl,
+        });
+      }
     } catch (err) {
       setServerProfileNotice({
         type: 'error',
@@ -931,6 +980,11 @@ export function OrbitProfileEditor({
                   <p className="text-base font-bold text-[var(--orb-text-primary)] truncate">
                     <OrbitDisplayName name={previewDisplayName} styleId={previewDisplayStyle} />
                   </p>
+                  {isAnimatedImageDataUrl(previewAvatarUrl) && (
+                    <Badge tone="accent" size="sm" className="uppercase tracking-wider">
+                      Hareketli
+                    </Badge>
+                  )}
                   {!isServerScope && serverTagLabel && (
                     <button
                       type="button"
@@ -1209,11 +1263,20 @@ export function OrbitProfileEditor({
                   <div className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <p className="text-sm font-bold text-[var(--orb-text-primary)]">
-                          {isServerScope ? 'Sunucu Avatarı' : 'Profil Fotoğrafı'}
-                        </p>
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-bold text-[var(--orb-text-primary)]">
+                            {isServerScope ? 'Sunucu Avatarı' : 'Profil Fotoğrafı'}
+                          </p>
+                          {isAnimatedImageDataUrl(
+                            isServerScope ? serverAvatarUrl : customAvatarUrl
+                          ) && (
+                            <Badge tone="accent" size="sm">
+                              HAREKETLİ
+                            </Badge>
+                          )}
+                        </div>
                         <p className="text-xs text-[var(--orb-text-muted)]">
-                          Cihazından fotoğraf yükle veya hazır Orbit avatarlarından seç.
+                          PNG/JPG yükleyip kırpabilir, hareketli GIF/WebP yükleyebilir veya hazır avatar seçebilirsin.
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
@@ -1845,6 +1908,45 @@ export function OrbitProfileEditor({
           )}
         </div>
       </Modal>
+
+      <ImageCropModal
+        open={Boolean(cropModalState)}
+        mode={cropModalState?.mode || 'avatar'}
+        sourceDataUrl={cropModalState?.sourceDataUrl || ''}
+        onClose={() => setCropModalState(null)}
+        onConfirm={(croppedUrl: string) => {
+          if (!cropModalState) return;
+          if (cropModalState.target === 'server') {
+            if (cropModalState.mode === 'avatar') {
+              setServerAvatarUrl(croppedUrl);
+              setServerProfileNotice({
+                type: 'info',
+                text: 'Sunucuya özel avatar kırpıldı. Uygulamak için Kaydet butonuna bas.',
+              });
+            } else {
+              setServerBannerUrl(croppedUrl);
+              setServerProfileNotice({
+                type: 'info',
+                text: 'Sunucuya özel afiş kırpıldı. Uygulamak için Kaydet butonuna bas.',
+              });
+            }
+          } else {
+            if (cropModalState.mode === 'avatar') {
+              setCustomAvatarUrl(croppedUrl);
+              setProfileNotice({
+                type: 'info',
+                text: 'Profil fotoğrafı kırpıldı ve hazırlandı. Kalıcı olması için Kaydet butonuna bas.',
+              });
+            } else {
+              setCustomBannerUrl(croppedUrl);
+              setProfileNotice({
+                type: 'info',
+                text: 'Profil afişi kırpıldı ve hazırlandı. Kalıcı olması için Kaydet butonuna bas.',
+              });
+            }
+          }
+        }}
+      />
     </div>
   );
 }

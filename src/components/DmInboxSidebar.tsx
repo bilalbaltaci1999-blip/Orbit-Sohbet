@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Link2, Plus, Search, UserPlus, Users, X } from 'lucide-react';
+import { Check, Link2, Plus, Search, UserPlus, Users, UsersRound, X } from 'lucide-react';
 import { Button, Divider, Icon, IconButton, Input, ScrollArea } from '../design-system';
 import { useOrbitSettings } from '../context/SettingsContext';
 import {
   ORBIT_STATUS_META,
   type DmThreadItem,
+  type GroupChatItem,
   type OrbitPresenceStatus,
   type UserPersonalNote,
   type UserPublicProfile,
@@ -17,21 +18,29 @@ export function DmInboxSidebar({
   profile,
   threads,
   activeThreadId,
+  groupChats = [],
+  activeGroupChatId = null,
   notesMap = {},
   liveStatusByUid = {},
   liveProfilesByUid = {},
   onOpenFriendsView,
   onSelectThread,
+  onSelectGroupChat,
+  onOpenCreateGroup,
   onOpenUserProfile,
 }: {
   profile: UserPublicProfile;
   threads: DmThreadItem[];
   activeThreadId: string | null;
+  groupChats?: GroupChatItem[];
+  activeGroupChatId?: string | null;
   notesMap?: Record<string, UserPersonalNote>;
   liveStatusByUid?: Record<string, OrbitPresenceStatus>;
   liveProfilesByUid?: Record<string, UserPublicProfile>;
   onOpenFriendsView: (tab?: OrbitFriendsTabId) => void;
   onSelectThread: (threadId: string) => void;
+  onSelectGroupChat?: (groupId: string) => void;
+  onOpenCreateGroup?: () => void;
   onOpenUserProfile: (peerUid: string) => void;
 }) {
   const { settings } = useOrbitSettings();
@@ -70,7 +79,20 @@ export function DmInboxSidebar({
     [threads, profile.uid, liveProfilesByUid, searchQuery]
   );
 
-  const isFriendsViewActive = activeThreadId === null;
+  const filteredGroups = useMemo(
+    () =>
+      groupChats.filter((g) => {
+        if (!searchQuery.trim()) return true;
+        const q = searchQuery.toLowerCase();
+        return (
+          g.name.toLowerCase().includes(q) ||
+          (g.lastMessage || '').toLowerCase().includes(q)
+        );
+      }),
+    [groupChats, searchQuery]
+  );
+
+  const isFriendsViewActive = activeThreadId === null && !activeGroupChatId;
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
@@ -80,16 +102,27 @@ export function DmInboxSidebar({
           <h2 className="text-base font-bold text-[var(--orb-text-primary)] tracking-tight">
             Mesajlar
           </h2>
-          <IconButton
-            icon={Plus}
-            label="Yeni sohbet veya arkadaş ekle"
-            tone="primary"
-            size="sm"
-            onClick={() => onOpenFriendsView('add')}
-          />
+          <div className="flex items-center gap-1">
+            {onOpenCreateGroup && (
+              <IconButton
+                icon={UsersRound}
+                label="Yeni grup sohbeti oluştur"
+                tone="secondary"
+                size="sm"
+                onClick={onOpenCreateGroup}
+              />
+            )}
+            <IconButton
+              icon={Plus}
+              label="Yeni sohbet veya arkadaş ekle"
+              tone="primary"
+              size="sm"
+              onClick={() => onOpenFriendsView('add')}
+            />
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <IconButton
             icon={searchOpen ? X : Search}
             label={searchOpen ? 'Aramayı kapat' : 'Sohbetlerde ara'}
@@ -106,11 +139,22 @@ export function DmInboxSidebar({
           <button
             type="button"
             onClick={() => onOpenFriendsView('add')}
-            className="flex-1 h-9 px-3 rounded-[var(--orb-radius-md)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] hover:bg-[var(--orb-bg-hover)] text-xs font-semibold text-[var(--orb-text-primary)] inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+            className="flex-1 h-9 px-2.5 rounded-[var(--orb-radius-md)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] hover:bg-[var(--orb-bg-hover)] text-xs font-semibold text-[var(--orb-text-primary)] inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer min-w-0"
           >
-            <Icon icon={UserPlus} size="xs" tone="primary" />
-            <span>Arkadaş Ekle</span>
+            <Icon icon={UserPlus} size="xs" tone="primary" className="shrink-0" />
+            <span className="truncate">Arkadaş Ekle</span>
           </button>
+          {onOpenCreateGroup && (
+            <button
+              type="button"
+              onClick={onOpenCreateGroup}
+              className="h-9 px-2.5 rounded-[var(--orb-radius-md)] bg-[var(--orb-accent-soft)] border border-[var(--orb-accent)]/30 hover:bg-[var(--orb-accent)]/20 text-xs font-semibold text-[var(--orb-accent-text)] inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap cursor-pointer shrink-0"
+              title="Arkadaşlarınla grup sohbeti kur"
+            >
+              <Icon icon={UsersRound} size="xs" tone="accent" />
+              <span>Grup</span>
+            </button>
+          )}
         </div>
 
         {searchOpen && (
@@ -120,8 +164,8 @@ export function DmInboxSidebar({
             leftIcon={Search}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Sohbet bul..."
-            aria-label="Sohbet bul"
+            placeholder="Sohbet veya grup bul..."
+            aria-label="Sohbet veya grup bul"
             className="h-8"
           />
         )}
@@ -219,6 +263,96 @@ export function DmInboxSidebar({
           </div>
         )}
 
+        {/* Group Chats Section */}
+        {filteredGroups.length > 0 && onSelectGroupChat && (
+          <div className="space-y-1">
+            <div className="px-2 pt-1 flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
+                Grup Sohbetleri
+              </span>
+              {onOpenCreateGroup && (
+                <button
+                  type="button"
+                  onClick={onOpenCreateGroup}
+                  className="text-[11px] font-medium text-[var(--orb-accent-text)] hover:underline cursor-pointer"
+                >
+                  + Yeni
+                </button>
+              )}
+            </div>
+            <div className="space-y-0.5">
+              {filteredGroups.map((g) => {
+                const active = activeGroupChatId === g.id;
+                const isUnread =
+                  !active &&
+                  Boolean(g.lastSenderUid) &&
+                  g.lastSenderUid !== profile.uid;
+                const showPreview = settings.appearance.dmPreviewMode !== 'none';
+                const initials = g.name
+                  .split(/\s+/)
+                  .map((w) => w[0] || '')
+                  .join('')
+                  .slice(0, 2)
+                  .toUpperCase() || 'GR';
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => onSelectGroupChat(g.id)}
+                    className={`w-full min-h-[44px] sm:min-h-[40px] px-2 py-1.5 rounded-[var(--orb-radius-md)] flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[var(--orb-bg-active)] text-[var(--orb-text-primary)]'
+                        : 'text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)]'
+                    }`}
+                  >
+                    {g.photoUrl ? (
+                      <img
+                        src={g.photoUrl}
+                        alt={g.name}
+                        referrerPolicy="no-referrer"
+                        className="w-8 h-8 rounded-[var(--orb-radius-md)] object-cover border border-[var(--orb-border-subtle)] shrink-0"
+                      />
+                    ) : (
+                      <div className="w-8 h-8 rounded-[var(--orb-radius-md)] bg-gradient-to-br from-indigo-500 to-fuchsia-600 flex items-center justify-center text-xs font-bold text-white shrink-0">
+                        {initials}
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <p
+                          className={`text-[13px] truncate leading-tight ${
+                            isUnread
+                              ? 'font-bold text-[var(--orb-text-primary)]'
+                              : 'font-medium text-[var(--orb-text-primary)]'
+                          }`}
+                        >
+                          {g.name}
+                        </p>
+                        <span className="inline-flex items-center gap-1 shrink-0">
+                          <span className="text-[10px] font-semibold text-[var(--orb-text-muted)] tabular-nums">
+                            {g.memberUids.length} üye
+                          </span>
+                          {isUnread && (
+                            <span
+                              className="w-2 h-2 rounded-full bg-[var(--orb-accent)] shrink-0"
+                              title="Son gelen mesaj"
+                            />
+                          )}
+                        </span>
+                      </div>
+                      {showPreview && (
+                        <p className="text-[11px] text-[var(--orb-text-muted)] truncate">
+                          {g.lastMessage || 'Grup sohbeti başlatıldı'}
+                        </p>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Section Header when threads exist */}
         {threads.length > 0 && (
           <div className="px-2 pt-1 flex items-center justify-between">
@@ -238,7 +372,7 @@ export function DmInboxSidebar({
         {/* Conversation List or Empty State */}
         <div className="space-y-0.5">
           {filteredThreads.length === 0 ? (
-            searchQuery.trim() ? (
+            filteredGroups.length > 0 ? null : searchQuery.trim() ? (
               <OrbitSearchEmptyState
                 compact
                 query={searchQuery}
@@ -282,7 +416,7 @@ export function DmInboxSidebar({
                 compact
                 pose="curious"
                 title="Henüz mesajlaşma yok"
-                description="Arkadaşlar sekmesinden bir arkadaşını seçip mesaj gönderebilirsin."
+                description="Arkadaşlar sekmesinden bir arkadaşını seçebilir veya yeni bir grup sohbeti kurabilirsin."
                 action={
                   <Button
                     variant="primary"
@@ -309,7 +443,7 @@ export function DmInboxSidebar({
 
               const peerStatus: OrbitPresenceStatus =
                 liveStatusByUid[otherUid] || liveP?.status || meta?.status || 'offline';
-              const active = activeThreadId === t.id;
+              const active = activeThreadId === t.id && !activeGroupChatId;
               const isBlocked = Boolean(notesMap[otherUid]?.blocked);
               const showPreview =
                 !isBlocked && settings.appearance.dmPreviewMode !== 'none';

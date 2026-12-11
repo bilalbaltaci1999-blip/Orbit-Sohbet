@@ -13,10 +13,12 @@ import {
   Download,
   Globe,
   HelpCircle,
+  Image as ImageIcon,
   Info,
   Languages,
   Laptop,
   Layers,
+  Layout,
   Link2,
   LogOut,
   Mail,
@@ -29,9 +31,11 @@ import {
   Search,
   ShieldCheck,
   ShoppingBag,
+  SlidersHorizontal,
   Sparkles,
   Target,
   Trash2,
+  Type,
   UserCheck,
   UserCog,
   X,
@@ -58,6 +62,7 @@ import {
   upsertUserPushToken,
 } from '../lib/orbitFirestore';
 import { playOrbitNotificationSound } from '../lib/orbitNotifications';
+import { playOrbitVoiceCue } from '../lib/orbitVoiceSounds';
 import {
   detectPushPlatform,
   fetchPushServerConfig,
@@ -69,11 +74,27 @@ import {
   type BrowserPushPermission,
 } from '../lib/orbitPush';
 import {
+  ORBIT_APP_THEMES,
+  ORBIT_APPEARANCE_PRESETS,
+  ORBIT_BUBBLE_RADII,
+  ORBIT_CHAT_BUBBLE_STYLES,
+  ORBIT_CHAT_THEMES,
+  ORBIT_CHAT_WALLPAPERS,
+  ORBIT_FONT_FAMILIES,
+  ORBIT_MESSAGE_DENSITIES,
   type JoinedServerRef,
   type OrbitAppIconId,
+  type OrbitBubbleRadius,
+  type OrbitChatBubbleStyleId,
+  type OrbitChatThemeId,
+  type OrbitChatWallpaperId,
+  type OrbitFontFamilyId,
+  type OrbitMessageDensity,
   type OrbitThemeMode,
   type UserConnectionItem,
 } from '../lib/orbitTypes';
+import { fetchSystemCapabilities, type OrbitSystemCapabilities } from '../lib/orbitApi';
+import { compressWallpaperFileToDataUrl } from '../lib/orbitMediaUtils';
 import { useVoiceAudio } from '../lib/useVoiceAudio';
 import {
   OrbitDevicesSettingsView,
@@ -179,6 +200,14 @@ export function SettingsModal({
   const [pushSyncBusy, setPushSyncBusy] = useState(false);
   const [pushDiagnosticMsg, setPushDiagnosticMsg] = useState<string | null>(null);
   const [dndBusy, setDndBusy] = useState(false);
+  const [wallpaperUploading, setWallpaperUploading] = useState(false);
+  const [wallpaperError, setWallpaperError] = useState<string | null>(null);
+  const wallpaperInputRef = useRef<HTMLInputElement | null>(null);
+  const [appearanceSectionTab, setAppearanceSectionTab] = useState<
+    'all' | 'themes' | 'wallpaper' | 'typography' | 'layout'
+  >('all');
+  const [systemCapabilities, setSystemCapabilities] = useState<OrbitSystemCapabilities | null>(null);
+  const [capabilitiesLoading, setCapabilitiesLoading] = useState(false);
 
   const wasOpenRef = useRef(false);
 
@@ -196,12 +225,20 @@ export function SettingsModal({
   }, [open, initialPage]);
 
   useEffect(() => {
-    if (!open || page !== 'notifications') return;
-    setBrowserPerm(getBrowserNotificationPermission());
-    void registerOrbitServiceWorker().then((reg) => setSwReady(Boolean(reg)));
-    void fetchPushServerConfig().then((cfg) =>
-      setVapidConfigured(cfg ? cfg.vapidKeyConfigured : false)
-    );
+    if (!open) return;
+    if (page === 'notifications') {
+      setBrowserPerm(getBrowserNotificationPermission());
+      void registerOrbitServiceWorker().then((reg) => setSwReady(Boolean(reg)));
+      void fetchPushServerConfig().then((cfg) =>
+        setVapidConfigured(cfg ? cfg.vapidKeyConfigured : false)
+      );
+    }
+    if (page === 'advanced') {
+      setCapabilitiesLoading(true);
+      void fetchSystemCapabilities()
+        .then((caps) => setSystemCapabilities(caps))
+        .finally(() => setCapabilitiesLoading(false));
+    }
   }, [open, page]);
 
   useEffect(() => {
@@ -384,13 +421,11 @@ export function SettingsModal({
         {
           id: 'appearance',
           label: 'Görünüm',
-          keywords: 'tema koyu acik gece oled gorunum',
-          value:
-            settings.appearance.theme === 'dark'
-              ? 'Koyu'
-              : settings.appearance.theme === 'light'
-                ? 'Açık'
-                : 'Gece',
+          keywords: 'tema koyu acik gece oled nordic espresso keten duvar kagidi yazi balon gorunum',
+          value: settings.appearance.sameAsDevice
+            ? 'Otomatik'
+            : ORBIT_APP_THEMES.find((t) => t.id === settings.appearance.theme)?.label ??
+              'Koyu Grafit',
           icon: <Icon icon={Palette} size="sm" />,
           onClick: () => setPage('appearance'),
           active: desktopActivePage === 'appearance',
@@ -1040,114 +1075,1020 @@ export function SettingsModal({
                             }))
                           }
                         />
+                        <div className="divide-y-0">
+                          <Switch
+                            label="Sesli Oda Giriş / Çıkış Sesleri"
+                            description="Bir sesli odaya veya aramaya katıldığında, ayrıldığında ya da mikrofonunu kapattığında kısa akustik bildirim sesleri çal."
+                            checked={settings.voice.voiceJoinLeaveSounds !== false}
+                            onChange={(v) =>
+                              void updateSettings((p) => ({
+                                ...p,
+                                voice: { ...p.voice, voiceJoinLeaveSounds: v },
+                              }))
+                            }
+                          />
+                          {settings.voice.voiceJoinLeaveSounds !== false && (
+                            <div className="px-4 pb-3.5 pt-0.5 flex flex-wrap items-center gap-2">
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() =>
+                                  playOrbitVoiceCue('join', {
+                                    enabled: true,
+                                    outputVolume: settings.voice.outputVolume,
+                                  })
+                                }
+                              >
+                                Giriş Sesi Dene
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() =>
+                                  playOrbitVoiceCue('leave', {
+                                    enabled: true,
+                                    outputVolume: settings.voice.outputVolume,
+                                  })
+                                }
+                              >
+                                Çıkış Sesi Dene
+                              </Button>
+                            </div>
+                          )}
+                        </div>
                       </Card>
                     </div>
                   </div>
                 )}
 
-                {page === 'appearance' && (
-                  <div className="space-y-5">
-                    <div className="space-y-2">
-                      <p className="px-1 text-xs font-semibold text-[var(--orb-text-muted)]">Tema</p>
-                      <Card padding="none" surface="dock" className="divide-y divide-[var(--orb-divider)] overflow-hidden">
-                        <Switch
-                          label="Cihaz Temasıyla Aynı"
-                          description="Cihazının açık veya koyu moduna uyum sağla."
-                          checked={settings.appearance.sameAsDevice}
-                          onChange={(v) =>
+                {page === 'appearance' && (() => {
+                  const activeAppTheme =
+                    ORBIT_APP_THEMES.find((t) => t.id === settings.appearance.theme) ||
+                    ORBIT_APP_THEMES[0];
+                  const activeChatTheme =
+                    ORBIT_CHAT_THEMES.find(
+                      (t) => t.id === (settings.appearance.chatTheme || 'default')
+                    ) || ORBIT_CHAT_THEMES[0];
+                  const activeFont =
+                    ORBIT_FONT_FAMILIES.find(
+                      (f) => f.id === (settings.appearance.fontFamily || 'jakarta')
+                    ) || ORBIT_FONT_FAMILIES[0];
+                  const activeBubbleStyle = settings.appearance.chatBubbleStyle || 'flat';
+                  const activeDensity = settings.appearance.messageDensity || 'cozy';
+                  const activeRadius = settings.appearance.bubbleRadius || 'rounded';
+                  const hasWallpaper = Boolean(
+                    settings.appearance.chatWallpaperCustomUrl ||
+                      (settings.appearance.chatWallpaper &&
+                        settings.appearance.chatWallpaper !== 'none')
+                  );
+                  const wallpaperBlurPx = Math.max(
+                    0,
+                    Math.min(16, settings.appearance.chatWallpaperBlur ?? 0)
+                  );
+                  const isBubbleMode = activeBubbleStyle !== 'flat';
+
+                  const showSection = (
+                    target: 'themes' | 'wallpaper' | 'typography' | 'layout'
+                  ) => appearanceSectionTab === 'all' || appearanceSectionTab === target;
+
+                  const subTabs: Array<{
+                    id: 'all' | 'themes' | 'wallpaper' | 'typography' | 'layout';
+                    label: string;
+                    icon: typeof Palette;
+                  }> = [
+                    { id: 'all', label: 'Tümü', icon: SlidersHorizontal },
+                    { id: 'themes', label: 'Temalar', icon: Palette },
+                    { id: 'wallpaper', label: 'Duvar Kâğıdı', icon: ImageIcon },
+                    { id: 'typography', label: 'Yazı & Balon', icon: Type },
+                    { id: 'layout', label: 'Düzen', icon: Layout },
+                  ];
+
+                  return (
+                    <div className="space-y-6">
+                      {/* Segmented Filter + Reset Bar */}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div
+                          role="tablist"
+                          aria-label="Görünüm kategorileri"
+                          className="inline-flex flex-wrap items-center gap-1 p-1 rounded-[var(--orb-radius-lg)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)]"
+                        >
+                          {subTabs.map((tab) => {
+                            const active = appearanceSectionTab === tab.id;
+                            return (
+                              <button
+                                key={tab.id}
+                                type="button"
+                                role="tab"
+                                aria-selected={active}
+                                onClick={() => setAppearanceSectionTab(tab.id)}
+                                className={`min-h-[34px] px-2.5 py-1 rounded-[var(--orb-radius-md)] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                                  active
+                                    ? 'bg-[var(--orb-bg-elevated)] text-[var(--orb-text-primary)] shadow-[var(--orb-shadow-1)]'
+                                    : 'text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)]'
+                                }`}
+                              >
+                                <Icon
+                                  icon={tab.icon}
+                                  size="xs"
+                                  tone={active ? 'accent' : 'muted'}
+                                />
+                                <span>{tab.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          leftIcon={RotateCcw}
+                          onClick={() =>
                             void updateSettings((p) => ({
                               ...p,
-                              appearance: { ...p.appearance, sameAsDevice: v },
+                              appearance: {
+                                ...p.appearance,
+                                sameAsDevice: false,
+                                theme: 'dark',
+                                chatTheme: 'default',
+                                chatWallpaper: 'none',
+                                chatWallpaperCustomUrl: '',
+                                chatWallpaperDim: 35,
+                                chatWallpaperBlur: 0,
+                                fontFamily: 'jakarta',
+                                chatBubbleStyle: 'flat',
+                                messageDensity: 'cozy',
+                                bubbleRadius: 'rounded',
+                              },
                             }))
                           }
-                        />
-                      </Card>
-                      <RadioGroup
-                        value={settings.appearance.sameAsDevice ? '' : settings.appearance.theme}
-                        onChange={(nextTheme) =>
-                          void updateSettings((p) => ({
-                            ...p,
-                            appearance: {
-                              ...p.appearance,
-                              sameAsDevice: false,
-                              theme: nextTheme as OrbitThemeMode,
-                            },
-                          }))
-                        }
-                        options={[
-                          { value: 'dark', label: 'Koyu' },
-                          { value: 'midnight', label: 'Gece (OLED)' },
-                          { value: 'light', label: 'Açık' },
-                        ]}
-                      />
-                      <Card padding="none" surface="dock" className="overflow-hidden">
-                        <Switch
-                          label="Oturumlar arasında senkronize et."
-                          description="Bunu açmak seçtiğin temayı masaüstü ve tarayıcı dahil tüm istemcilerde geçerli kılar."
-                          checked={settings.appearance.syncAcrossSessions}
-                          onChange={(v) =>
-                            void updateSettings((p) => ({
-                              ...p,
-                              appearance: { ...p.appearance, syncAcrossSessions: v },
-                            }))
-                          }
-                        />
-                      </Card>
+                        >
+                          Varsayılana Sıfırla
+                        </Button>
+                      </div>
+
+                      {/* Live Interactive Studio Preview */}
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2 px-1">
+                          <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
+                            Canlı Stüdyo Önizlemesi
+                          </p>
+                          <p className="text-[11px] font-medium text-[var(--orb-text-subtle)] truncate">
+                            {settings.appearance.sameAsDevice ? 'Otomatik' : activeAppTheme.label} ·{' '}
+                            {activeChatTheme.label} · {activeFont.label}
+                          </p>
+                        </div>
+
+                        <div
+                          className="relative rounded-[var(--orb-radius-xl)] border border-[var(--orb-border-subtle)] overflow-hidden shadow-[var(--orb-shadow-2)]"
+                          style={{
+                            background: 'var(--orb-chat-bg)',
+                            fontFamily: activeFont.previewFont,
+                          }}
+                        >
+                          {settings.appearance.chatWallpaperCustomUrl ? (
+                            <div
+                              aria-hidden="true"
+                              className={`absolute inset-0 bg-cover bg-center pointer-events-none transition-transform duration-300 ${
+                                wallpaperBlurPx > 0 ? 'scale-105' : ''
+                              }`}
+                              style={{
+                                backgroundImage: `url(${settings.appearance.chatWallpaperCustomUrl})`,
+                                filter:
+                                  wallpaperBlurPx > 0 ? `blur(${wallpaperBlurPx}px)` : undefined,
+                              }}
+                            />
+                          ) : settings.appearance.chatWallpaper &&
+                            settings.appearance.chatWallpaper !== 'none' ? (
+                            <div
+                              aria-hidden="true"
+                              className={`absolute inset-0 pointer-events-none transition-transform duration-300 orbit-wp-${settings.appearance.chatWallpaper} ${
+                                wallpaperBlurPx > 0 ? 'scale-105' : ''
+                              }`}
+                              style={{
+                                filter:
+                                  wallpaperBlurPx > 0 ? `blur(${wallpaperBlurPx}px)` : undefined,
+                              }}
+                            />
+                          ) : null}
+                          {hasWallpaper && (
+                            <div
+                              aria-hidden="true"
+                              className="absolute inset-0 pointer-events-none"
+                              style={{
+                                backgroundColor: 'var(--orb-chat-wallpaper-scrim, #000000)',
+                                opacity: Math.min(
+                                  0.85,
+                                  Math.max(0, (settings.appearance.chatWallpaperDim ?? 35) / 100)
+                                ),
+                              }}
+                            />
+                          )}
+
+                          {/* Mini channel header */}
+                          <div
+                            className="relative z-10 px-3.5 py-2 border-b border-[var(--orb-divider)] flex items-center justify-between gap-2 backdrop-blur-xs"
+                            style={{ background: 'var(--orb-chat-header-bg)' }}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-xs font-bold text-[var(--orb-accent-text)]">
+                                #
+                              </span>
+                              <span className="text-xs font-semibold text-[var(--orb-text-primary)] truncate">
+                                tasarım-stüdyo
+                              </span>
+                            </div>
+                            <span className="text-[11px] text-[var(--orb-text-muted)] tabular-nums shrink-0">
+                              {ORBIT_MESSAGE_DENSITIES.find((d) => d.id === activeDensity)?.label}
+                            </span>
+                          </div>
+
+                          {/* Mini chat messages */}
+                          <div className="relative z-10 px-3.5 py-3">
+                            <div
+                              className="flex items-start gap-2.5"
+                              style={{ paddingBlock: 'var(--orb-msg-pad-y, 6px)' }}
+                            >
+                              <div className="w-7 h-7 rounded-full bg-gradient-to-br from-indigo-500 to-cyan-500 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                                E
+                              </div>
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-xs font-bold text-[var(--orb-text-primary)]">
+                                    Elif
+                                  </span>
+                                  <span className="text-[10px] text-[var(--orb-text-muted)] tabular-nums">
+                                    14:28
+                                  </span>
+                                </div>
+                                <div
+                                  className={
+                                    isBubbleMode
+                                      ? 'inline-block max-w-[92%] px-3 py-1.5 border text-xs shadow-[var(--orb-shadow-1)]'
+                                      : 'text-xs text-[var(--orb-text-primary)]'
+                                  }
+                                  style={
+                                    isBubbleMode
+                                      ? {
+                                          borderRadius: 'var(--orb-chat-bubble-radius, 14px)',
+                                          background: 'var(--orb-chat-bubble-other-bg)',
+                                          color: 'var(--orb-chat-bubble-other-text)',
+                                          borderColor: 'var(--orb-chat-bubble-other-border)',
+                                        }
+                                      : undefined
+                                  }
+                                >
+                                  Yeni tema, duvar kâğıdı ve tipografi dengesi çok temiz görünüyor!
+                                </div>
+                              </div>
+                            </div>
+
+                            <div
+                              className="flex items-start justify-end gap-2.5"
+                              style={{ paddingBlock: 'var(--orb-msg-pad-y, 6px)' }}
+                            >
+                              <div
+                                className={
+                                  isBubbleMode
+                                    ? 'max-w-[85%] px-3 py-1.5 border text-xs shadow-[var(--orb-shadow-1)]'
+                                    : 'max-w-[85%] px-3 py-1.5 text-xs bg-[var(--orb-accent-soft)] text-[var(--orb-text-primary)] rounded-[var(--orb-chat-bubble-radius,14px)]'
+                                }
+                                style={
+                                  isBubbleMode
+                                    ? {
+                                        borderRadius: 'var(--orb-chat-bubble-radius, 14px)',
+                                        background: 'var(--orb-chat-bubble-own-bg)',
+                                        color: 'var(--orb-chat-bubble-own-text)',
+                                        borderColor: 'var(--orb-chat-bubble-own-border)',
+                                      }
+                                    : undefined
+                                }
+                              >
+                                Okunabilirlik ve kontrast her iki ışık modunda da harika.
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* 1-Click Studio Appearance Presets */}
+                      {showSection('themes') && (
+                        <div className="space-y-2.5">
+                          <div className="px-1">
+                            <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
+                              Hazır Stüdyo Görünümleri
+                            </p>
+                            <p className="text-[11px] text-[var(--orb-text-subtle)]">
+                              Tema, duvar kâğıdı, yazı tipi ve balon stilini tek dokunuşla uygula.
+                            </p>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            {ORBIT_APPEARANCE_PRESETS.map((preset) => {
+                              const appThemeMeta =
+                                ORBIT_APP_THEMES.find((t) => t.id === preset.theme) ||
+                                ORBIT_APP_THEMES[0];
+                              const chatThemeMeta =
+                                ORBIT_CHAT_THEMES.find((t) => t.id === preset.chatTheme) ||
+                                ORBIT_CHAT_THEMES[0];
+                              const isPresetActive =
+                                !settings.appearance.sameAsDevice &&
+                                settings.appearance.theme === preset.theme &&
+                                settings.appearance.chatTheme === preset.chatTheme &&
+                                settings.appearance.chatWallpaper === preset.wallpaper &&
+                                !settings.appearance.chatWallpaperCustomUrl &&
+                                settings.appearance.fontFamily === preset.fontFamily &&
+                                settings.appearance.chatBubbleStyle === preset.chatBubbleStyle;
+
+                              return (
+                                <button
+                                  key={preset.id}
+                                  type="button"
+                                  onClick={() =>
+                                    void updateSettings((p) => ({
+                                      ...p,
+                                      appearance: {
+                                        ...p.appearance,
+                                        sameAsDevice: false,
+                                        theme: preset.theme,
+                                        chatTheme: preset.chatTheme,
+                                        chatWallpaper: preset.wallpaper,
+                                        chatWallpaperCustomUrl: '',
+                                        fontFamily: preset.fontFamily,
+                                        chatBubbleStyle: preset.chatBubbleStyle,
+                                        bubbleRadius: preset.bubbleRadius,
+                                        messageDensity: preset.messageDensity,
+                                      },
+                                    }))
+                                  }
+                                  className={`p-3 rounded-[var(--orb-radius-xl)] border text-left transition-colors cursor-pointer flex items-center justify-between gap-3 ${
+                                    isPresetActive
+                                      ? 'border-[var(--orb-accent)] bg-[var(--orb-accent-soft)]'
+                                      : 'border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)] hover:bg-[var(--orb-bg-hover)]'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    <div className="w-10 h-10 rounded-[var(--orb-radius-lg)] overflow-hidden border border-[var(--orb-border-subtle)] grid grid-cols-3 shrink-0">
+                                      <span style={{ backgroundColor: appThemeMeta.railHex }} />
+                                      <span style={{ background: chatThemeMeta.previewBg }} />
+                                      <span style={{ backgroundColor: chatThemeMeta.previewAccent }} />
+                                    </div>
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-bold text-[var(--orb-text-primary)] truncate">
+                                        {preset.label}
+                                      </p>
+                                      <p className="text-[11px] text-[var(--orb-text-muted)] truncate mt-0.5">
+                                        {preset.subtitle}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  {isPresetActive && (
+                                    <Icon icon={Check} size="xs" tone="accent" className="shrink-0" />
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* App Shell Theme */}
+                      {showSection('themes') && (
+                        <div className="space-y-3">
+                          <div className="px-1">
+                            <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
+                              Uygulama Teması
+                            </p>
+                            <p className="text-[11px] text-[var(--orb-text-subtle)]">
+                              Tüm arayüz yüzeylerini belirleyen koyu ve aydınlık paletler.
+                            </p>
+                          </div>
+
+                          <Card
+                            padding="none"
+                            surface="dock"
+                            className="overflow-hidden"
+                          >
+                            <Switch
+                              label="Cihaz Temasıyla Aynı"
+                              description="Sisteminin açık veya koyu moduna otomatik uyum sağla."
+                              checked={settings.appearance.sameAsDevice}
+                              onChange={(v) =>
+                                void updateSettings((p) => ({
+                                  ...p,
+                                  appearance: { ...p.appearance, sameAsDevice: v },
+                                }))
+                              }
+                            />
+                          </Card>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                            {ORBIT_APP_THEMES.map((themeItem) => {
+                              const selected =
+                                !settings.appearance.sameAsDevice &&
+                                settings.appearance.theme === themeItem.id;
+                              return (
+                                <button
+                                  key={themeItem.id}
+                                  type="button"
+                                  onClick={() =>
+                                    void updateSettings((p) => ({
+                                      ...p,
+                                      appearance: {
+                                        ...p.appearance,
+                                        sameAsDevice: false,
+                                        theme: themeItem.id as OrbitThemeMode,
+                                      },
+                                    }))
+                                  }
+                                  className={`p-2.5 rounded-[var(--orb-radius-xl)] border text-left transition-colors cursor-pointer space-y-2 ${
+                                    selected
+                                      ? 'border-[var(--orb-accent)] bg-[var(--orb-accent-soft)]'
+                                      : 'border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)] hover:bg-[var(--orb-bg-hover)]'
+                                  }`}
+                                >
+                                  {/* Miniature 3-Zone App Shell Preview */}
+                                  <div
+                                    className="h-12 rounded-[var(--orb-radius-md)] overflow-hidden border border-[var(--orb-border-subtle)] flex"
+                                    style={{ backgroundColor: themeItem.surfaceHex }}
+                                  >
+                                    <div
+                                      className="w-3 shrink-0 flex flex-col items-center py-1.5 gap-1"
+                                      style={{ backgroundColor: themeItem.railHex }}
+                                    >
+                                      <span
+                                        className="w-1.5 h-1.5 rounded-full"
+                                        style={{ backgroundColor: themeItem.accentHex }}
+                                      />
+                                      <span
+                                        className="w-1.5 h-1.5 rounded-full opacity-40"
+                                        style={{ backgroundColor: themeItem.textHex }}
+                                      />
+                                    </div>
+                                    <div
+                                      className="w-7 shrink-0 p-1.5 space-y-1"
+                                      style={{ backgroundColor: themeItem.sidebarHex }}
+                                    >
+                                      <span
+                                        className="block h-1 rounded-full opacity-55"
+                                        style={{ backgroundColor: themeItem.textHex }}
+                                      />
+                                      <span
+                                        className="block h-1 w-3/4 rounded-full opacity-35"
+                                        style={{ backgroundColor: themeItem.textHex }}
+                                      />
+                                    </div>
+                                    <div className="flex-1 p-2 flex flex-col justify-between">
+                                      <span
+                                        className="block h-1.5 w-3/4 rounded-full opacity-75"
+                                        style={{ backgroundColor: themeItem.textHex }}
+                                      />
+                                      <span
+                                        className="block h-2 w-1/2 rounded-sm self-end"
+                                        style={{ backgroundColor: themeItem.accentHex }}
+                                      />
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-bold text-[var(--orb-text-primary)] truncate">
+                                        {themeItem.label}
+                                      </p>
+                                      <p className="text-[11px] text-[var(--orb-text-muted)] truncate">
+                                        {themeItem.subtitle}
+                                      </p>
+                                    </div>
+                                    {selected && (
+                                      <Icon
+                                        icon={Check}
+                                        size="xs"
+                                        tone="accent"
+                                        className="shrink-0 mt-0.5"
+                                      />
+                                    )}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Custom Chat Themes */}
+                      {showSection('themes') && (
+                        <div className="space-y-2.5">
+                          <div className="px-1">
+                            <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
+                              Özel Sohbet Atmosferi
+                            </p>
+                            <p className="text-[11px] text-[var(--orb-text-subtle)]">
+                              Kanal ve DM sahnelerinin arka plan derinliğini özelleştir.
+                            </p>
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                            {ORBIT_CHAT_THEMES.map((themeItem) => {
+                              const selected =
+                                (settings.appearance.chatTheme || 'default') === themeItem.id;
+                              return (
+                                <button
+                                  key={themeItem.id}
+                                  type="button"
+                                  onClick={() =>
+                                    void updateSettings((p) => ({
+                                      ...p,
+                                      appearance: {
+                                        ...p.appearance,
+                                        chatTheme: themeItem.id as OrbitChatThemeId,
+                                      },
+                                    }))
+                                  }
+                                  className={`p-2.5 rounded-[var(--orb-radius-xl)] border text-left transition-colors cursor-pointer space-y-2 ${
+                                    selected
+                                      ? 'border-[var(--orb-accent)] bg-[var(--orb-accent-soft)]'
+                                      : 'border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)] hover:bg-[var(--orb-bg-hover)]'
+                                  }`}
+                                >
+                                  <div
+                                    className="h-9 rounded-[var(--orb-radius-md)] border border-white/10 p-1.5 flex flex-col justify-between"
+                                    style={{ background: themeItem.previewBg }}
+                                  >
+                                    <span className="h-1.5 w-3/5 rounded-full bg-white/25" />
+                                    <span
+                                      className="h-1.5 w-1/2 rounded-full self-end"
+                                      style={{ backgroundColor: themeItem.previewAccent }}
+                                    />
+                                  </div>
+                                  <div className="flex items-start justify-between gap-1.5">
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-bold text-[var(--orb-text-primary)] truncate">
+                                        {themeItem.label}
+                                      </p>
+                                      <p className="text-[11px] text-[var(--orb-text-muted)] truncate">
+                                        {themeItem.subtitle}
+                                      </p>
+                                    </div>
+                                    {selected && (
+                                      <Icon
+                                        icon={Check}
+                                        size="xs"
+                                        tone="accent"
+                                        className="shrink-0 mt-0.5"
+                                      />
+                                    )}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Chat Wallpapers */}
+                      {showSection('wallpaper') && (
+                        <div className="space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                            <div>
+                              <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
+                                Sohbet Duvar Kâğıdı
+                              </p>
+                              <p className="text-[11px] text-[var(--orb-text-subtle)]">
+                                Vektör desen seç veya cihazından yüksek çözünürlüklü görsel yükle.
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                ref={wallpaperInputRef}
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp"
+                                className="hidden"
+                                onChange={(e) => {
+                                  const picked = e.target.files?.[0];
+                                  e.target.value = '';
+                                  if (!picked) return;
+                                  setWallpaperError(null);
+                                  setWallpaperUploading(true);
+                                  void compressWallpaperFileToDataUrl(picked)
+                                    .then((dataUrl) =>
+                                      updateSettings((p) => ({
+                                        ...p,
+                                        appearance: {
+                                          ...p.appearance,
+                                          chatWallpaper: 'none',
+                                          chatWallpaperCustomUrl: dataUrl,
+                                        },
+                                      }))
+                                    )
+                                    .catch((err) => {
+                                      setWallpaperError(
+                                        err instanceof Error
+                                          ? err.message
+                                          : 'Duvar kâğıdı yüklenemedi.'
+                                      );
+                                    })
+                                    .finally(() => setWallpaperUploading(false));
+                                }}
+                              />
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                loading={wallpaperUploading}
+                                onClick={() => wallpaperInputRef.current?.click()}
+                              >
+                                {wallpaperUploading ? 'Hazırlanıyor...' : 'Görsel Yükle'}
+                              </Button>
+                              {settings.appearance.chatWallpaperCustomUrl && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  leftIcon={Trash2}
+                                  className="text-[var(--orb-danger-text)]"
+                                  onClick={() =>
+                                    void updateSettings((p) => ({
+                                      ...p,
+                                      appearance: { ...p.appearance, chatWallpaperCustomUrl: '' },
+                                    }))
+                                  }
+                                >
+                                  Kaldır
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+
+                          {wallpaperError && (
+                            <div
+                              role="alert"
+                              className="rounded-[var(--orb-radius-md)] border border-[var(--orb-danger)] bg-[var(--orb-danger-soft)] px-3 py-2 text-xs text-[var(--orb-danger-text)]"
+                            >
+                              {wallpaperError}
+                            </div>
+                          )}
+
+                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                            {ORBIT_CHAT_WALLPAPERS.map((wp) => {
+                              const selected =
+                                !settings.appearance.chatWallpaperCustomUrl &&
+                                (settings.appearance.chatWallpaper || 'none') === wp.id;
+                              return (
+                                <button
+                                  key={wp.id}
+                                  type="button"
+                                  onClick={() =>
+                                    void updateSettings((p) => ({
+                                      ...p,
+                                      appearance: {
+                                        ...p.appearance,
+                                        chatWallpaper: wp.id as OrbitChatWallpaperId,
+                                        chatWallpaperCustomUrl: '',
+                                      },
+                                    }))
+                                  }
+                                  className={`p-2 rounded-[var(--orb-radius-xl)] border text-left transition-colors cursor-pointer space-y-2 ${
+                                    selected
+                                      ? 'border-[var(--orb-accent)] bg-[var(--orb-accent-soft)]'
+                                      : 'border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)] hover:bg-[var(--orb-bg-hover)]'
+                                  }`}
+                                >
+                                  <div
+                                    className={`h-11 rounded-[var(--orb-radius-md)] border border-[var(--orb-border-subtle)] overflow-hidden relative ${
+                                      wp.id !== 'none' ? `orbit-wp-${wp.id}` : ''
+                                    }`}
+                                    style={{ backgroundColor: 'var(--orb-chat-bg)' }}
+                                  />
+                                  <div className="flex items-start justify-between gap-1.5 px-0.5">
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-bold text-[var(--orb-text-primary)] truncate">
+                                        {wp.label}
+                                      </p>
+                                      <p className="text-[11px] text-[var(--orb-text-muted)] truncate">
+                                        {wp.subtitle}
+                                      </p>
+                                    </div>
+                                    {selected && (
+                                      <Icon
+                                        icon={Check}
+                                        size="xs"
+                                        tone="accent"
+                                        className="shrink-0 mt-0.5"
+                                      />
+                                    )}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {hasWallpaper && (
+                            <Card padding="md" surface="dock" className="space-y-4">
+                              <Slider
+                                label="Arka Plan Örtücülüğü (Okunabilirlik)"
+                                min={0}
+                                max={85}
+                                value={settings.appearance.chatWallpaperDim ?? 35}
+                                valueSuffix="%"
+                                onChange={(v) =>
+                                  void updateSettings((p) => ({
+                                    ...p,
+                                    appearance: { ...p.appearance, chatWallpaperDim: v },
+                                  }))
+                                }
+                              />
+                              <Slider
+                                label="Arka Plan Bulanıklığı"
+                                min={0}
+                                max={16}
+                                value={wallpaperBlurPx}
+                                valueSuffix=" px"
+                                onChange={(v) =>
+                                  void updateSettings((p) => ({
+                                    ...p,
+                                    appearance: { ...p.appearance, chatWallpaperBlur: v },
+                                  }))
+                                }
+                              />
+                            </Card>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Custom Font Families, Chat Bubbles & Corner Geometry */}
+                      {showSection('typography') && (
+                        <div className="space-y-5">
+                          <div className="space-y-2.5">
+                            <div className="px-1">
+                              <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
+                                Yazı Tipi Ailesi
+                              </p>
+                              <p className="text-[11px] text-[var(--orb-text-subtle)]">
+                                Mesaj okunabilirliğini ve arayüz karakterini şekillendir.
+                              </p>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              {ORBIT_FONT_FAMILIES.map((ff) => {
+                                const selected =
+                                  (settings.appearance.fontFamily || 'jakarta') === ff.id;
+                                return (
+                                  <button
+                                    key={ff.id}
+                                    type="button"
+                                    onClick={() =>
+                                      void updateSettings((p) => ({
+                                        ...p,
+                                        appearance: {
+                                          ...p.appearance,
+                                          fontFamily: ff.id as OrbitFontFamilyId,
+                                        },
+                                      }))
+                                    }
+                                    className={`min-h-[60px] px-3.5 py-2.5 rounded-[var(--orb-radius-xl)] border flex items-center justify-between gap-2 text-left transition-colors cursor-pointer ${
+                                      selected
+                                        ? 'border-[var(--orb-accent)] bg-[var(--orb-accent-soft)]'
+                                        : 'border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)] hover:bg-[var(--orb-bg-hover)]'
+                                    }`}
+                                  >
+                                    <div className="min-w-0">
+                                      <p
+                                        className="text-sm font-bold text-[var(--orb-text-primary)] truncate"
+                                        style={{ fontFamily: ff.previewFont }}
+                                      >
+                                        {ff.label}
+                                      </p>
+                                      <p
+                                        className="text-[11px] text-[var(--orb-text-muted)] truncate"
+                                        style={{ fontFamily: ff.previewFont }}
+                                      >
+                                        Aa Bb Çç 0123 · {ff.subtitle}
+                                      </p>
+                                    </div>
+                                    {selected && (
+                                      <Icon
+                                        icon={Check}
+                                        size="xs"
+                                        tone="accent"
+                                        className="shrink-0"
+                                      />
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div className="space-y-2.5">
+                            <div className="px-1">
+                              <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
+                                Sohbet Balonu Rengi ve Stili
+                              </p>
+                              <p className="text-[11px] text-[var(--orb-text-subtle)]">
+                                Mesaj kutularının vurgusunu ve yüzey stilini belirle.
+                              </p>
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                              {ORBIT_CHAT_BUBBLE_STYLES.map((bs) => {
+                                const selected = activeBubbleStyle === bs.id;
+                                return (
+                                  <button
+                                    key={bs.id}
+                                    type="button"
+                                    onClick={() =>
+                                      void updateSettings((p) => ({
+                                        ...p,
+                                        appearance: {
+                                          ...p.appearance,
+                                          chatBubbleStyle: bs.id as OrbitChatBubbleStyleId,
+                                        },
+                                      }))
+                                    }
+                                    className={`p-2.5 rounded-[var(--orb-radius-xl)] border text-left transition-colors cursor-pointer space-y-1.5 ${
+                                      selected
+                                        ? 'border-[var(--orb-accent)] bg-[var(--orb-accent-soft)]'
+                                        : 'border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)] hover:bg-[var(--orb-bg-hover)]'
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span
+                                        className={`px-2.5 py-1 text-[10px] font-semibold ${bs.previewBg}`}
+                                        style={{
+                                          borderRadius: 'var(--orb-chat-bubble-radius, 12px)',
+                                        }}
+                                      >
+                                        Selam!
+                                      </span>
+                                      {selected && <Icon icon={Check} size="xs" tone="accent" />}
+                                    </div>
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-bold text-[var(--orb-text-primary)] truncate">
+                                        {bs.label}
+                                      </p>
+                                      <p className="text-[11px] text-[var(--orb-text-muted)] truncate">
+                                        {bs.subtitle}
+                                      </p>
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div className="space-y-2.5">
+                            <p className="px-1 text-xs font-semibold text-[var(--orb-text-muted)]">
+                              Balon Köşe Yuvarlaklığı
+                            </p>
+                            <div className="grid grid-cols-3 gap-2">
+                              {ORBIT_BUBBLE_RADII.map((rad) => {
+                                const selected = activeRadius === rad.id;
+                                return (
+                                  <button
+                                    key={rad.id}
+                                    type="button"
+                                    onClick={() =>
+                                      void updateSettings((p) => ({
+                                        ...p,
+                                        appearance: {
+                                          ...p.appearance,
+                                          bubbleRadius: rad.id as OrbitBubbleRadius,
+                                        },
+                                      }))
+                                    }
+                                    className={`p-3 rounded-[var(--orb-radius-xl)] border text-left transition-colors cursor-pointer space-y-2 ${
+                                      selected
+                                        ? 'border-[var(--orb-accent)] bg-[var(--orb-accent-soft)]'
+                                        : 'border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)] hover:bg-[var(--orb-bg-hover)]'
+                                    }`}
+                                  >
+                                    <div
+                                      className="h-5 w-12 bg-[var(--orb-accent)]/75 border border-[var(--orb-accent)]"
+                                      style={{ borderRadius: `${rad.radiusPx}px` }}
+                                    />
+                                    <div className="flex items-center justify-between gap-1">
+                                      <span className="text-xs font-bold text-[var(--orb-text-primary)]">
+                                        {rad.label}
+                                      </span>
+                                      <span className="text-[11px] text-[var(--orb-text-muted)] tabular-nums">
+                                        {rad.radiusPx}px
+                                      </span>
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Message Density & List Preferences */}
+                      {showSection('layout') && (
+                        <div className="space-y-5">
+                          <div className="space-y-2.5">
+                            <div className="px-1">
+                              <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
+                                Mesaj Yoğunluğu
+                              </p>
+                              <p className="text-[11px] text-[var(--orb-text-subtle)]">
+                                Mesaj satırları arasındaki dikey boşluğu ayarla.
+                              </p>
+                            </div>
+                            <div className="grid grid-cols-3 gap-2">
+                              {ORBIT_MESSAGE_DENSITIES.map((den) => {
+                                const selected = activeDensity === den.id;
+                                const gapClass =
+                                  den.id === 'comfortable'
+                                    ? 'gap-2'
+                                    : den.id === 'cozy'
+                                      ? 'gap-1'
+                                      : 'gap-0.5';
+                                return (
+                                  <button
+                                    key={den.id}
+                                    type="button"
+                                    onClick={() =>
+                                      void updateSettings((p) => ({
+                                        ...p,
+                                        appearance: {
+                                          ...p.appearance,
+                                          messageDensity: den.id as OrbitMessageDensity,
+                                        },
+                                      }))
+                                    }
+                                    className={`p-3 rounded-[var(--orb-radius-xl)] border text-left transition-colors cursor-pointer space-y-2 ${
+                                      selected
+                                        ? 'border-[var(--orb-accent)] bg-[var(--orb-accent-soft)]'
+                                        : 'border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)] hover:bg-[var(--orb-bg-hover)]'
+                                    }`}
+                                  >
+                                    <div className={`flex flex-col ${gapClass} py-0.5`}>
+                                      <span className="h-1.5 w-4/5 rounded-full bg-[var(--orb-text-muted)]/60" />
+                                      <span className="h-1.5 w-3/5 rounded-full bg-[var(--orb-text-muted)]/40" />
+                                      <span className="h-1.5 w-2/3 rounded-full bg-[var(--orb-text-muted)]/40" />
+                                    </div>
+                                    <div>
+                                      <p className="text-xs font-bold text-[var(--orb-text-primary)]">
+                                        {den.label}
+                                      </p>
+                                      <p className="text-[11px] text-[var(--orb-text-muted)] truncate">
+                                        {den.subtitle}
+                                      </p>
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <RadioGroup
+                            label="DM Listesi Mesaj Ön İzlemeleri"
+                            value={settings.appearance.dmPreviewMode}
+                            onChange={(v) =>
+                              void updateSettings((p) => ({
+                                ...p,
+                                appearance: {
+                                  ...p.appearance,
+                                  dmPreviewMode: v as typeof p.appearance.dmPreviewMode,
+                                },
+                              }))
+                            }
+                            options={[
+                              { value: 'all', label: 'Bütün Mesajlar' },
+                              { value: 'unread', label: "Yalnızca Okunmamış DM'ler" },
+                              { value: 'none', label: 'Yok' },
+                            ]}
+                          />
+
+                          <Card
+                            padding="none"
+                            surface="dock"
+                            className="divide-y divide-[var(--orb-divider)] overflow-hidden"
+                          >
+                            <Switch
+                              label="Favoriler sunucusunu göster"
+                              description="En üstte hızlı erişim için yıldızlı kanallar sunucusunu listele."
+                              checked={settings.appearance.showFavoritesServer}
+                              onChange={(v) =>
+                                void updateSettings((p) => ({
+                                  ...p,
+                                  appearance: { ...p.appearance, showFavoritesServer: v },
+                                }))
+                              }
+                            />
+                            <Switch
+                              label="DM Listesi Etkinlik Kartları"
+                              description="Doğrudan mesajlar kenar çubuğunda arkadaş etkinlik durumlarını göster."
+                              checked={settings.appearance.showDmActivityCards}
+                              onChange={(v) =>
+                                void updateSettings((p) => ({
+                                  ...p,
+                                  appearance: { ...p.appearance, showDmActivityCards: v },
+                                }))
+                              }
+                            />
+                          </Card>
+                        </div>
+                      )}
                     </div>
-
-                    <RadioGroup
-                      label="DM Listesi Mesaj Ön İzlemeleri"
-                      value={settings.appearance.dmPreviewMode}
-                      onChange={(v) =>
-                        void updateSettings((p) => ({
-                          ...p,
-                          appearance: {
-                            ...p.appearance,
-                            dmPreviewMode: v as typeof p.appearance.dmPreviewMode,
-                          },
-                        }))
-                      }
-                      options={[
-                        { value: 'all', label: 'Bütün Mesajlar' },
-                        { value: 'unread', label: "Yalnızca Okunmamış DM'ler" },
-                        { value: 'none', label: 'Yok' },
-                      ]}
-                    />
-
-                    <Card padding="none" surface="dock" className="divide-y divide-[var(--orb-divider)] overflow-hidden">
-                      <Switch
-                        label="Otomatik tamamlama sonuçlarında oyunları göster"
-                        checked={settings.appearance.showGamesInAutocomplete}
-                        onChange={(v) =>
-                          void updateSettings((p) => ({
-                            ...p,
-                            appearance: { ...p.appearance, showGamesInAutocomplete: v },
-                          }))
-                        }
-                      />
-                      <Switch
-                        label="Favoriler sunucusunu göster"
-                        checked={settings.appearance.showFavoritesServer}
-                        onChange={(v) =>
-                          void updateSettings((p) => ({
-                            ...p,
-                            appearance: { ...p.appearance, showFavoritesServer: v },
-                          }))
-                        }
-                      />
-                      <Switch
-                        label="DM Listesi Etkinlik Kartları"
-                        checked={settings.appearance.showDmActivityCards}
-                        onChange={(v) =>
-                          void updateSettings((p) => ({
-                            ...p,
-                            appearance: { ...p.appearance, showDmActivityCards: v },
-                          }))
-                        }
-                      />
-                    </Card>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {page === 'chat' && (
                   <div className="space-y-5">
@@ -2298,6 +3239,49 @@ export function SettingsModal({
                         Kataloğu Aç
                       </Button>
                     </Card>
+
+                    <Card padding="md" surface="dock" className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-sm font-semibold text-[var(--orb-text-primary)]">
+                          Merkezi Sunucu ve Entegrasyon Durumu
+                        </p>
+                        <Badge tone={systemCapabilities?.ok ? 'success' : 'warning'} size="sm">
+                          {capabilitiesLoading
+                            ? 'Kontrol ediliyor...'
+                            : systemCapabilities?.ok
+                              ? 'Bağlı'
+                              : 'Yerel Mod'}
+                        </Badge>
+                      </div>
+                      {systemCapabilities && (
+                        <div className="grid grid-cols-2 gap-2 text-xs">
+                          <div className="orbit-surface rounded-[var(--orb-radius-md)] p-2">
+                            <p className="text-[11px] text-[var(--orb-text-muted)]">WebRTC ICE Sunucuları</p>
+                            <p className="font-semibold text-[var(--orb-text-primary)]">
+                              {systemCapabilities.iceServers.length} yapılandırıldı
+                            </p>
+                          </div>
+                          <div className="orbit-surface rounded-[var(--orb-radius-md)] p-2">
+                            <p className="text-[11px] text-[var(--orb-text-muted)]">Push / VAPID</p>
+                            <p className="font-semibold text-[var(--orb-text-primary)]">
+                              {systemCapabilities.pushVapidConfigured ? 'Aktif' : 'Tarayıcı Bildirimi'}
+                            </p>
+                          </div>
+                          <div className="orbit-surface rounded-[var(--orb-radius-md)] p-2">
+                            <p className="text-[11px] text-[var(--orb-text-muted)]">GIF Servisi</p>
+                            <p className="font-semibold text-[var(--orb-text-primary)]">
+                              {systemCapabilities.klipyConfigured ? 'Klipy API' : 'Yerleşik Katalog'}
+                            </p>
+                          </div>
+                          <div className="orbit-surface rounded-[var(--orb-radius-md)] p-2">
+                            <p className="text-[11px] text-[var(--orb-text-muted)]">SMTP E-posta</p>
+                            <p className="font-semibold text-[var(--orb-text-primary)]">
+                              {systemCapabilities.smtpConfigured ? 'Yapılandırıldı' : 'Simülasyon / Kapalı'}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+                    </Card>
                   </div>
                 )}
 
@@ -2329,16 +3313,27 @@ export function SettingsModal({
                 )}
 
                 {page === 'language' && (
-                  <RadioGroup
-                    value={settings.language}
-                    onChange={(v) =>
-                      void updateSettings((p) => ({ ...p, language: v as 'tr' | 'en' }))
-                    }
-                    options={[
-                      { value: 'tr', label: 'Türkçe (Türkiye)' },
-                      { value: 'en', label: 'English (Beta Preview)' },
-                    ]}
-                  />
+                  <div className="space-y-3">
+                    <RadioGroup
+                      label="Uygulama ve Belge Dili"
+                      value={settings.language}
+                      onChange={(v) =>
+                        void updateSettings((p) => ({ ...p, language: v as 'tr' | 'en' }))
+                      }
+                      options={[
+                        {
+                          value: 'tr',
+                          label: 'Türkçe (Türkiye)',
+                          description: 'Tam arayüz ve tarih biçimi (lang="tr").',
+                        },
+                        {
+                          value: 'en',
+                          label: 'English',
+                          description: 'Sets document language to English (lang="en") and locale sync.',
+                        },
+                      ]}
+                    />
+                  </div>
                 )}
 
                 {page === 'browser' && (

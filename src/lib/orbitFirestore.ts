@@ -15,11 +15,13 @@ import {
   increment,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
+import { resolveOrbitApiUrl } from './orbitApi';
 import {
   createDefaultOrbitSettings,
   getServerTemplatePreset,
   type BetaFeedbackCategory,
   type ChannelPermissionOverride,
+  type DmParticipantMeta,
   type OrbitAttachmentType,
   type OrbitAuthProvider,
   type OrbitAvatarId,
@@ -33,6 +35,7 @@ import {
   type OrbitServerTemplateId,
   type OrbitThemeMode,
   type OrbitUserSettings,
+  type RtcRoomType,
   type SafetyReportCategory,
   type SafetyReportTargetType,
   type ServerInviteItem,
@@ -1779,6 +1782,156 @@ export async function createServerInviteWithOptions(input: {
   }
 }
 
+export async function fetchServerSnapshotMap(
+  serverIds: string[]
+): Promise<Record<string, OrbitServer>> {
+  const uniqueIds = Array.from(new Set(serverIds.filter(Boolean))).slice(0, 25);
+  if (uniqueIds.length === 0) return {};
+  const entries = await Promise.all(
+    uniqueIds.map(async (srvId) => {
+      try {
+        const snap = await getDoc(doc(db, 'servers', srvId));
+        if (!snap.exists()) return null;
+        return [srvId, snap.data() as OrbitServer] as const;
+      } catch {
+        return null;
+      }
+    })
+  );
+  const map: Record<string, OrbitServer> = {};
+  for (const entry of entries) {
+    if (entry) map[entry[0]] = entry[1];
+  }
+  return map;
+}
+
+export async function sendServerInviteViaDm(input: {
+  sender: UserPublicProfile;
+  recipient: UserPublicProfile;
+  server?: OrbitServer | null;
+  serverRef?: JoinedServerRef | null;
+  expiresInHours?: number;
+  maxUses?: number;
+  customNote?: string;
+  existingCode?: string;
+}): Promise<{ code: string; inviteUrl: string; expiresAtMs: number }> {
+  const srvId = input.server?.id || input.serverRef?.serverId || '';
+  if (!srvId) {
+    throw new Error('Sunucu bilgisi bulunamadı.');
+  }
+
+  let resolvedServer = input.server || null;
+  if (!resolvedServer) {
+    try {
+      const snap = await getDoc(doc(db, 'servers', srvId));
+      if (snap.exists()) {
+        resolvedServer = snap.data() as OrbitServer;
+      }
+    } catch {
+      resolvedServer = null;
+    }
+  }
+
+  const fallbackRef = input.serverRef;
+  const effectiveServer: OrbitServer = resolvedServer || {
+    id: srvId,
+    name: fallbackRef?.name || 'Orbit Sunucusu',
+    initials: fallbackRef?.initials || 'OR',
+    iconColor: fallbackRef?.iconColor || 'from-indigo-600 to-violet-700',
+    iconUrl: fallbackRef?.iconUrl,
+    bannerStyle: fallbackRef?.bannerStyle,
+    bannerUrl: fallbackRef?.bannerUrl,
+    template: fallbackRef?.template || 'community',
+    ownerUid: fallbackRef?.role === 'owner' ? input.sender.uid : '',
+    isDiscoverable: false,
+    isVerified: Boolean(fallbackRef?.isVerified),
+    boostLevel: 0,
+    memberCount: 1,
+    onlineCount: 1,
+    description: '',
+    inviteCode: '',
+  };
+
+  const hours = input.expiresInHours !== undefined ? input.expiresInHours : 168; // 7 gün
+  const maxUses = input.maxUses !== undefined ? input.maxUses : 0;
+  let expiresAtMs = hours > 0 ? Date.now() + hours * 3600 * 1000 : 0;
+  let inviteCode = input.existingCode?.trim() || '';
+
+  if (!inviteCode) {
+    const canWriteServerInvite =
+      effectiveServer.ownerUid === input.sender.uid ||
+      fallbackRef?.role === 'owner' ||
+      fallbackRef?.role === 'admin';
+
+    if (canWriteServerInvite) {
+      const created = await createServerInviteWithOptions({
+        server: effectiveServer,
+        createdBy: input.sender.uid,
+        expiresInHours: hours,
+        maxUses,
+      });
+      inviteCode = created.code;
+      expiresAtMs = created.expiresAtMs || 0;
+    } else {
+      // Standard members create a scoped public invite index entry (7-day default)
+      const generatedCode = `ORB${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+      const cleanIconUrl = sanitizeRuleSafeImageUrl(effectiveServer.iconUrl, 180000);
+      const cleanBannerUrl = sanitizeRuleSafeImageUrl(effectiveServer.bannerUrl, 220000);
+      try {
+        await setDoc(doc(db, 'invites', generatedCode), {
+          code: generatedCode,
+          serverId: effectiveServer.id,
+          serverName: effectiveServer.name.trim().slice(0, 48) || 'Orbit Sunucusu',
+          serverInitials: effectiveServer.initials.slice(0, 4) || 'OR',
+          iconColor: effectiveServer.iconColor,
+          ...(cleanIconUrl ? { iconUrl: cleanIconUrl } : {}),
+          ...(effectiveServer.bannerStyle
+            ? { bannerStyle: effectiveServer.bannerStyle.slice(0, 32) }
+            : {}),
+          ...(cleanBannerUrl ? { bannerUrl: cleanBannerUrl } : {}),
+          template: effectiveServer.template,
+          verified: Boolean(effectiveServer.isVerified),
+          onlineCount: Math.max(0, Math.round(effectiveServer.onlineCount || 0)),
+          memberCount: Math.max(1, Math.round(effectiveServer.memberCount || 1)),
+          expiresAtMs,
+          maxUses,
+          usesCount: 0,
+          createdBy: input.sender.uid,
+          createdAt: serverTimestamp(),
+        });
+        inviteCode = generatedCode;
+      } catch {
+        inviteCode = effectiveServer.inviteCode || 'ORBITRESMI';
+        expiresAtMs = 0;
+      }
+    }
+  }
+
+  const inviteUrl = `https://orbit.chat/davet/${inviteCode}`;
+  const threadId = await createOrGetDmThread(input.sender, input.recipient);
+  const cleanNote = input.customNote?.trim();
+  const expiryText =
+    hours === 168
+      ? 'Davet 7 gün içinde geçersiz olacak.'
+      : hours > 0
+        ? `Davet ${hours >= 24 ? `${Math.round(hours / 24)} gün` : `${hours} saat`} geçerlidir.`
+        : 'Süresiz sunucu daveti.';
+  const msgLines = [
+    `Seni **${effectiveServer.name}** sunucusuna davet ettim!`,
+    ...(cleanNote ? [cleanNote] : []),
+    `${inviteUrl} · _${expiryText}_`,
+  ];
+
+  await sendDmMessage({
+    threadId,
+    participantUids: [input.sender.uid, input.recipient.uid].sort(),
+    profile: input.sender,
+    content: msgLines.join('\n'),
+  });
+
+  return { code: inviteCode, inviteUrl, expiresAtMs };
+}
+
 export async function revokeServerInvite(serverId: string, code: string): Promise<void> {
   const batch = writeBatch(db);
   batch.delete(doc(db, 'invites', code));
@@ -3106,11 +3259,13 @@ export async function deleteDmMessage(threadId: string, messageId: string): Prom
 
 export async function saveUserBookmark(input: {
   ownerUid: string;
-  sourceType: 'channel' | 'dm';
+  sourceType: 'channel' | 'dm' | 'group';
   serverId?: string;
   channelId?: string;
   channelName?: string;
   threadId?: string;
+  groupId?: string;
+  groupName?: string;
   messageId: string;
   authorName: string;
   contentPreview: string;
@@ -3130,6 +3285,8 @@ export async function saveUserBookmark(input: {
   if (input.channelId) payload.channelId = input.channelId;
   if (input.channelName) payload.channelName = input.channelName.slice(0, 48);
   if (input.threadId) payload.threadId = input.threadId;
+  if (input.groupId) payload.groupId = input.groupId;
+  if (input.groupName) payload.groupName = input.groupName.slice(0, 48);
   try {
     await setDoc(doc(db, 'users', input.ownerUid, 'bookmarks', id), payload);
   } catch (error) {
@@ -3148,11 +3305,13 @@ export async function deleteUserBookmark(ownerUid: string, bookmarkId: string): 
 
 export async function createMessageReminder(input: {
   ownerUid: string;
-  sourceType: 'channel' | 'dm';
+  sourceType: 'channel' | 'dm' | 'group';
   serverId?: string;
   channelId?: string;
   channelName?: string;
   threadId?: string;
+  groupId?: string;
+  groupName?: string;
   messageId: string;
   authorName: string;
   contentPreview: string;
@@ -3179,6 +3338,8 @@ export async function createMessageReminder(input: {
   if (input.channelId) payload.channelId = input.channelId;
   if (input.channelName) payload.channelName = input.channelName.slice(0, 48);
   if (input.threadId) payload.threadId = input.threadId;
+  if (input.groupId) payload.groupId = input.groupId;
+  if (input.groupName) payload.groupName = input.groupName.slice(0, 48);
   try {
     await setDoc(doc(db, 'users', input.ownerUid, 'reminders', id), payload);
   } catch (error) {
@@ -3229,6 +3390,8 @@ export interface NotificationEmitDraft {
   serverName?: string;
   channelId?: string;
   channelName?: string;
+  groupId?: string;
+  groupName?: string;
   dmThreadId?: string;
   messageId?: string;
   emoji?: string;
@@ -3389,6 +3552,7 @@ export async function dispatchNotifications(
     const targetUrl = buildNotificationTargetUrl({
       type: draft.type,
       dmThreadId: draft.dmThreadId,
+      groupId: draft.groupId,
       serverId: draft.serverId,
       channelId: draft.channelId,
       messageId: draft.messageId,
@@ -3430,6 +3594,8 @@ export async function dispatchNotifications(
       if (draft.serverName) docPayload.serverName = draft.serverName.trim().slice(0, 48);
       if (draft.channelId) docPayload.channelId = sanitizeNotificationIdFragment(draft.channelId, 120);
       if (draft.channelName) docPayload.channelName = draft.channelName.trim().slice(0, 48);
+      if (draft.groupId) docPayload.groupId = sanitizeNotificationIdFragment(draft.groupId, 120);
+      if (draft.groupName) docPayload.groupName = draft.groupName.trim().slice(0, 48);
       if (draft.dmThreadId) docPayload.dmThreadId = sanitizeNotificationIdFragment(draft.dmThreadId, 120);
       if (draft.messageId) docPayload.messageId = sanitizeNotificationIdFragment(draft.messageId, 120);
       if (draft.emoji) docPayload.emoji = draft.emoji.trim().slice(0, 32);
@@ -3467,6 +3633,7 @@ export async function dispatchNotifications(
         item.targetUrl,
         item.draft.serverId || '',
         item.draft.channelId || '',
+        item.draft.groupId || '',
         item.draft.dmThreadId || '',
         item.draft.messageId || '',
       ].join('|');
@@ -3493,7 +3660,7 @@ export async function dispatchNotifications(
 
     await Promise.allSettled(
       Array.from(pushGroups.values()).map((grp) =>
-        fetch('/api/notifications/push', {
+        fetch(resolveOrbitApiUrl('/api/notifications/push'), {
           method: 'POST',
           keepalive: true,
           headers: {
@@ -3519,15 +3686,19 @@ export async function notifyMessageReaction(input: {
   serverName?: string;
   channelId?: string;
   channelName?: string;
+  groupId?: string;
+  groupName?: string;
   dmThreadId?: string;
 }): Promise<void> {
   if (!input.recipientUid || input.recipientUid === input.sender.uid) return;
   const cleanPreview = (input.messagePreview || 'Mesaj').trim().slice(0, 90);
-  const locationPrefix = input.dmThreadId
-    ? 'Direkt Mesaj'
-    : input.channelName
-      ? `#${input.channelName}`
-      : 'Kanal';
+  const locationPrefix = input.groupName
+    ? `Grup: ${input.groupName}`
+    : input.dmThreadId
+      ? 'Direkt Mesaj'
+      : input.channelName
+        ? `#${input.channelName}`
+        : 'Kanal';
   await dispatchNotifications(input.sender, [
     {
       recipientUid: input.recipientUid,
@@ -3539,6 +3710,8 @@ export async function notifyMessageReaction(input: {
       serverName: input.serverName,
       channelId: input.channelId,
       channelName: input.channelName,
+      groupId: input.groupId,
+      groupName: input.groupName,
       dmThreadId: input.dmThreadId,
       messageId: input.messageId,
       emoji: input.emoji,
@@ -3589,6 +3762,8 @@ export async function sendVoiceCallNotification(input: {
   sender: UserPublicProfile;
   recipientUid: string;
   dmThreadId?: string;
+  groupId?: string;
+  groupName?: string;
   serverId?: string;
   serverName?: string;
   channelId?: string;
@@ -3597,9 +3772,11 @@ export async function sendVoiceCallNotification(input: {
 }): Promise<void> {
   if (!input.recipientUid || input.recipientUid === input.sender.uid) return;
   const callKind = input.isVideo ? 'Görüntülü Arama' : 'Sesli Arama';
-  const body = input.dmThreadId
-    ? `${input.sender.displayName} seni doğrudan ${callKind.toLowerCase()} ile arıyor.`
-    : `${input.sender.displayName} seni ${input.channelName || 'ses kanalına'} davet ediyor.`;
+  const body = input.groupId
+    ? `${input.sender.displayName}, "${input.groupName || 'Grup Sohbeti'}" içinde ${callKind.toLowerCase()} başlattı.`
+    : input.dmThreadId
+      ? `${input.sender.displayName} seni doğrudan ${callKind.toLowerCase()} ile arıyor.`
+      : `${input.sender.displayName} seni ${input.channelName || 'ses kanalına'} davet ediyor.`;
   const timeWindow = String(Math.floor(Date.now() / 15_000));
   await dispatchNotifications(input.sender, [
     {
@@ -3608,7 +3785,7 @@ export async function sendVoiceCallNotification(input: {
       title: `${callKind} · ${input.sender.displayName}`,
       body,
       dedupeParts: [
-        input.dmThreadId || input.channelId || 'call',
+        input.groupId || input.dmThreadId || input.channelId || 'call',
         input.sender.uid,
         input.recipientUid,
         timeWindow,
@@ -3617,9 +3794,397 @@ export async function sendVoiceCallNotification(input: {
       serverName: input.serverName,
       channelId: input.channelId,
       channelName: input.channelName,
+      groupId: input.groupId,
+      groupName: input.groupName,
       dmThreadId: input.dmThreadId,
     },
   ]);
+}
+
+// ============================================================================
+// GROUP CHATS (#13)
+// ============================================================================
+
+function toParticipantMeta(profile: UserPublicProfile): DmParticipantMeta {
+  return {
+    uid: profile.uid,
+    username: profile.username,
+    displayName: resolveSafeMemberDisplayName(profile),
+    avatarId: profile.avatarId || 'eclipse',
+    customAvatarUrl: sanitizeRuleSafeImageUrl(profile.customAvatarUrl, 180000),
+    status: profile.status || 'online',
+    bannerStyle: profile.bannerStyle || 'nebula',
+    avatarFrame: profile.avatarFrame || 'orbit_pulse',
+  };
+}
+
+function buildGroupInitials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    return `${words[0][0] || 'G'}${words[1][0] || 'R'}`.toUpperCase().slice(0, 3);
+  }
+  return (name.trim().slice(0, 2) || 'GR').toUpperCase();
+}
+
+export async function createGroupChat(input: {
+  self: UserPublicProfile;
+  name: string;
+  members: UserPublicProfile[];
+  iconColor?: string;
+  photoUrl?: string;
+}): Promise<string> {
+  const groupId = `grp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  const cleanName = input.name.trim().slice(0, 48);
+  const allMembers = [input.self, ...input.members];
+  const uniqueMap = new Map<string, DmParticipantMeta>();
+  for (const m of allMembers) {
+    if (m.uid && !uniqueMap.has(m.uid) && uniqueMap.size < 25) {
+      uniqueMap.set(m.uid, toParticipantMeta(m));
+    }
+  }
+  const memberUids = Array.from(uniqueMap.keys());
+  if (memberUids.length < 2) {
+    throw new Error('Grup kurmak için en az 1 arkadaşınızı seçmelisiniz.');
+  }
+  const memberProfiles: Record<string, DmParticipantMeta> = {};
+  for (const [uid, meta] of uniqueMap.entries()) {
+    memberProfiles[uid] = meta;
+  }
+
+  const now = serverTimestamp();
+  const payload: Record<string, unknown> = {
+    id: groupId,
+    name: cleanName,
+    initials: buildGroupInitials(cleanName),
+    iconColor: (input.iconColor || 'from-indigo-600 to-violet-700').slice(0, 32),
+    photoUrl: sanitizeRuleSafeImageUrl(input.photoUrl, 180000),
+    ownerUid: input.self.uid,
+    memberUids,
+    memberProfiles,
+    lastMessage: `${input.self.displayName} grubu oluşturdu.`,
+    lastSenderUid: input.self.uid,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  try {
+    await setDoc(doc(db, 'groupChats', groupId), payload);
+    return groupId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `groupChats/${groupId}`);
+  }
+}
+
+export async function updateGroupChatInfo(input: {
+  groupId: string;
+  name: string;
+  photoUrl?: string;
+  iconColor?: string;
+}): Promise<void> {
+  const cleanName = input.name.trim().slice(0, 48);
+  const path = `groupChats/${input.groupId}`;
+  try {
+    await updateDoc(doc(db, 'groupChats', input.groupId), {
+      name: cleanName,
+      initials: buildGroupInitials(cleanName),
+      ...(input.photoUrl !== undefined
+        ? { photoUrl: sanitizeRuleSafeImageUrl(input.photoUrl, 180000) }
+        : {}),
+      ...(input.iconColor ? { iconColor: input.iconColor.slice(0, 32) } : {}),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function addGroupChatMembers(input: {
+  groupId: string;
+  currentMemberUids: string[];
+  currentProfiles: Record<string, DmParticipantMeta>;
+  newMembers: UserPublicProfile[];
+}): Promise<void> {
+  const nextProfiles: Record<string, DmParticipantMeta> = { ...input.currentProfiles };
+  const nextUids = new Set<string>(input.currentMemberUids);
+  for (const m of input.newMembers) {
+    if (!m.uid || nextUids.size >= 25) break;
+    nextUids.add(m.uid);
+    nextProfiles[m.uid] = toParticipantMeta(m);
+  }
+  const path = `groupChats/${input.groupId}`;
+  try {
+    await updateDoc(doc(db, 'groupChats', input.groupId), {
+      memberUids: Array.from(nextUids),
+      memberProfiles: nextProfiles,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeGroupChatMember(input: {
+  groupId: string;
+  currentMemberUids: string[];
+  currentProfiles: Record<string, DmParticipantMeta>;
+  targetUid: string;
+}): Promise<void> {
+  const nextUids = input.currentMemberUids.filter((id) => id !== input.targetUid);
+  const nextProfiles = { ...input.currentProfiles };
+  delete nextProfiles[input.targetUid];
+  const path = `groupChats/${input.groupId}`;
+  try {
+    await updateDoc(doc(db, 'groupChats', input.groupId), {
+      memberUids: nextUids,
+      memberProfiles: nextProfiles,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function leaveGroupChat(input: {
+  groupId: string;
+  currentMemberUids: string[];
+  currentProfiles: Record<string, DmParticipantMeta>;
+  selfUid: string;
+  ownerUid: string;
+}): Promise<void> {
+  const remainingUids = input.currentMemberUids.filter((id) => id !== input.selfUid);
+  const path = `groupChats/${input.groupId}`;
+  try {
+    if (remainingUids.length === 0) {
+      await deleteDoc(doc(db, 'groupChats', input.groupId));
+      return;
+    }
+    const nextProfiles = { ...input.currentProfiles };
+    delete nextProfiles[input.selfUid];
+    const nextOwnerUid = input.ownerUid === input.selfUid ? remainingUids[0] : input.ownerUid;
+    await updateDoc(doc(db, 'groupChats', input.groupId), {
+      memberUids: remainingUids,
+      memberProfiles: nextProfiles,
+      ownerUid: nextOwnerUid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function sendGroupMessage(input: {
+  groupId: string;
+  groupName: string;
+  memberUids: string[];
+  profile: UserPublicProfile;
+  content: string;
+  replyTargetId?: string;
+  replyPreview?: string;
+  forwardedFrom?: string;
+  isSpoiler?: boolean;
+  attachment?: MessageAttachmentInput;
+}): Promise<void> {
+  const msgId = `grm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const clean = input.content.trim().slice(0, 2000);
+  const now = serverTimestamp();
+  const batch = writeBatch(db);
+  const payload: Record<string, unknown> = {
+    id: msgId,
+    groupId: input.groupId,
+    memberUids: input.memberUids.slice(0, 25),
+    authorUid: input.profile.uid,
+    authorName: resolveSafeMemberDisplayName(input.profile),
+    authorUsername: input.profile.username,
+    authorAvatarId: input.profile.avatarId || 'eclipse',
+    content: clean,
+    isSpoiler: Boolean(input.isSpoiler),
+    reactions: {},
+    reactionUsers: {},
+    createdAt: now,
+  };
+  const customAvatar = sanitizeRuleSafeImageUrl(input.profile.customAvatarUrl, 180000);
+  if (customAvatar) {
+    payload.authorCustomAvatarUrl = customAvatar;
+  }
+  if (input.replyTargetId) payload.replyTargetId = input.replyTargetId.slice(0, 128);
+  if (input.replyPreview) payload.replyPreview = input.replyPreview.slice(0, 180);
+  if (input.forwardedFrom) payload.forwardedFrom = input.forwardedFrom.slice(0, 120);
+  if (input.attachment) {
+    payload.attachmentType = input.attachment.type;
+    payload.attachmentUrl = input.attachment.url.slice(0, 320000);
+    if (input.attachment.name) {
+      payload.attachmentName = input.attachment.name.trim().slice(0, 120);
+    }
+    if (typeof input.attachment.durationSec === 'number') {
+      payload.attachmentDurationSec = Math.max(0, Math.min(120, Math.round(input.attachment.durationSec)));
+    }
+    if (Array.isArray(input.attachment.waveform) && input.attachment.waveform.length > 0) {
+      payload.attachmentWaveform = input.attachment.waveform.slice(0, 48);
+    }
+  }
+
+  const preview = clean || buildAttachmentSummary(input.attachment) || 'Mesaj gönderdi';
+  batch.set(doc(db, 'groupChats', input.groupId, 'messages', msgId), payload);
+  batch.update(doc(db, 'groupChats', input.groupId), {
+    lastMessage: `${resolveSafeMemberDisplayName(input.profile)}: ${preview}`.slice(0, 220),
+    lastSenderUid: input.profile.uid,
+    updatedAt: now,
+  });
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `groupChats/${input.groupId}`);
+  }
+
+  const recipients = input.memberUids.filter((uid) => uid && uid !== input.profile.uid).slice(0, 25);
+  if (recipients.length > 0) {
+    const drafts: NotificationEmitDraft[] = recipients.map((recipientUid) => ({
+      recipientUid,
+      type: 'group_message',
+      title: `${input.groupName} · ${resolveSafeMemberDisplayName(input.profile)}`,
+      body: preview,
+      dedupeParts: [msgId, recipientUid],
+      groupId: input.groupId,
+      groupName: input.groupName,
+      messageId: msgId,
+    }));
+    void dispatchNotifications(input.profile, drafts);
+  }
+}
+
+export async function editGroupMessage(input: {
+  groupId: string;
+  messageId: string;
+  content: string;
+}): Promise<void> {
+  const path = `groupChats/${input.groupId}/messages/${input.messageId}`;
+  try {
+    await updateDoc(doc(db, 'groupChats', input.groupId, 'messages', input.messageId), {
+      content: input.content.trim().slice(0, 2000),
+      editedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteGroupMessage(groupId: string, messageId: string): Promise<void> {
+  const path = `groupChats/${groupId}/messages/${messageId}`;
+  try {
+    await deleteDoc(doc(db, 'groupChats', groupId, 'messages', messageId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function updateGroupMessageReactions(input: {
+  groupId: string;
+  messageId: string;
+  reactions: Record<string, number>;
+  reactionUsers?: Record<string, string[]>;
+}): Promise<void> {
+  const path = `groupChats/${input.groupId}/messages/${input.messageId}`;
+  try {
+    await updateDoc(doc(db, 'groupChats', input.groupId, 'messages', input.messageId), {
+      reactions: input.reactions,
+      ...(input.reactionUsers !== undefined ? { reactionUsers: input.reactionUsers } : {}),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+// ============================================================================
+// WEBRTC GROUP CALL & SCREEN SHARE SIGNALING (#14, #15)
+// ============================================================================
+
+export async function upsertRtcParticipant(input: {
+  roomId: string;
+  roomType: RtcRoomType;
+  serverId?: string;
+  channelId?: string;
+  groupId?: string;
+  dmThreadId?: string;
+  profile: UserPublicProfile;
+  muted: boolean;
+  deafened: boolean;
+  speaking: boolean;
+  screenSharing: boolean;
+  joinedAtMs: number;
+}): Promise<void> {
+  const roomRef = doc(db, 'rtcRooms', input.roomId);
+  const participantRef = doc(db, 'rtcRooms', input.roomId, 'participants', input.profile.uid);
+  const now = serverTimestamp();
+
+  const roomSnap = await getDoc(roomRef).catch(() => null);
+  if (!roomSnap || !roomSnap.exists()) {
+    const roomPayload: Record<string, unknown> = {
+      roomId: input.roomId,
+      roomType: input.roomType,
+      createdBy: input.profile.uid,
+      createdAt: now,
+      updatedAt: now,
+    };
+    if (input.serverId) roomPayload.serverId = input.serverId;
+    if (input.channelId) roomPayload.channelId = input.channelId;
+    if (input.groupId) roomPayload.groupId = input.groupId;
+    if (input.dmThreadId) roomPayload.dmThreadId = input.dmThreadId;
+    await setDoc(roomRef, roomPayload, { merge: true }).catch(() => undefined);
+  }
+
+  const participantPayload: Record<string, unknown> = {
+    uid: input.profile.uid,
+    roomId: input.roomId,
+    roomType: input.roomType,
+    displayName: resolveSafeMemberDisplayName(input.profile),
+    avatarId: input.profile.avatarId || 'eclipse',
+    customAvatarUrl: sanitizeRuleSafeImageUrl(input.profile.customAvatarUrl, 180000),
+    muted: input.muted,
+    deafened: input.deafened,
+    speaking: input.speaking,
+    screenSharing: input.screenSharing,
+    joinedAtMs: Math.max(0, Math.round(input.joinedAtMs)),
+    updatedAt: now,
+  };
+  if (input.serverId) participantPayload.serverId = input.serverId;
+  if (input.channelId) participantPayload.channelId = input.channelId;
+  if (input.groupId) participantPayload.groupId = input.groupId;
+  if (input.dmThreadId) participantPayload.dmThreadId = input.dmThreadId;
+
+  await setDoc(participantRef, participantPayload, { merge: true }).catch(() => undefined);
+}
+
+export async function removeRtcParticipant(roomId: string, uid: string): Promise<void> {
+  if (!roomId || !uid) return;
+  await deleteDoc(doc(db, 'rtcRooms', roomId, 'participants', uid)).catch(() => undefined);
+}
+
+export async function sendRtcSignal(input: {
+  roomId: string;
+  fromUid: string;
+  toUid: string;
+  type: 'offer' | 'answer' | 'ice' | 'bye';
+  sdp?: string;
+  candidate?: string;
+}): Promise<void> {
+  const signalId = `sig-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const payload: Record<string, unknown> = {
+    id: signalId,
+    roomId: input.roomId,
+    fromUid: input.fromUid,
+    toUid: input.toUid,
+    type: input.type,
+    createdAt: serverTimestamp(),
+  };
+  if (input.sdp) payload.sdp = input.sdp.slice(0, 65000);
+  if (input.candidate) payload.candidate = input.candidate.slice(0, 4096);
+  await setDoc(doc(db, 'rtcRooms', input.roomId, 'signals', signalId), payload).catch(() => undefined);
+}
+
+export async function deleteRtcSignal(roomId: string, signalId: string): Promise<void> {
+  if (!roomId || !signalId) return;
+  await deleteDoc(doc(db, 'rtcRooms', roomId, 'signals', signalId)).catch(() => undefined);
 }
 
 

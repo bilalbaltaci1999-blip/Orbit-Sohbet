@@ -173,10 +173,15 @@ html[data-orbit-theme="dark"] {
   --orb-shadow-3: 0 12px 28px -6px rgba(0, 0, 0, 0.46);
   --orb-shadow-4: 0 24px 48px -12px rgba(0, 0, 0, 0.62);
 
+  --orb-chat-wallpaper-scrim: #000000;
+  --orb-msg-pad-y: 6px;
+  --orb-msg-grouped-pad-y: 2px;
+  --orb-chat-bubble-radius: 14px;
+
   color-scheme: dark;
 }
 
-/* OLED / Gece Tema Yuvası (Aşama 1.2 Tema Motoru için hazır) */
+/* OLED / Gece Tema Yuvası */
 html[data-orbit-theme="midnight"] {
   --orb-bg-primary: var(--raw-neutral-900);
   --orb-bg-surface: var(--raw-neutral-850);
@@ -198,10 +203,97 @@ html[data-orbit-theme="midnight"] {
   --orb-input: var(--orb-bg-input);
   --orb-hover: var(--orb-bg-hover);
   --orb-active: var(--orb-bg-active);
+  --orb-chat-wallpaper-scrim: #000000;
   color-scheme: dark;
 }
 
-/* Açık Tema Yuvası (Aşama 1.2 Tema Motoru için hazır) */
+/* Nordik Arduvaz Tema Yuvası */
+html[data-orbit-theme="nordic_slate"] {
+  --orb-bg-primary: #141B25;
+  --orb-bg-surface: #1B2432;
+  --orb-bg-elevated: #202B3B;
+  --orb-bg-rail: #0D1219;
+  --orb-bg-sidebar: #141B25;
+  --orb-bg-dock: #111720;
+  --orb-bg-input: #283548;
+  --orb-bg-hover: rgba(148, 163, 184, 0.09);
+  --orb-bg-active: rgba(56, 189, 248, 0.16);
+  --orb-backdrop: rgba(7, 10, 16, 0.78);
+
+  --orb-bg: var(--orb-bg-elevated);
+  --orb-rail: var(--orb-bg-rail);
+  --orb-sidebar: var(--orb-bg-sidebar);
+  --orb-dock: var(--orb-bg-dock);
+  --orb-panel: var(--orb-bg-surface);
+  --orb-surface: var(--orb-bg-dock);
+  --orb-input: var(--orb-bg-input);
+  --orb-hover: var(--orb-bg-hover);
+  --orb-active: var(--orb-bg-active);
+
+  --orb-border-subtle: rgba(148, 163, 184, 0.14);
+  --orb-border-strong: #64748B;
+  --orb-border: var(--orb-border-subtle);
+  --orb-divider: rgba(148, 163, 184, 0.12);
+  --orb-focus-ring: #38BDF8;
+
+  --orb-text-primary: #E2E8F0;
+  --orb-text-muted: #94A3B8;
+  --orb-text-subtle: #64748B;
+  --orb-text: var(--orb-text-primary);
+
+  --orb-accent: #0284C7;
+  --orb-accent-hover: #0369A1;
+  --orb-accent-soft: rgba(56, 189, 248, 0.16);
+  --orb-accent-text: #7DD3FC;
+
+  --orb-chat-wallpaper-scrim: #000000;
+  color-scheme: dark;
+}
+
+/* Sıcak Espresso Tema Yuvası */
+html[data-orbit-theme="warm_espresso"] {
+  --orb-bg-primary: #1B1613;
+  --orb-bg-surface: #241E1A;
+  --orb-bg-elevated: #2A231E;
+  --orb-bg-rail: #13100E;
+  --orb-bg-sidebar: #1B1613;
+  --orb-bg-dock: #17120F;
+  --orb-bg-input: #342B25;
+  --orb-bg-hover: rgba(245, 239, 234, 0.06);
+  --orb-bg-active: rgba(245, 158, 11, 0.16);
+  --orb-backdrop: rgba(12, 9, 7, 0.78);
+
+  --orb-bg: var(--orb-bg-elevated);
+  --orb-rail: var(--orb-bg-rail);
+  --orb-sidebar: var(--orb-bg-sidebar);
+  --orb-dock: var(--orb-bg-dock);
+  --orb-panel: var(--orb-bg-surface);
+  --orb-surface: var(--orb-bg-dock);
+  --orb-input: var(--orb-bg-input);
+  --orb-hover: var(--orb-bg-hover);
+  --orb-active: var(--orb-bg-active);
+
+  --orb-border-subtle: rgba(245, 239, 234, 0.11);
+  --orb-border-strong: #8C7A6B;
+  --orb-border: var(--orb-border-subtle);
+  --orb-divider: rgba(245, 239, 234, 0.09);
+  --orb-focus-ring: #F59E0B;
+
+  --orb-text-primary: #F5EFEA;
+  --orb-text-muted: #B8A99A;
+  --orb-text-subtle: #9A8B7C;
+  --orb-text: var(--orb-text-primary);
+
+  --orb-accent: #B45309;
+  --orb-accent-hover: #92400E;
+  --orb-accent-soft: rgba(245, 158, 11, 0.16);
+  --orb-accent-text: #FCD34D;
+
+  --orb-chat-wallpaper-scrim: #000000;
+  color-scheme: dark;
+}
+
+/* Açık Tema Yuvası */
 html[data-orbit-theme="light"] {
   --orb-bg-primary: var(--raw-neutral-0);
   --orb-bg-surface: var(--raw-neutral-100);
@@ -248,6 +340,60 @@ html[data-orbit-theme="light"] {
   --orb-shadow-3: 0 12px 28px -6px rgba(11, 12, 14, 0.14);
   --orb-shadow-4: 0 24px 48px -12px rgba(11, 12, 14, 0.2);
 
+  --orb-chat-wallpaper-scrim: #FFFFFF;
+  color-scheme: light;
+}
+
+/* Yumuşak Keten Açık Tema Yuvası */
+html[data-orbit-theme="soft_linen"] {
+  --orb-bg-primary: #FAF7F2;
+  --orb-bg-surface: #EFEAE0;
+  --orb-bg-elevated: #FAF7F2;
+  --orb-bg-rail: #E6E0D4;
+  --orb-bg-sidebar: #EFEAE0;
+  --orb-bg-dock: #EAE3D5;
+  --orb-bg-input: #EAE3D5;
+  --orb-bg-hover: rgba(28, 25, 23, 0.05);
+  --orb-bg-active: rgba(180, 83, 9, 0.13);
+  --orb-backdrop: rgba(28, 25, 23, 0.45);
+
+  --orb-bg: var(--orb-bg-primary);
+  --orb-rail: var(--orb-bg-rail);
+  --orb-sidebar: var(--orb-bg-sidebar);
+  --orb-dock: var(--orb-bg-dock);
+  --orb-panel: var(--orb-bg-elevated);
+  --orb-surface: var(--orb-bg-surface);
+  --orb-input: var(--orb-bg-input);
+  --orb-hover: var(--orb-bg-hover);
+  --orb-active: var(--orb-bg-active);
+
+  --orb-border-subtle: rgba(28, 25, 23, 0.11);
+  --orb-border-strong: #78716C;
+  --orb-border: var(--orb-border-subtle);
+  --orb-divider: rgba(28, 25, 23, 0.1);
+  --orb-focus-ring: #B45309;
+
+  --orb-text-primary: #1C1917;
+  --orb-text-muted: #57534E;
+  --orb-text-subtle: #57534E;
+  --orb-text: var(--orb-text-primary);
+
+  --orb-accent: #B45309;
+  --orb-accent-hover: #92400E;
+  --orb-accent-soft: rgba(180, 83, 9, 0.12);
+  --orb-accent-text: #92400E;
+  --orb-success-text: var(--raw-green-700);
+  --orb-warning-text: var(--raw-amber-800);
+  --orb-danger-text: var(--raw-red-600);
+  --orb-info-text: var(--raw-blue-700);
+
+  --orb-shadow-0: none;
+  --orb-shadow-1: 0 1px 2px rgba(28, 25, 23, 0.06);
+  --orb-shadow-2: 0 6px 16px -4px rgba(28, 25, 23, 0.1);
+  --orb-shadow-3: 0 12px 28px -6px rgba(28, 25, 23, 0.14);
+  --orb-shadow-4: 0 24px 48px -12px rgba(28, 25, 23, 0.2);
+
+  --orb-chat-wallpaper-scrim: #FFFFFF;
   color-scheme: light;
 }
 
@@ -257,7 +403,8 @@ html[data-orbit-contrast="high"] {
   --orb-text-muted: var(--raw-neutral-300);
 }
 
-html[data-orbit-theme="light"][data-orbit-contrast="high"] {
+html[data-orbit-theme="light"][data-orbit-contrast="high"],
+html[data-orbit-theme="soft_linen"][data-orbit-contrast="high"] {
   --orb-border-subtle: rgba(6, 6, 7, 0.28);
   --orb-divider: rgba(6, 6, 7, 0.24);
   --orb-text-muted: var(--raw-neutral-700);
@@ -354,6 +501,406 @@ html[data-orbit-theme="light"][data-orbit-contrast="high"] {
 :where(button, a, input, textarea, select, [role="slider"], [role="switch"], [role="tab"], [role="menuitem"]):focus-visible {
   outline: var(--orb-border-thick) solid var(--orb-focus-ring);
   outline-offset: 2px;
+}
+
+/* ==========================================================================
+   ÖZEL YAZI TİPLERİ (#28) & MESAJ YOĞUNLUĞU / KÖŞE YUVARLAKLIĞI
+   ========================================================================== */
+html[data-orbit-font="jakarta"] {
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-display: "Outfit", "Plus Jakarta Sans", system-ui, sans-serif;
+}
+html[data-orbit-font="outfit"] {
+  --font-sans: "Outfit", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-display: "Outfit", "Plus Jakarta Sans", system-ui, sans-serif;
+}
+html[data-orbit-font="manrope"] {
+  --font-sans: "Manrope", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-display: "Manrope", "Outfit", system-ui, sans-serif;
+}
+html[data-orbit-font="dmsans"] {
+  --font-sans: "DM Sans", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-display: "DM Sans", "Outfit", system-ui, sans-serif;
+}
+html[data-orbit-font="inter"] {
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-display: "Inter", system-ui, sans-serif;
+}
+html[data-orbit-font="lora"] {
+  --font-sans: "Lora", Georgia, serif;
+  --font-display: "Lora", Georgia, serif;
+}
+html[data-orbit-font="mono"] {
+  --font-sans: "JetBrains Mono", ui-monospace, monospace;
+  --font-display: "JetBrains Mono", ui-monospace, monospace;
+}
+
+html[data-orbit-density="comfortable"] {
+  --orb-msg-pad-y: 10px;
+  --orb-msg-grouped-pad-y: 4px;
+}
+html[data-orbit-density="cozy"] {
+  --orb-msg-pad-y: 6px;
+  --orb-msg-grouped-pad-y: 2px;
+}
+html[data-orbit-density="compact"] {
+  --orb-msg-pad-y: 2px;
+  --orb-msg-grouped-pad-y: 1px;
+}
+
+html[data-orbit-radius="sharp"] {
+  --orb-chat-bubble-radius: 6px;
+}
+html[data-orbit-radius="rounded"] {
+  --orb-chat-bubble-radius: 14px;
+}
+html[data-orbit-radius="pill"] {
+  --orb-chat-bubble-radius: 20px;
+}
+
+/* ==========================================================================
+   KOYU / AÇIK TEMA UYUMLU GÖRÜNEN AD STİLLERİ (#29)
+   ========================================================================== */
+.orbit-name-style-aurora {
+  background-image: linear-gradient(90deg, #a5b4fc, #7dd3fc, #c4b5fd);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+html[data-orbit-theme="light"] .orbit-name-style-aurora,
+html[data-orbit-theme="soft_linen"] .orbit-name-style-aurora {
+  background-image: linear-gradient(90deg, #3730a3, #0369a1, #6d28d9);
+}
+
+.orbit-name-style-serif {
+  color: #fde68a;
+}
+html[data-orbit-theme="light"] .orbit-name-style-serif,
+html[data-orbit-theme="soft_linen"] .orbit-name-style-serif {
+  color: #78350f;
+}
+
+.orbit-name-style-mono {
+  color: #6ee7b7;
+}
+html[data-orbit-theme="light"] .orbit-name-style-mono,
+html[data-orbit-theme="soft_linen"] .orbit-name-style-mono {
+  color: #065f46;
+}
+
+.orbit-name-style-gold {
+  background-image: linear-gradient(90deg, #fde68a, #fcd34d, #fdba74);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+html[data-orbit-theme="light"] .orbit-name-style-gold,
+html[data-orbit-theme="soft_linen"] .orbit-name-style-gold {
+  background-image: linear-gradient(90deg, #92400e, #b45309, #c2410c);
+}
+
+.orbit-name-style-violet {
+  background-image: linear-gradient(90deg, #c4b5fd, #f0abfc, #a5b4fc);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+html[data-orbit-theme="light"] .orbit-name-style-violet,
+html[data-orbit-theme="soft_linen"] .orbit-name-style-violet {
+  background-image: linear-gradient(90deg, #5b21b6, #a21caf, #3730a3);
+}
+
+/* ==========================================================================
+   ÖZEL SOHBET TEMALARI (#24) & SOHBET BALONU RENKLERİ (#30)
+   ========================================================================== */
+:root,
+html[data-orbit-chat-theme="default"] {
+  --orb-chat-bg: var(--orb-bg-elevated);
+  --orb-chat-header-bg: var(--orb-bg-elevated);
+  --orb-chat-composer-bg: var(--orb-bg-input);
+  --orb-chat-bubble-own-bg: rgba(88, 101, 242, 0.22);
+  --orb-chat-bubble-own-border: rgba(129, 140, 248, 0.35);
+  --orb-chat-bubble-own-text: var(--orb-text-primary);
+  --orb-chat-bubble-other-bg: rgba(255, 255, 255, 0.05);
+  --orb-chat-bubble-other-border: rgba(255, 255, 255, 0.09);
+  --orb-chat-bubble-other-text: var(--orb-text-primary);
+}
+html[data-orbit-theme="light"][data-orbit-chat-theme="default"],
+html[data-orbit-theme="light"],
+html[data-orbit-theme="soft_linen"][data-orbit-chat-theme="default"],
+html[data-orbit-theme="soft_linen"] {
+  --orb-chat-bubble-own-bg: rgba(71, 82, 196, 0.12);
+  --orb-chat-bubble-own-border: rgba(71, 82, 196, 0.26);
+  --orb-chat-bubble-own-text: #111827;
+  --orb-chat-bubble-other-bg: #f1f5f9;
+  --orb-chat-bubble-other-border: rgba(15, 23, 42, 0.1);
+  --orb-chat-bubble-other-text: #111827;
+}
+
+html[data-orbit-chat-theme="cosmic_nebula"] {
+  --orb-chat-bg: #1e1b33;
+  --orb-chat-header-bg: #1a172d;
+  --orb-chat-composer-bg: #272342;
+}
+html[data-orbit-theme="light"][data-orbit-chat-theme="cosmic_nebula"],
+html[data-orbit-theme="soft_linen"][data-orbit-chat-theme="cosmic_nebula"] {
+  --orb-chat-bg: #f5f3ff;
+  --orb-chat-header-bg: #ede9fe;
+  --orb-chat-composer-bg: #ede9fe;
+}
+
+html[data-orbit-chat-theme="aurora_mint"] {
+  --orb-chat-bg: #142624;
+  --orb-chat-header-bg: #11211f;
+  --orb-chat-composer-bg: #1b3330;
+}
+html[data-orbit-theme="light"][data-orbit-chat-theme="aurora_mint"],
+html[data-orbit-theme="soft_linen"][data-orbit-chat-theme="aurora_mint"] {
+  --orb-chat-bg: #ecfdf5;
+  --orb-chat-header-bg: #d1fae5;
+  --orb-chat-composer-bg: #d1fae5;
+}
+
+html[data-orbit-chat-theme="sunset_ember"] {
+  --orb-chat-bg: #291c22;
+  --orb-chat-header-bg: #23171d;
+  --orb-chat-composer-bg: #36242b;
+}
+html[data-orbit-theme="light"][data-orbit-chat-theme="sunset_ember"],
+html[data-orbit-theme="soft_linen"][data-orbit-chat-theme="sunset_ember"] {
+  --orb-chat-bg: #fff7ed;
+  --orb-chat-header-bg: #ffedd5;
+  --orb-chat-composer-bg: #ffedd5;
+}
+
+html[data-orbit-chat-theme="midnight_slate"] {
+  --orb-chat-bg: #0f1117;
+  --orb-chat-header-bg: #0b0d12;
+  --orb-chat-composer-bg: #171a24;
+}
+html[data-orbit-theme="light"][data-orbit-chat-theme="midnight_slate"],
+html[data-orbit-theme="soft_linen"][data-orbit-chat-theme="midnight_slate"] {
+  --orb-chat-bg: #f8fafc;
+  --orb-chat-header-bg: #f1f5f9;
+  --orb-chat-composer-bg: #e2e8f0;
+}
+
+html[data-orbit-chat-theme="ocean_depth"] {
+  --orb-chat-bg: #132234;
+  --orb-chat-header-bg: #0f1c2b;
+  --orb-chat-composer-bg: #1a2e45;
+}
+html[data-orbit-theme="light"][data-orbit-chat-theme="ocean_depth"],
+html[data-orbit-theme="soft_linen"][data-orbit-chat-theme="ocean_depth"] {
+  --orb-chat-bg: #f0f9ff;
+  --orb-chat-header-bg: #e0f2fe;
+  --orb-chat-composer-bg: #e0f2fe;
+}
+
+html[data-orbit-chat-theme="obsidian_gold"] {
+  --orb-chat-bg: #171410;
+  --orb-chat-header-bg: #120f0c;
+  --orb-chat-composer-bg: #231e17;
+}
+html[data-orbit-theme="light"][data-orbit-chat-theme="obsidian_gold"],
+html[data-orbit-theme="soft_linen"][data-orbit-chat-theme="obsidian_gold"] {
+  --orb-chat-bg: #fefce8;
+  --orb-chat-header-bg: #fef3c7;
+  --orb-chat-composer-bg: #fde68a;
+}
+
+html[data-orbit-chat-theme="sakura_silk"] {
+  --orb-chat-bg: #261624;
+  --orb-chat-header-bg: #1f111d;
+  --orb-chat-composer-bg: #331e31;
+}
+html[data-orbit-theme="light"][data-orbit-chat-theme="sakura_silk"],
+html[data-orbit-theme="soft_linen"][data-orbit-chat-theme="sakura_silk"] {
+  --orb-chat-bg: #fdf2f8;
+  --orb-chat-header-bg: #fce7f3;
+  --orb-chat-composer-bg: #fbcfe8;
+}
+
+html[data-orbit-chat-theme="forest_moss"] {
+  --orb-chat-bg: #132119;
+  --orb-chat-header-bg: #0e1913;
+  --orb-chat-composer-bg: #1a2d22;
+}
+html[data-orbit-theme="light"][data-orbit-chat-theme="forest_moss"],
+html[data-orbit-theme="soft_linen"][data-orbit-chat-theme="forest_moss"] {
+  --orb-chat-bg: #f0fdf4;
+  --orb-chat-header-bg: #dcfce7;
+  --orb-chat-composer-bg: #bbf7d0;
+}
+
+html[data-orbit-chat-theme="arctic_frost"] {
+  --orb-chat-bg: #12202b;
+  --orb-chat-header-bg: #0e1922;
+  --orb-chat-composer-bg: #182b3a;
+}
+html[data-orbit-theme="light"][data-orbit-chat-theme="arctic_frost"],
+html[data-orbit-theme="soft_linen"][data-orbit-chat-theme="arctic_frost"] {
+  --orb-chat-bg: #ecfeff;
+  --orb-chat-header-bg: #cffafe;
+  --orb-chat-composer-bg: #cffafe;
+}
+
+/* Chat bubble theme overrides (#30) */
+html[data-orbit-bubble="rounded_soft"] {
+  --orb-chat-bubble-own-bg: rgba(148, 163, 184, 0.22);
+  --orb-chat-bubble-own-border: rgba(148, 163, 184, 0.35);
+  --orb-chat-bubble-own-text: var(--orb-text-primary);
+}
+html[data-orbit-theme="light"][data-orbit-bubble="rounded_soft"],
+html[data-orbit-theme="soft_linen"][data-orbit-bubble="rounded_soft"] {
+  --orb-chat-bubble-own-bg: #e2e8f0;
+  --orb-chat-bubble-own-border: rgba(15, 23, 42, 0.14);
+  --orb-chat-bubble-own-text: #0f172a;
+}
+
+html[data-orbit-bubble="indigo_accent"] {
+  --orb-chat-bubble-own-bg: #4f46e5;
+  --orb-chat-bubble-own-border: rgba(165, 180, 252, 0.45);
+  --orb-chat-bubble-own-text: #ffffff;
+}
+html[data-orbit-bubble="emerald_glass"] {
+  --orb-chat-bubble-own-bg: #047857;
+  --orb-chat-bubble-own-border: rgba(110, 231, 183, 0.4);
+  --orb-chat-bubble-own-text: #ffffff;
+}
+html[data-orbit-bubble="amber_warm"] {
+  --orb-chat-bubble-own-bg: #b45309;
+  --orb-chat-bubble-own-border: rgba(253, 224, 71, 0.4);
+  --orb-chat-bubble-own-text: #ffffff;
+}
+html[data-orbit-bubble="rose_berry"] {
+  --orb-chat-bubble-own-bg: #be123c;
+  --orb-chat-bubble-own-border: rgba(253, 164, 175, 0.4);
+  --orb-chat-bubble-own-text: #ffffff;
+}
+html[data-orbit-bubble="cyan_frost"] {
+  --orb-chat-bubble-own-bg: #0e7490;
+  --orb-chat-bubble-own-border: rgba(103, 232, 249, 0.4);
+  --orb-chat-bubble-own-text: #ffffff;
+}
+html[data-orbit-bubble="graphite_elevated"] {
+  --orb-chat-bubble-own-bg: #27272a;
+  --orb-chat-bubble-own-border: rgba(161, 161, 170, 0.36);
+  --orb-chat-bubble-own-text: #fafafa;
+}
+html[data-orbit-bubble="violet_velvet"] {
+  --orb-chat-bubble-own-bg: #6d28d9;
+  --orb-chat-bubble-own-border: rgba(196, 181, 253, 0.45);
+  --orb-chat-bubble-own-text: #ffffff;
+}
+
+/* ==========================================================================
+   SOHBET DUVAR KAĞITLARI (#25)
+   ========================================================================== */
+.orbit-wp-starfield {
+  background-image:
+    radial-gradient(circle at 20% 25%, rgba(129, 140, 248, 0.18) 0, transparent 42%),
+    radial-gradient(circle at 80% 75%, rgba(56, 189, 248, 0.14) 0, transparent 40%),
+    radial-gradient(rgba(255, 255, 255, 0.22) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 26px 26px;
+}
+html[data-orbit-theme="light"] .orbit-wp-starfield,
+html[data-orbit-theme="soft_linen"] .orbit-wp-starfield {
+  background-image:
+    radial-gradient(circle at 20% 25%, rgba(79, 70, 229, 0.08) 0, transparent 42%),
+    radial-gradient(circle at 80% 75%, rgba(14, 165, 233, 0.08) 0, transparent 40%),
+    radial-gradient(rgba(79, 70, 229, 0.2) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 26px 26px;
+}
+
+.orbit-wp-grid {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+html[data-orbit-theme="light"] .orbit-wp-grid,
+html[data-orbit-theme="soft_linen"] .orbit-wp-grid {
+  background-image:
+    linear-gradient(to right, rgba(15, 23, 42, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.06) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.orbit-wp-aurora_mesh {
+  background-image:
+    radial-gradient(ellipse at top left, rgba(99, 102, 241, 0.28), transparent 55%),
+    radial-gradient(ellipse at bottom right, rgba(16, 185, 129, 0.22), transparent 55%),
+    radial-gradient(ellipse at center, rgba(192, 132, 252, 0.14), transparent 60%);
+}
+html[data-orbit-theme="light"] .orbit-wp-aurora_mesh,
+html[data-orbit-theme="soft_linen"] .orbit-wp-aurora_mesh {
+  background-image:
+    radial-gradient(ellipse at top left, rgba(99, 102, 241, 0.14), transparent 55%),
+    radial-gradient(ellipse at bottom right, rgba(16, 185, 129, 0.12), transparent 55%),
+    radial-gradient(ellipse at center, rgba(192, 132, 252, 0.1), transparent 60%);
+}
+
+.orbit-wp-dots {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.16) 1.25px, transparent 1.25px);
+  background-size: 18px 18px;
+}
+html[data-orbit-theme="light"] .orbit-wp-dots,
+html[data-orbit-theme="soft_linen"] .orbit-wp-dots {
+  background-image: radial-gradient(rgba(15, 23, 42, 0.14) 1.25px, transparent 1.25px);
+  background-size: 18px 18px;
+}
+
+.orbit-wp-topography {
+  background-image:
+    repeating-radial-gradient(circle at 18% 24%, transparent 0, transparent 22px, rgba(255, 255, 255, 0.05) 23px, transparent 24px),
+    repeating-radial-gradient(circle at 82% 76%, transparent 0, transparent 28px, rgba(129, 140, 248, 0.07) 29px, transparent 30px);
+}
+html[data-orbit-theme="light"] .orbit-wp-topography,
+html[data-orbit-theme="soft_linen"] .orbit-wp-topography {
+  background-image:
+    repeating-radial-gradient(circle at 18% 24%, transparent 0, transparent 22px, rgba(15, 23, 42, 0.055) 23px, transparent 24px),
+    repeating-radial-gradient(circle at 82% 76%, transparent 0, transparent 28px, rgba(79, 70, 229, 0.07) 29px, transparent 30px);
+}
+
+.orbit-wp-prism_waves {
+  background-image:
+    repeating-linear-gradient(125deg, rgba(129, 140, 248, 0.09) 0 18px, transparent 18px 42px),
+    repeating-linear-gradient(35deg, rgba(56, 189, 248, 0.07) 0 14px, transparent 14px 36px);
+}
+html[data-orbit-theme="light"] .orbit-wp-prism_waves,
+html[data-orbit-theme="soft_linen"] .orbit-wp-prism_waves {
+  background-image:
+    repeating-linear-gradient(125deg, rgba(79, 70, 229, 0.07) 0 18px, transparent 18px 42px),
+    repeating-linear-gradient(35deg, rgba(14, 165, 233, 0.06) 0 14px, transparent 14px 36px);
+}
+
+.orbit-wp-horizon_glow {
+  background-image:
+    radial-gradient(120% 60% at 50% 0%, rgba(245, 158, 11, 0.2), transparent 62%),
+    radial-gradient(120% 60% at 50% 100%, rgba(99, 102, 241, 0.22), transparent 62%);
+}
+html[data-orbit-theme="light"] .orbit-wp-horizon_glow,
+html[data-orbit-theme="soft_linen"] .orbit-wp-horizon_glow {
+  background-image:
+    radial-gradient(120% 60% at 50% 0%, rgba(245, 158, 11, 0.14), transparent 62%),
+    radial-gradient(120% 60% at 50% 100%, rgba(79, 70, 229, 0.12), transparent 62%);
+}
+
+.orbit-wp-bokeh_soft {
+  background-image:
+    radial-gradient(circle at 14% 28%, rgba(167, 139, 250, 0.22) 0, rgba(167, 139, 250, 0.05) 70px, transparent 74px),
+    radial-gradient(circle at 76% 22%, rgba(56, 189, 248, 0.18) 0, rgba(56, 189, 248, 0.04) 90px, transparent 94px),
+    radial-gradient(circle at 46% 74%, rgba(52, 211, 153, 0.16) 0, rgba(52, 211, 153, 0.03) 82px, transparent 86px),
+    radial-gradient(circle at 86% 80%, rgba(251, 146, 60, 0.16) 0, rgba(251, 146, 60, 0.03) 64px, transparent 68px);
+}
+html[data-orbit-theme="light"] .orbit-wp-bokeh_soft,
+html[data-orbit-theme="soft_linen"] .orbit-wp-bokeh_soft {
+  background-image:
+    radial-gradient(circle at 14% 28%, rgba(124, 58, 237, 0.12) 0, rgba(124, 58, 237, 0.02) 70px, transparent 74px),
+    radial-gradient(circle at 76% 22%, rgba(2, 132, 199, 0.1) 0, rgba(2, 132, 199, 0.02) 90px, transparent 94px),
+    radial-gradient(circle at 46% 74%, rgba(5, 150, 105, 0.1) 0, rgba(5, 150, 105, 0.02) 82px, transparent 86px),
+    radial-gradient(circle at 86% 80%, rgba(217, 119, 6, 0.1) 0, rgba(217, 119, 6, 0.02) 64px, transparent 68px);
 }
 
 @media (prefers-reduced-motion: reduce) {

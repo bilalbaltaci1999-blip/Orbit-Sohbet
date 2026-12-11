@@ -54,6 +54,7 @@ import {
   Trash2,
   UserPlus,
   Users,
+  UsersRound,
   Video,
   Volume2,
   X,
@@ -76,16 +77,20 @@ import {
   createMessageReminder,
   deleteChannelMessage,
   deleteDmMessage,
+  deleteGroupMessage,
   deleteUserBookmark,
   editChannelMessage,
   editDmMessage,
+  editGroupMessage,
   notifyMessageReaction,
   saveUserBookmark,
   sendChannelMessage,
   sendDmMessage,
+  sendGroupMessage,
   sendVoiceCallNotification,
   updateChannelMessageActions,
   updateDmMessageReactions,
+  updateGroupMessageReactions,
   type MessageAttachmentInput,
 } from '../lib/orbitFirestore';
 import {
@@ -102,8 +107,12 @@ import {
   type ChannelMessageItem,
   type DmMessageItem,
   type DmThreadItem,
+  type GroupChatItem,
+  type GroupChatMessageItem,
   type JoinedServerRef,
+  type OrbitChatBubbleStyleId,
   type OrbitPresenceStatus,
+  type RtcParticipantDoc,
   type ServerChannelItem,
   type ServerEmojiItem,
   type ServerMemberItem,
@@ -123,6 +132,11 @@ import {
 } from '../lib/orbitValidation';
 import { useLongPress } from '../lib/useLongPress';
 import type { VoiceDeviceOption } from '../lib/useVoiceAudio';
+import {
+  buildRtcRoomId,
+  type ActiveRtcRoomTarget,
+  type RemoteRtcMediaStream,
+} from '../lib/useOrbitRtcCall';
 import { OrbitAvatar } from './OrbitBrand';
 import { OrbitBotAvatar } from './OrbitFoxMascot';
 import { OrbitMarkdown } from './OrbitMarkdown';
@@ -191,6 +205,35 @@ export function VoiceElapsedClock({
   );
 }
 
+function RtcStreamVideo({
+  stream,
+  className = '',
+}: {
+  stream: MediaStream | null;
+  className?: string;
+}) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    el.srcObject = stream;
+    if (stream) {
+      void el.play().catch(() => undefined);
+    }
+  }, [stream]);
+
+  return (
+    <video
+      ref={videoRef}
+      autoPlay
+      playsInline
+      muted
+      className={className}
+    />
+  );
+}
+
 function MessageRow({
   msg,
   viewerUid,
@@ -236,8 +279,9 @@ function MessageRow({
   onTogglePin,
   onDelete,
   onLongPress,
+  chatBubbleStyle = 'flat',
 }: {
-  msg: ChannelMessageItem | DmMessageItem;
+  msg: ChannelMessageItem | DmMessageItem | GroupChatMessageItem;
   viewerUid: string;
   viewerUsername: string;
   isDm: boolean;
@@ -281,8 +325,11 @@ function MessageRow({
   onTogglePin?: () => void;
   onDelete: () => void;
   onLongPress: () => void;
+  chatBubbleStyle?: OrbitChatBubbleStyleId;
 }) {
   const channelMsg = !isDm ? (msg as ChannelMessageItem) : null;
+  const isOwnMessage = msg.authorUid === viewerUid;
+  const useBubble = chatBubbleStyle !== 'flat';
   const isOrbitSystemOrBot =
     msg.authorUid === 'orbit-bot' ||
     msg.authorUid === 'system' ||
@@ -691,7 +738,28 @@ function MessageRow({
             <span>Spoiler içeriği görmek için dokun</span>
           </button>
         ) : (
-          <div className="space-y-1.5">
+          <div
+            className={`space-y-1.5 ${
+              useBubble
+                ? 'inline-block max-w-full rounded-[var(--orb-radius-lg)] px-3 py-2 border shadow-[var(--orb-shadow-1)]'
+                : ''
+            }`}
+            style={
+              useBubble
+                ? {
+                    background: isOwnMessage
+                      ? 'var(--orb-chat-bubble-own-bg)'
+                      : 'var(--orb-chat-bubble-other-bg)',
+                    color: isOwnMessage
+                      ? 'var(--orb-chat-bubble-own-text)'
+                      : 'var(--orb-chat-bubble-other-text)',
+                    borderColor: isOwnMessage
+                      ? 'var(--orb-chat-bubble-own-border)'
+                      : 'var(--orb-chat-bubble-other-border)',
+                  }
+                : undefined
+            }
+          >
             {msg.content.trim().length > 0 && (
               <div>
                 <OrbitMarkdown
@@ -702,7 +770,7 @@ function MessageRow({
                   onMentionClick={onMentionClick}
                 />
                 {msg.editedAt && (
-                  <span className="text-[10px] text-[var(--orb-text-muted)] ml-1">(düzenlendi)</span>
+                  <span className="text-[10px] opacity-75 ml-1">(düzenlendi)</span>
                 )}
               </div>
             )}
@@ -820,6 +888,9 @@ export function ChannelStage({
   serverName,
   channel,
   dmThread,
+  groupChat = null,
+  groupChatsList = [],
+  liveProfilesByUid = {},
   members,
   roles = [],
   serverEmojis = [],
@@ -841,6 +912,7 @@ export function ChannelStage({
   isFavorite,
   onToggleFavorite,
   onOpenChannelSettings,
+  onOpenGroupManage,
   onOpenUserProfile,
   onToggleMembersDrawer,
   showMembersDrawer,
@@ -859,6 +931,18 @@ export function ChannelStage({
   inputDevices = [],
   outputDevices = [],
   micError = null,
+  activeRtcTarget = null,
+  rtcParticipants = [],
+  remoteScreenStreams = [],
+  localScreenStream = null,
+  isScreenSharing = false,
+  screenShareSupported = true,
+  rtcConnectionState,
+  rtcError = null,
+  onStartScreenShare,
+  onStopScreenShare,
+  onJoinRtcCall,
+  onLeaveRtcCall,
   onToggleVoiceJoin,
   onToggleVoiceMute,
   onToggleVoiceDeafen,
@@ -870,6 +954,9 @@ export function ChannelStage({
   serverName?: string;
   channel: ServerChannelItem | null;
   dmThread: DmThreadItem | null;
+  groupChat?: GroupChatItem | null;
+  groupChatsList?: GroupChatItem[];
+  liveProfilesByUid?: Record<string, UserPublicProfile>;
   members: ServerMemberItem[];
   roles?: ServerRoleItem[];
   serverEmojis?: ServerEmojiItem[];
@@ -891,6 +978,7 @@ export function ChannelStage({
   isFavorite: boolean;
   onToggleFavorite: () => void;
   onOpenChannelSettings: () => void;
+  onOpenGroupManage?: () => void;
   onOpenUserProfile: (uid: string) => void;
   onToggleMembersDrawer: () => void;
   showMembersDrawer: boolean;
@@ -909,25 +997,39 @@ export function ChannelStage({
   inputDevices?: VoiceDeviceOption[];
   outputDevices?: VoiceDeviceOption[];
   micError?: string | null;
+  activeRtcTarget?: ActiveRtcRoomTarget | null;
+  rtcParticipants?: RtcParticipantDoc[];
+  remoteScreenStreams?: RemoteRtcMediaStream[];
+  localScreenStream?: MediaStream | null;
+  isScreenSharing?: boolean;
+  screenShareSupported?: boolean;
+  rtcConnectionState?: string;
+  rtcError?: string | null;
+  onStartScreenShare?: () => Promise<boolean>;
+  onStopScreenShare?: () => void;
+  onJoinRtcCall?: (target: ActiveRtcRoomTarget) => void;
+  onLeaveRtcCall?: () => void;
   onToggleVoiceJoin: (channelId: string) => void;
   onToggleVoiceMute: () => void;
   onToggleVoiceDeafen: () => void;
   onDisconnectVoice: () => void;
-  onReportMessage?: (msg: ChannelMessageItem | DmMessageItem) => void;
+  onReportMessage?: (msg: ChannelMessageItem | DmMessageItem | GroupChatMessageItem) => void;
 }) {
   const { settings, updateSettings } = useOrbitSettings();
   const [messages, setMessages] = useState<ChannelMessageItem[]>([]);
   const [dmMessages, setDmMessages] = useState<DmMessageItem[]>([]);
+  const [groupMessages, setGroupMessages] = useState<GroupChatMessageItem[]>([]);
   const [messagesLoading, setMessagesLoading] = useState(true);
   const [composerText, setComposerText] = useState('');
   const [markSpoiler, setMarkSpoiler] = useState(false);
   const [markAdminNotice, setMarkAdminNotice] = useState(false);
-  const [replyTo, setReplyTo] = useState<ChannelMessageItem | null>(null);
+  const [replyTo, setReplyTo] = useState<ChannelMessageItem | GroupChatMessageItem | null>(null);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editingDraft, setEditingDraft] = useState('');
   const [activeThreadMessageId, setActiveThreadMessageId] = useState<string | null>(null);
   const [revealedSpoilers, setRevealedSpoilers] = useState<Record<string, boolean>>({});
   const [revealedHiddenMsgs, setRevealedHiddenMsgs] = useState<Record<string, boolean>>({});
+  const [revealedStreamIds, setRevealedStreamIds] = useState<Record<string, boolean>>({});
   const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
   const [unreadAfterMsgId, setUnreadAfterMsgId] = useState<string | null>(null);
   const [lastSentByChannel, setLastSentByChannel] = useState<Record<string, number>>(() => {
@@ -947,32 +1049,40 @@ export function ChannelStage({
   const [isSending, setIsSending] = useState(false);
   const isSendingRef = useRef(false);
   const [reactionTargetMsg, setReactionTargetMsg] = useState<
-    ChannelMessageItem | DmMessageItem | null
+    ChannelMessageItem | DmMessageItem | GroupChatMessageItem | null
   >(null);
   const [inspectReactionsMsg, setInspectReactionsMsg] = useState<
-    ChannelMessageItem | DmMessageItem | null
+    ChannelMessageItem | DmMessageItem | GroupChatMessageItem | null
   >(null);
-  const [forwardMsg, setForwardMsg] = useState<ChannelMessageItem | DmMessageItem | null>(null);
+  const [forwardMsg, setForwardMsg] = useState<
+    ChannelMessageItem | DmMessageItem | GroupChatMessageItem | null
+  >(null);
   const [forwardServerId, setForwardServerId] = useState<string>('');
   const [forwardChannels, setForwardChannels] = useState<ServerChannelItem[]>([]);
   const [forwardSearch, setForwardSearch] = useState('');
   const [forwardingBusy, setForwardingBusy] = useState(false);
-  const [reminderMsg, setReminderMsg] = useState<ChannelMessageItem | DmMessageItem | null>(null);
+  const [reminderMsg, setReminderMsg] = useState<
+    ChannelMessageItem | DmMessageItem | GroupChatMessageItem | null
+  >(null);
   const [reminderDate, setReminderDate] = useState('');
   const [reminderTime, setReminderTime] = useState('');
   const [reminderNote, setReminderNote] = useState('');
   const [reminderError, setReminderError] = useState<string | null>(null);
   const [reminderBusy, setReminderBusy] = useState(false);
-  const [appTargetMsg, setAppTargetMsg] = useState<ChannelMessageItem | DmMessageItem | null>(null);
+  const [appTargetMsg, setAppTargetMsg] = useState<
+    ChannelMessageItem | DmMessageItem | GroupChatMessageItem | null
+  >(null);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [pendingAttachment, setPendingAttachment] = useState<MessageAttachmentInput | null>(null);
   const [isCompressingPhoto, setIsCompressingPhoto] = useState(false);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<{ url: string; name?: string } | null>(null);
   const [showPins, setShowPins] = useState(false);
-  const [screenStream, setScreenStream] = useState<MediaStream | null>(null);
-  const [screenShareError, setScreenShareError] = useState<string | null>(null);
-  const [contextMessage, setContextMessage] = useState<ChannelMessageItem | DmMessageItem | null>(null);
+  const [localFallbackScreenStream, setLocalFallbackScreenStream] = useState<MediaStream | null>(null);
+  const [localScreenShareError, setLocalScreenShareError] = useState<string | null>(null);
+  const [contextMessage, setContextMessage] = useState<
+    ChannelMessageItem | DmMessageItem | GroupChatMessageItem | null
+  >(null);
   const [editingDoubleTapEmoji, setEditingDoubleTapEmoji] = useState(false);
   const [scrollMetrics, setScrollMetrics] = useState({ scrollTop: 0, viewportHeight: 640 });
   const [showJumpToBottom, setShowJumpToBottom] = useState(false);
@@ -980,11 +1090,17 @@ export function ChannelStage({
   const endRef = useRef<HTMLDivElement | null>(null);
   const composerInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const screenVideoRef = useRef<HTMLVideoElement | null>(null);
   const voiceRecorder = useVoiceMessageRecorder();
 
+  const screenStream = localScreenStream || localFallbackScreenStream;
+  const screenShareError = rtcError || localScreenShareError;
+
   const stopScreenShare = () => {
-    setScreenStream((prev) => {
+    if (onStopScreenShare && isScreenSharing) {
+      onStopScreenShare();
+      return;
+    }
+    setLocalFallbackScreenStream((prev) => {
       if (prev) {
         prev.getTracks().forEach((track) => track.stop());
       }
@@ -993,9 +1109,13 @@ export function ChannelStage({
   };
 
   const handleToggleScreenShare = async () => {
-    setScreenShareError(null);
-    if (screenStream) {
+    setLocalScreenShareError(null);
+    if (screenStream || isScreenSharing) {
       stopScreenShare();
+      return;
+    }
+    if (onStartScreenShare) {
+      await onStartScreenShare();
       return;
     }
     if (
@@ -1004,7 +1124,7 @@ export function ChannelStage({
       typeof navigator.mediaDevices.getDisplayMedia !== 'function'
     ) {
       const msg = 'Tarayıcın veya bu ortam canlı ekran paylaşımını desteklemiyor.';
-      setScreenShareError(msg);
+      setLocalScreenShareError(msg);
       onToast?.(msg);
       return;
     }
@@ -1015,30 +1135,31 @@ export function ChannelStage({
       });
       stream.getVideoTracks().forEach((track) => {
         track.addEventListener('ended', () => {
-          setScreenStream((curr) => (curr === stream ? null : curr));
+          setLocalFallbackScreenStream((curr) => (curr === stream ? null : curr));
         });
       });
-      setScreenStream(stream);
+      setLocalFallbackScreenStream(stream);
     } catch (err) {
       const name = err && typeof err === 'object' && 'name' in err ? String(err.name) : '';
       const msg =
         name === 'NotAllowedError'
           ? 'Ekran paylaşımı izni verilmedi veya iptal edildi.'
           : 'Ekran paylaşımı başlatılamadı.';
-      setScreenShareError(msg);
+      setLocalScreenShareError(msg);
       onToast?.(msg);
     }
   };
 
+  const isDirectOrGroup = Boolean(dmThread || groupChat);
   const effectiveCanPin = canPinMessages ?? canManageMessages;
   const effectiveCanDeleteOthers = canDeleteOthersMessages ?? canManageMessages;
-  const effectiveCanAttach = Boolean(dmThread || canAttachFiles);
-  const effectiveCanReact = Boolean(dmThread || canAddReactions);
-  const effectiveCanThread = Boolean(!dmThread && canCreateThreads);
-  const effectiveShowEmbeds = settings.chat.showEmbeds && Boolean(dmThread || canEmbedLinks);
-  const slowmodeSeconds = !dmThread && channel?.slowmodeSeconds ? channel.slowmodeSeconds : 0;
+  const effectiveCanAttach = Boolean(isDirectOrGroup || canAttachFiles);
+  const effectiveCanReact = Boolean(isDirectOrGroup || canAddReactions);
+  const effectiveCanThread = Boolean(!isDirectOrGroup && canCreateThreads);
+  const effectiveShowEmbeds = settings.chat.showEmbeds && Boolean(isDirectOrGroup || canEmbedLinks);
+  const slowmodeSeconds = !isDirectOrGroup && channel?.slowmodeSeconds ? channel.slowmodeSeconds : 0;
   const lastSentInCurrentChannel = channel ? lastSentByChannel[channel.id] : undefined;
-  const remainingSlowmodeSec = !dmThread && channel
+  const remainingSlowmodeSec = !isDirectOrGroup && channel
     ? getRemainingSlowmodeSeconds(
         lastSentInCurrentChannel,
         slowmodeSeconds,
@@ -1113,11 +1234,13 @@ export function ChannelStage({
     };
   }, [forwardMsg, forwardServerId]);
 
-  const draftKey = dmThread
-    ? getDmDraftKey(dmThread.id)
-    : serverId && channel && channel.type !== 'voice'
-      ? getChannelDraftKey(serverId, channel.id)
-      : '';
+  const draftKey = groupChat
+    ? `orbit_draft_group_${groupChat.id}`
+    : dmThread
+      ? getDmDraftKey(dmThread.id)
+      : serverId && channel && channel.type !== 'voice'
+        ? getChannelDraftKey(serverId, channel.id)
+        : '';
 
   const isInThisVoice = Boolean(
     channel?.type === 'voice' && voiceConnectedChannelId === channel.id
@@ -1127,7 +1250,7 @@ export function ChannelStage({
   useEffect(() => {
     if (!serverId || !channel || channel.type === 'voice' || !canSubscribeServerChannel) {
       setMessages([]);
-      setMessagesLoading(false);
+      if (!dmThread && !groupChat) setMessagesLoading(false);
       return;
     }
     setMessagesLoading(true);
@@ -1149,7 +1272,7 @@ export function ChannelStage({
       }
     );
     return () => unsub();
-  }, [serverId, channel, canSubscribeServerChannel]);
+  }, [serverId, channel, canSubscribeServerChannel, dmThread, groupChat]);
 
   useEffect(() => {
     onPinnedMessagesChange?.(messages.filter((m) => m.pinned));
@@ -1183,11 +1306,39 @@ export function ChannelStage({
     return () => unsub();
   }, [dmThread, profile.uid]);
 
+  // Subscribe to Group Chat messages
+  useEffect(() => {
+    if (!groupChat) {
+      setGroupMessages([]);
+      return;
+    }
+    setMessagesLoading(true);
+    const q = query(
+      collection(db, 'groupChats', groupChat.id, 'messages'),
+      where('memberUids', 'array-contains', profile.uid)
+    );
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<GroupChatMessageItem, 'id'>) }))
+          .sort((a, b) => (a.createdAt?.toMillis() || 0) - (b.createdAt?.toMillis() || 0));
+        setGroupMessages(list);
+        setMessagesLoading(false);
+      },
+      (err) => {
+        console.error('Group messages listener error:', err);
+        setMessagesLoading(false);
+      }
+    );
+    return () => unsub();
+  }, [groupChat, profile.uid]);
+
   useEffect(() => {
     if (!showJumpToBottom) {
       endRef.current?.scrollIntoView({ behavior: settings.accessibility.reducedMotion ? 'auto' : 'smooth' });
     }
-  }, [messages.length, dmMessages.length, showJumpToBottom, settings.accessibility.reducedMotion]);
+  }, [messages.length, dmMessages.length, groupMessages.length, showJumpToBottom, settings.accessibility.reducedMotion]);
 
   useEffect(() => {
     setShowPins(false);
@@ -1205,28 +1356,15 @@ export function ChannelStage({
     setActiveThreadMessageId(null);
     setShowJumpToBottom(false);
     setComposerText(draftKey ? loadDraft(draftKey) : '');
-  }, [channel?.id, dmThread?.id, draftKey]);
-
-  useEffect(() => {
-    const videoEl = screenVideoRef.current;
-    if (videoEl) {
-      videoEl.srcObject = screenStream;
-    }
-  }, [screenStream, settings.voice.hideStreamPreviews]);
-
-  useEffect(() => {
-    if (!isInThisVoice && screenStream) {
-      stopScreenShare();
-    }
-  }, [isInThisVoice, screenStream]);
+  }, [channel?.id, dmThread?.id, groupChat?.id, draftKey]);
 
   useEffect(() => {
     return () => {
-      if (screenStream) {
-        screenStream.getTracks().forEach((track) => track.stop());
+      if (localFallbackScreenStream) {
+        localFallbackScreenStream.getTracks().forEach((track) => track.stop());
       }
     };
-  }, [screenStream]);
+  }, [localFallbackScreenStream]);
 
   useEffect(() => {
     if (voiceRecorder.error) {
@@ -1240,7 +1378,9 @@ export function ChannelStage({
     saveDraft(draftKey, composerText);
   }, [draftKey, composerText]);
 
-  const handleSaveEditedMessage = async (msg: ChannelMessageItem | DmMessageItem) => {
+  const handleSaveEditedMessage = async (
+    msg: ChannelMessageItem | DmMessageItem | GroupChatMessageItem
+  ) => {
     const clean = editingDraft.trim();
     if (!clean || clean === msg.content) {
       setEditingMessageId(null);
@@ -1250,7 +1390,13 @@ export function ChannelStage({
     setEditingMessageId(null);
     setEditingDraft('');
     try {
-      if (dmThread) {
+      if (groupChat) {
+        await editGroupMessage({
+          groupId: groupChat.id,
+          messageId: msg.id,
+          content: clean,
+        });
+      } else if (dmThread) {
         await editDmMessage({
           threadId: dmThread.id,
           messageId: msg.id,
@@ -1312,8 +1458,8 @@ export function ChannelStage({
     textToSend: string,
     attachmentToSend?: MessageAttachmentInput
   ) => {
-    if (!dmThread && !canSendMessages) return;
-    if (!dmThread && channel && remainingSlowmodeSec > 0) {
+    if (!isDirectOrGroup && !canSendMessages) return;
+    if (!isDirectOrGroup && channel && remainingSlowmodeSec > 0) {
       onToast?.(`Yavaş mod aktif: ${remainingSlowmodeSec} saniye bekle.`);
       throw new Error('slowmode_active');
     }
@@ -1340,7 +1486,21 @@ export function ChannelStage({
       Boolean(canManageMessages && channel?.type === 'rules');
     const currentReply = replyTo;
 
-    if (dmThread) {
+    if (groupChat) {
+      await sendGroupMessage({
+        groupId: groupChat.id,
+        groupName: groupChat.name,
+        memberUids: groupChat.memberUids,
+        profile,
+        content: processedText,
+        replyTargetId: currentReply?.id,
+        replyPreview: currentReply
+          ? `${currentReply.authorName}: ${currentReply.content || currentReply.attachmentName || 'Medya eki'}`
+          : undefined,
+        isSpoiler: currentSpoiler,
+        attachment: attachmentToSend,
+      });
+    } else if (dmThread) {
       await sendDmMessage({
         threadId: dmThread.id,
         participantUids: dmThread.participantUids,
@@ -1388,7 +1548,7 @@ export function ChannelStage({
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSendingRef.current) return;
-    if (!dmThread && (!canSendMessages || remainingSlowmodeSec > 0)) return;
+    if (!isDirectOrGroup && (!canSendMessages || remainingSlowmodeSec > 0)) return;
     const raw = composerText.trim();
     const currentAttachment = pendingAttachment || undefined;
     if (!raw && !currentAttachment) return;
@@ -1433,7 +1593,7 @@ export function ChannelStage({
 
   const handleSendStickerImmediate = async (stickerToken: string) => {
     if (isSendingRef.current) return;
-    if (!dmThread && (!canSendMessages || remainingSlowmodeSec > 0)) return;
+    if (!isDirectOrGroup && (!canSendMessages || remainingSlowmodeSec > 0)) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       onToast?.('Bağlantı koptu, çevrimdışıyken çıkartma gönderilemez.');
       return;
@@ -1455,7 +1615,7 @@ export function ChannelStage({
 
   const handleSendGifImmediate = async (gif: { url: string; name: string }) => {
     if (isSendingRef.current) return;
-    if (!dmThread && (!canSendMessages || remainingSlowmodeSec > 0)) return;
+    if (!isDirectOrGroup && (!canSendMessages || remainingSlowmodeSec > 0)) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       onToast?.('Bağlantı koptu, taslak mesajın korundu.');
       return;
@@ -1557,6 +1717,42 @@ export function ChannelStage({
     } catch {
       onToast?.('Tepki güncellenemedi.');
     }
+  };
+
+  const handleToggleGroupReaction = async (msg: GroupChatMessageItem, emoji: string) => {
+    if (!groupChat) return;
+    const hadReacted = Boolean(msg.reactionUsers?.[emoji]?.includes(profile.uid));
+    const toggled = toggleMessageReaction(msg.reactions, msg.reactionUsers, emoji, profile.uid);
+    try {
+      await updateGroupMessageReactions({
+        groupId: groupChat.id,
+        messageId: msg.id,
+        reactions: toggled.reactions,
+        reactionUsers: toggled.reactionUsers,
+      });
+      if (!hadReacted && msg.authorUid !== profile.uid) {
+        void notifyMessageReaction({
+          sender: profile,
+          recipientUid: msg.authorUid,
+          messageId: msg.id,
+          emoji,
+          messagePreview: msg.content || msg.attachmentName || 'Medya eki',
+          groupId: groupChat.id,
+          groupName: groupChat.name,
+        });
+      }
+    } catch {
+      onToast?.('Tepki güncellenemedi.');
+    }
+  };
+
+  const handleToggleMessageReaction = (
+    msg: ChannelMessageItem | DmMessageItem | GroupChatMessageItem,
+    emoji: string
+  ) => {
+    if (groupChat) void handleToggleGroupReaction(msg as GroupChatMessageItem, emoji);
+    else if (dmThread) void handleToggleDmReaction(msg as DmMessageItem, emoji);
+    else void handleToggleChannelReaction(msg as ChannelMessageItem, emoji);
   };
 
   const isTypingActive = composerText.trim().length > 0;
@@ -1830,7 +2026,6 @@ export function ChannelStage({
                     </div>
                   </div>
 
-                  {/* Voice Action Controls */}
                   <div className="flex flex-wrap items-center justify-center gap-2">
                     <Button
                       variant={voiceMuted ? 'danger' : 'secondary'}
@@ -1851,14 +2046,20 @@ export function ChannelStage({
                     </Button>
 
                     <Button
-                      variant={screenStream ? 'primary' : 'secondary'}
+                      variant={screenStream || isScreenSharing ? 'primary' : 'secondary'}
                       size="sm"
                       leftIcon={MonitorUp}
                       onClick={() => void handleToggleScreenShare()}
                     >
-                      {screenStream ? 'Paylaşımı Durdur' : 'Ekran Paylaş'}
+                      {screenStream || isScreenSharing ? 'Paylaşımı Durdur' : 'Ekran Paylaş'}
                     </Button>
                   </div>
+
+                  {!screenShareSupported && (
+                    <p className="text-[11px] text-[var(--orb-text-muted)] text-center">
+                      Bu tarayıcı/mobil görünüm canlı ekran paylaşımını desteklemiyorsa yalnızca sesli katılabilirsiniz.
+                    </p>
+                  )}
 
                   {screenShareError && (
                     <div
@@ -1875,7 +2076,7 @@ export function ChannelStage({
                         <span className="text-xs font-semibold text-[var(--orb-accent-text)] inline-flex items-center gap-1.5">
                           <span className="w-2 h-2 rounded-full bg-[var(--orb-danger)] animate-pulse" />
                           <span>
-                            Canlı Ekran Paylaşımı:{' '}
+                            Senin Ekran Paylaşımın:{' '}
                             {screenStream.getVideoTracks()[0]?.label || 'Ekran Akışı'}
                           </span>
                         </span>
@@ -1887,21 +2088,69 @@ export function ChannelStage({
                           Durdur
                         </Button>
                       </div>
-                      {settings.voice.hideStreamPreviews ? (
-                        <p className="text-[11px] text-[var(--orb-text-muted)] text-center py-2">
-                          Yayın önizlemesi Ses ve Görüntü ayarların gereği gizlendi.
-                        </p>
+                      {settings.voice.hideStreamPreviews && !revealedStreamIds['local-screen'] ? (
+                        <div className="py-3 text-center space-y-2">
+                          <p className="text-[11px] text-[var(--orb-text-muted)]">
+                            Yayın önizlemesi Ses ve Görüntü ayarların gereği gizlendi.
+                          </p>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            onClick={() =>
+                              setRevealedStreamIds((prev) => ({ ...prev, 'local-screen': true }))
+                            }
+                          >
+                            Önizlemeyi Göster
+                          </Button>
+                        </div>
                       ) : (
-                        <video
-                          ref={screenVideoRef}
-                          autoPlay
-                          playsInline
-                          muted
-                          className="w-full max-h-64 rounded-[var(--orb-radius-md)] bg-black object-contain border border-[var(--orb-border-subtle)]"
+                        <RtcStreamVideo
+                          stream={screenStream}
+                          className="w-full max-h-72 rounded-[var(--orb-radius-md)] bg-black object-contain border border-[var(--orb-border-subtle)]"
                         />
                       )}
                     </div>
                   )}
+
+                  {remoteScreenStreams.map((rs) => {
+                    const sharerParticipant = rtcParticipants.find((p) => p.uid === rs.uid);
+                    const hiddenByPref =
+                      settings.voice.hideStreamPreviews && !revealedStreamIds[rs.uid];
+                    return (
+                      <div
+                        key={rs.uid}
+                        className="orbit-surface rounded-[var(--orb-radius-lg)] p-3 space-y-2.5 border border-[var(--orb-accent)]/40"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[var(--orb-success-text)] inline-flex items-center gap-1.5">
+                            <span className="w-2 h-2 rounded-full bg-[var(--orb-success)] animate-pulse" />
+                            <span>
+                              {sharerParticipant?.displayName || rs.displayName || 'Katılımcı'} ekran paylaşıyor
+                            </span>
+                          </span>
+                          {hiddenByPref && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              onClick={() =>
+                                setRevealedStreamIds((prev) => ({ ...prev, [rs.uid]: true }))
+                              }
+                            >
+                              İzle
+                            </Button>
+                          )}
+                        </div>
+                        {!hiddenByPref && (
+                          <RtcStreamVideo
+                            stream={rs.stream}
+                            className="w-full max-h-80 rounded-[var(--orb-radius-md)] bg-black object-contain border border-[var(--orb-border-subtle)]"
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
 
                   {/* Soundboard */}
                   <div className="space-y-2">
@@ -1930,13 +2179,29 @@ export function ChannelStage({
     );
   }
 
-  // TEXT CHANNEL OR DM STAGE
+  // TEXT CHANNEL, GROUP CHAT OR DM STAGE
   const peerUid = dmThread
     ? dmThread.participantUids.find((u) => u !== profile.uid) || dmThread.participantUids[0]
     : null;
   const peerMeta = peerUid && dmThread ? dmThread.participantProfiles[peerUid] : null;
 
-  const activeMessages = (dmThread ? dmMessages : messages).filter((m) =>
+  const activeRtcMatchesCurrentRoom = Boolean(
+    activeRtcTarget &&
+      ((groupChat &&
+        activeRtcTarget.roomType === 'group_call' &&
+        activeRtcTarget.groupId === groupChat.id) ||
+        (dmThread &&
+          activeRtcTarget.roomType === 'dm_call' &&
+          activeRtcTarget.dmThreadId === dmThread.id))
+  );
+
+  const rawFeedMessages = groupChat
+    ? groupMessages
+    : dmThread
+      ? dmMessages
+      : messages;
+
+  const activeMessages = rawFeedMessages.filter((m) =>
     searchQuery.trim()
       ? m.content.toLowerCase().includes(searchQuery.toLowerCase()) ||
         m.authorName.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -1946,11 +2211,11 @@ export function ChannelStage({
 
   const pinnedList = messages.filter((m) => m.pinned);
   const activeThreadMessage =
-    !dmThread && activeThreadMessageId
+    !isDirectOrGroup && activeThreadMessageId
       ? messages.find((m) => m.id === activeThreadMessageId) || null
       : null;
 
-  const mentionMatch = !dmThread ? composerText.match(/(?:^|\s)@([a-zA-Z0-9_]*)$/) : null;
+  const mentionMatch = !isDirectOrGroup ? composerText.match(/(?:^|\s)@([a-zA-Z0-9_]*)$/) : null;
   const mentionSuggestions = mentionMatch
     ? (() => {
         const q = mentionMatch[1].toLowerCase();
@@ -2000,16 +2265,19 @@ export function ChannelStage({
   };
 
   const handleForwardToTarget = async (target: {
-    type: 'channel' | 'dm';
+    type: 'channel' | 'dm' | 'group';
     serverId?: string;
     channelId?: string;
     dmThread?: DmThreadItem;
+    groupChat?: GroupChatItem;
   }) => {
     if (!forwardMsg) return;
     setForwardingBusy(true);
-    const sourceLabel = dmThread
-      ? `DM (${peerMeta?.displayName || forwardMsg.authorName})`
-      : `#${channel?.name || 'kanal'}`;
+    const sourceLabel = groupChat
+      ? `Grup (${groupChat.name})`
+      : dmThread
+        ? `DM (${peerMeta?.displayName || forwardMsg.authorName})`
+        : `#${channel?.name || 'kanal'}`;
     const attachmentInput: MessageAttachmentInput | undefined = forwardMsg.attachmentUrl
       ? {
           type: forwardMsg.attachmentType || 'image',
@@ -2047,6 +2315,17 @@ export function ChannelStage({
           isSpoiler: forwardMsg.isSpoiler,
           attachment: attachmentInput,
         });
+      } else if (target.type === 'group' && target.groupChat) {
+        await sendGroupMessage({
+          groupId: target.groupChat.id,
+          groupName: target.groupChat.name,
+          memberUids: target.groupChat.memberUids,
+          profile,
+          content: forwardMsg.content || '',
+          forwardedFrom: `${forwardMsg.authorName} · ${sourceLabel}`,
+          isSpoiler: forwardMsg.isSpoiler,
+          attachment: attachmentInput,
+        });
       }
       onToast?.('Mesaj başarıyla iletildi.');
       setForwardMsg(null);
@@ -2069,11 +2348,12 @@ export function ChannelStage({
     try {
       await createMessageReminder({
         ownerUid: profile.uid,
-        sourceType: dmThread ? 'dm' : 'channel',
+        sourceType: groupChat ? 'group' : dmThread ? 'dm' : 'channel',
         serverId: serverId || undefined,
         channelId: channel?.id,
-        channelName: dmThread ? peerMeta?.displayName || 'DM' : channel?.name,
+        channelName: groupChat ? groupChat.name : dmThread ? peerMeta?.displayName || 'DM' : channel?.name,
         threadId: dmThread?.id,
+        groupId: groupChat?.id,
         messageId: reminderMsg.id,
         authorName: reminderMsg.authorName,
         contentPreview: reminderMsg.content || reminderMsg.attachmentName || 'Medya eki',
@@ -2115,11 +2395,12 @@ export function ChannelStage({
     try {
       await createMessageReminder({
         ownerUid: profile.uid,
-        sourceType: dmThread ? 'dm' : 'channel',
+        sourceType: groupChat ? 'group' : dmThread ? 'dm' : 'channel',
         serverId: serverId || undefined,
         channelId: channel?.id,
-        channelName: dmThread ? peerMeta?.displayName || 'DM' : channel?.name,
+        channelName: groupChat ? groupChat.name : dmThread ? peerMeta?.displayName || 'DM' : channel?.name,
         threadId: dmThread?.id,
+        groupId: groupChat?.id,
         messageId: reminderMsg.id,
         authorName: reminderMsg.authorName,
         contentPreview: reminderMsg.content || reminderMsg.attachmentName || 'Medya eki',
@@ -2160,13 +2441,19 @@ export function ChannelStage({
   const messageContextItems: ContextActionItem[] = contextMessage
     ? (() => {
         const isDm = Boolean(dmThread);
-        const channelMsg = !isDm ? (contextMessage as ChannelMessageItem) : null;
+        const isGroup = Boolean(groupChat);
+        const channelMsg = !isDm && !isGroup ? (contextMessage as ChannelMessageItem) : null;
         const dmMsg = isDm ? (contextMessage as DmMessageItem) : null;
+        const groupMsg = isGroup ? (contextMessage as GroupChatMessageItem) : null;
         const isAuthor = contextMessage.authorUid === profile.uid;
-        const canDeleteTarget = isAuthor || (!isDm && effectiveCanDeleteOthers);
-        const authorHandle = channelMsg?.authorUsername || peerMeta?.username || '';
+        const canDeleteTarget = isAuthor || (!isDm && !isGroup && effectiveCanDeleteOthers);
+        const authorHandle =
+          channelMsg?.authorUsername ||
+          groupChat?.memberProfiles?.[contextMessage.authorUid]?.username ||
+          peerMeta?.username ||
+          '';
         const isBookmarkedMsg = bookmarkedMessageIds.includes(contextMessage.id);
-        const copyLinkUrl = `https://orbit.chat/channels/${serverId || '@me'}/${channel?.id || dmThread?.id || 'genel'}/${contextMessage.id}`;
+        const copyLinkUrl = `https://orbit.chat/channels/${serverId || '@me'}/${channel?.id || groupChat?.id || dmThread?.id || 'genel'}/${contextMessage.id}`;
 
         return [
           // Group 1: Edit, Reply, Forward, Thread
@@ -2283,11 +2570,13 @@ export function ChannelStage({
               }
               void saveUserBookmark({
                 ownerUid: profile.uid,
-                sourceType: isDm ? 'dm' : 'channel',
+                sourceType: isGroup ? 'group' : isDm ? 'dm' : 'channel',
                 serverId: serverId || undefined,
                 channelId: channel?.id,
-                channelName: isDm ? peerMeta?.displayName || 'DM' : channel?.name,
+                channelName: isGroup ? groupChat?.name : isDm ? peerMeta?.displayName || 'DM' : channel?.name,
                 threadId: dmThread?.id,
+                groupId: groupChat?.id,
+                groupName: groupChat?.name,
                 messageId: contextMessage.id,
                 authorName: contextMessage.authorName,
                 contentPreview:
@@ -2391,6 +2680,8 @@ export function ChannelStage({
                   onClick: () => {
                     if (channelMsg && serverId && channel) {
                       void deleteChannelMessage(serverId, channel.id, channelMsg.id);
+                    } else if (groupMsg && groupChat) {
+                      void deleteGroupMessage(groupChat.id, groupMsg.id);
                     } else if (dmMsg && dmThread) {
                       void deleteDmMessage(dmThread.id, dmMsg.id);
                     }
@@ -2402,8 +2693,8 @@ export function ChannelStage({
       })()
     : [];
 
-  // DEDICATED DM / HOME EMPTY STATE (when no server channel and no DM thread active)
-  if (!channel && !dmThread) {
+  // DEDICATED DM / HOME EMPTY STATE (when no server channel, group chat or DM thread active)
+  if (!channel && !dmThread && !groupChat) {
     return (
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
         <header className="h-12 px-3 sm:px-4 border-b border-[var(--orb-divider)] flex items-center justify-between gap-2 shrink-0">
@@ -2512,9 +2803,36 @@ export function ChannelStage({
         </div>
       )}
 
-      <div className="flex-1 flex flex-col min-w-0 min-h-0 relative">
+      <div
+        className="flex-1 flex flex-col min-w-0 min-h-0 relative"
+        style={{ background: 'var(--orb-chat-bg)' }}
+      >
+        {/* #25 Chat Wallpaper Backdrop Layer */}
+        {settings.appearance.chatWallpaperCustomUrl ? (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-cover bg-center z-0"
+            style={{ backgroundImage: `url(${settings.appearance.chatWallpaperCustomUrl})` }}
+          />
+        ) : settings.appearance.chatWallpaper && settings.appearance.chatWallpaper !== 'none' ? (
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-0 z-0 orbit-wp-${settings.appearance.chatWallpaper}`}
+          />
+        ) : null}
+        {(settings.appearance.chatWallpaperCustomUrl ||
+          (settings.appearance.chatWallpaper && settings.appearance.chatWallpaper !== 'none')) && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-black z-0"
+            style={{
+              opacity: Math.min(0.85, Math.max(0, (settings.appearance.chatWallpaperDim ?? 35) / 100)),
+            }}
+          />
+        )}
+
         {/* Unified 48px Header */}
-        <header className="h-12 px-3 sm:px-4 border-b border-[var(--orb-divider)] bg-[var(--orb-bg-surface)]/45 backdrop-blur-sm flex items-center justify-between gap-2 shrink-0">
+        <header className="relative z-10 h-12 px-3 sm:px-4 border-b border-[var(--orb-divider)] bg-[var(--orb-bg-surface)]/75 backdrop-blur-sm flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             {onOpenMobileMenu && (
               <IconButton
@@ -2526,7 +2844,46 @@ export function ChannelStage({
               />
             )}
 
-            {dmThread && peerMeta ? (() => {
+            {groupChat ? (() => {
+              const groupInitials = groupChat.name
+                .split(/\s+/)
+                .map((w) => w[0] || '')
+                .join('')
+                .slice(0, 2)
+                .toUpperCase() || 'GR';
+              return (
+                <>
+                  {groupChat.photoUrl ? (
+                    <img
+                      src={groupChat.photoUrl}
+                      alt={groupChat.name}
+                      referrerPolicy="no-referrer"
+                      className="w-7 h-7 rounded-[var(--orb-radius-md)] object-cover border border-[var(--orb-border-subtle)] shrink-0"
+                    />
+                  ) : (
+                    <div className="w-7 h-7 rounded-[var(--orb-radius-md)] bg-gradient-to-br from-indigo-500 to-fuchsia-600 flex items-center justify-center text-[11px] font-bold text-white shrink-0">
+                      {groupInitials}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onOpenGroupManage?.()}
+                    className="text-sm font-bold text-[var(--orb-text-primary)] truncate hover:underline cursor-pointer"
+                  >
+                    {groupChat.name}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenGroupManage?.()}
+                    className="cursor-pointer shrink-0"
+                  >
+                    <Badge tone="neutral" size="sm">
+                      {groupChat.memberUids.length} üye
+                    </Badge>
+                  </button>
+                </>
+              );
+            })() : dmThread && peerMeta ? (() => {
               const peerStatus: OrbitPresenceStatus =
                 (peerUid ? members.find((m) => m.uid === peerUid)?.status : undefined) ||
                 peerMeta.status ||
@@ -2593,33 +2950,101 @@ export function ChannelStage({
           </div>
 
           <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+            {groupChat && (
+              <>
+                <IconButton
+                  icon={activeRtcMatchesCurrentRoom ? PhoneOff : PhoneCall}
+                  label={
+                    activeRtcMatchesCurrentRoom
+                      ? 'Grup aramasından ayrıl'
+                      : 'Grup sesli aramasını başlat / katıl'
+                  }
+                  tone={activeRtcMatchesCurrentRoom ? 'danger' : 'ghost'}
+                  size="sm"
+                  onClick={() => {
+                    if (activeRtcMatchesCurrentRoom) {
+                      onLeaveRtcCall?.();
+                    } else {
+                      onJoinRtcCall?.({
+                        roomId: buildRtcRoomId({
+                          roomType: 'group_call',
+                          groupId: groupChat.id,
+                        }),
+                        roomType: 'group_call',
+                        groupId: groupChat.id,
+                        roomLabel: groupChat.name,
+                      });
+                      for (const uid of groupChat.memberUids) {
+                        if (uid === profile.uid) continue;
+                        void sendVoiceCallNotification({
+                          sender: profile,
+                          recipientUid: uid,
+                          groupId: groupChat.id,
+                          groupName: groupChat.name,
+                        });
+                      }
+                      onToast?.(`${groupChat.name} sesli görüşmesi başlatıldı.`);
+                    }
+                  }}
+                />
+                <IconButton
+                  icon={UsersRound}
+                  label="Grup üyeleri ve ayarları"
+                  size="sm"
+                  onClick={() => onOpenGroupManage?.()}
+                />
+              </>
+            )}
             {dmThread && peerMeta && peerUid && (
               <>
                 <IconButton
-                  icon={PhoneCall}
-                  label="Sesli Arama Bildirimi Gönder"
+                  icon={activeRtcMatchesCurrentRoom ? PhoneOff : PhoneCall}
+                  label={activeRtcMatchesCurrentRoom ? 'Aramayı Bitir' : 'Sesli Arama Başlat'}
+                  tone={activeRtcMatchesCurrentRoom ? 'danger' : 'ghost'}
                   size="sm"
                   onClick={() => {
+                    if (activeRtcMatchesCurrentRoom) {
+                      onLeaveRtcCall?.();
+                      return;
+                    }
+                    onJoinRtcCall?.({
+                      roomId: buildRtcRoomId({
+                        roomType: 'dm_call',
+                        dmThreadId: dmThread.id,
+                      }),
+                      roomType: 'dm_call',
+                      dmThreadId: dmThread.id,
+                      roomLabel: peerMeta.displayName,
+                    });
                     void sendVoiceCallNotification({
                       sender: profile,
                       recipientUid: peerUid,
                       dmThreadId: dmThread.id,
                     });
-                    onToast?.(`${peerMeta.displayName} kullanıcısına sesli arama bildirimi gönderildi.`);
+                    onToast?.(`${peerMeta.displayName} ile sesli arama başlatıldı.`);
                   }}
                 />
                 <IconButton
                   icon={Video}
-                  label="Görüntülü Arama Bildirimi Gönder"
+                  label="Ekran Paylaşımlı / Görüntülü Arama Başlat"
                   size="sm"
                   onClick={() => {
+                    onJoinRtcCall?.({
+                      roomId: buildRtcRoomId({
+                        roomType: 'dm_call',
+                        dmThreadId: dmThread.id,
+                      }),
+                      roomType: 'dm_call',
+                      dmThreadId: dmThread.id,
+                      roomLabel: peerMeta.displayName,
+                    });
                     void sendVoiceCallNotification({
                       sender: profile,
                       recipientUid: peerUid,
                       dmThreadId: dmThread.id,
                       isVideo: true,
                     });
-                    onToast?.(`${peerMeta.displayName} kullanıcısına görüntülü arama bildirimi gönderildi.`);
+                    onToast?.(`${peerMeta.displayName} kullanıcısına görüntülü/sesli arama bildirimi gönderildi.`);
                   }}
                 />
               </>
@@ -2683,6 +3108,163 @@ export function ChannelStage({
             )}
           </div>
         </header>
+
+        {/* Live DM / Group Voice Call & Screen Share Dock (#14, #15) */}
+        {activeRtcMatchesCurrentRoom && (
+          <div className="relative z-10 px-3 sm:px-4 py-2.5 border-b border-[var(--orb-divider)] bg-[var(--orb-bg-dock)]/90 backdrop-blur-md space-y-2.5 shrink-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-2.5 h-2.5 rounded-full bg-[var(--orb-success)] animate-pulse shrink-0" />
+                <span className="text-xs font-bold text-[var(--orb-success-text)] truncate">
+                  Canlı Sesli Görüşme
+                </span>
+                {voiceConnectedAtMs && (
+                  <Badge tone="success" size="sm">
+                    <VoiceElapsedClock startedAtMs={voiceConnectedAtMs} />
+                  </Badge>
+                )}
+                <span className="text-[11px] text-[var(--orb-text-muted)]">
+                  · {rtcParticipants.length} katılımcı
+                  {rtcConnectionState && rtcConnectionState !== 'connected'
+                    ? ` (${rtcConnectionState === 'connecting' ? 'Bağlanıyor' : rtcConnectionState})`
+                    : ''}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={voiceMuted ? 'danger' : 'secondary'}
+                  leftIcon={voiceMuted ? MicOff : Mic}
+                  onClick={onToggleVoiceMute}
+                >
+                  {voiceMuted ? 'Aç' : 'Sustur'}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={voiceDeafened ? 'danger' : 'secondary'}
+                  leftIcon={voiceDeafened ? HeadphoneOff : Headphones}
+                  onClick={onToggleVoiceDeafen}
+                >
+                  {voiceDeafened ? 'Kulaklık Aç' : 'Sağır'}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={screenStream || isScreenSharing ? 'primary' : 'secondary'}
+                  leftIcon={MonitorUp}
+                  onClick={() => void handleToggleScreenShare()}
+                >
+                  {screenStream || isScreenSharing ? 'Paylaşımı Durdur' : 'Ekran Paylaş'}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="danger"
+                  leftIcon={PhoneOff}
+                  onClick={() => onLeaveRtcCall?.()}
+                >
+                  Ayrıl
+                </Button>
+              </div>
+            </div>
+
+            {rtcParticipants.length > 0 && (
+              <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+                {rtcParticipants.map((p) => {
+                  const speakingNow =
+                    p.uid === profile.uid
+                      ? !voiceMuted && !voiceDeafened && liveIsSpeaking
+                      : !p.muted && !p.deafened && Boolean(p.speaking);
+                  return (
+                    <div
+                      key={p.uid}
+                      className={`px-2 py-1 rounded-[var(--orb-radius-md)] orbit-surface inline-flex items-center gap-1.5 shrink-0 ${
+                        speakingNow ? 'ring-2 ring-[var(--orb-success)]' : ''
+                      }`}
+                    >
+                      <OrbitAvatar
+                        avatarId={p.avatarId || 'eclipse'}
+                        customUrl={p.customAvatarUrl}
+                        displayName={p.displayName}
+                        size="xs"
+                      />
+                      <span className="text-xs font-medium text-[var(--orb-text-primary)] max-w-[110px] truncate">
+                        {p.displayName}
+                      </span>
+                      {p.muted && <Icon icon={MicOff} size="xs" tone="danger" />}
+                      {p.screenSharing && <Icon icon={MonitorUp} size="xs" tone="accent" />}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {screenShareError && (
+              <p className="text-[11px] text-[var(--orb-danger-text)]">{screenShareError}</p>
+            )}
+
+            {(screenStream || remoteScreenStreams.length > 0) && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {screenStream && (
+                  <div className="orbit-surface rounded-[var(--orb-radius-md)] p-2 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-[var(--orb-accent-text)]">
+                        Senin Ekran Paylaşımın
+                      </span>
+                      <button
+                        type="button"
+                        onClick={stopScreenShare}
+                        className="text-[var(--orb-danger-text)] hover:underline cursor-pointer"
+                      >
+                        Durdur
+                      </button>
+                    </div>
+                    <RtcStreamVideo
+                      stream={screenStream}
+                      className="w-full max-h-52 rounded-[var(--orb-radius-sm)] bg-black object-contain"
+                    />
+                  </div>
+                )}
+                {remoteScreenStreams.map((rs) => {
+                  const sharer = rtcParticipants.find((p) => p.uid === rs.uid);
+                  const hidden =
+                    settings.voice.hideStreamPreviews && !revealedStreamIds[rs.uid];
+                  return (
+                    <div
+                      key={rs.uid}
+                      className="orbit-surface rounded-[var(--orb-radius-md)] p-2 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-semibold text-[var(--orb-success-text)]">
+                          {sharer?.displayName || rs.displayName || 'Katılımcı'} · Ekran
+                        </span>
+                        {hidden && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRevealedStreamIds((prev) => ({ ...prev, [rs.uid]: true }))
+                            }
+                            className="text-[var(--orb-accent-text)] hover:underline cursor-pointer"
+                          >
+                            Göster
+                          </button>
+                        )}
+                      </div>
+                      {!hidden && (
+                        <RtcStreamVideo
+                          stream={rs.stream}
+                          className="w-full max-h-52 rounded-[var(--orb-radius-sm)] bg-black object-contain"
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Search Bar Drawer */}
         <AnimatePresence>
@@ -2793,7 +3375,7 @@ export function ChannelStage({
               viewportHeight: el.clientHeight || 640,
             });
           }}
-          className="flex-1 overflow-y-auto orbit-scroll px-3 sm:px-5 py-4 space-y-3 relative"
+          className="relative z-10 flex-1 overflow-y-auto orbit-scroll px-3 sm:px-5 py-4 space-y-3"
         >
           {/* Media Channel Visual Gallery Strip */}
           {channel?.type === 'media' && activeMessages.some((m) => m.attachmentType === 'image' || m.attachmentType === 'gif') && (
@@ -2858,16 +3440,18 @@ export function ChannelStage({
                 pose="happy"
                 title="Burası sessiz. İlk mesajı sen yaz."
                 description={
-                  dmThread && peerMeta
-                    ? `@${peerMeta.username} ile sohbetin başlangıcı burası. İlk mesajını veya bir Orbit tilki çıkartmasını hemen gönderebilirsin.`
-                    : channel?.type === 'forum'
-                      ? 'Bu forum kanalında ilk başlığı veya tartışmayı başlatarak alt konu akışı oluşturabilirsin.'
-                      : channel?.type === 'media'
-                        ? 'Bu medya kanalı fotoğraf ve GIF paylaşımları için hazır. İlk paylaşımı sen yap.'
-                        : `#${channel?.name || 'kanal'} kanalının ilk mesajı henüz yazılmadı. Aşağıdaki alana yazarak sohbeti başlat.`
+                  groupChat
+                    ? `${groupChat.name} grup sohbeti başlatıldı. İlk mesajı veya bir çıkartmayı hemen paylaş.`
+                    : dmThread && peerMeta
+                      ? `@${peerMeta.username} ile sohbetin başlangıcı burası. İlk mesajını veya bir Orbit tilki çıkartmasını hemen gönderebilirsin.`
+                      : channel?.type === 'forum'
+                        ? 'Bu forum kanalında ilk başlığı veya tartışmayı başlatarak alt konu akışı oluşturabilirsin.'
+                        : channel?.type === 'media'
+                          ? 'Bu medya kanalı fotoğraf ve GIF paylaşımları için hazır. İlk paylaşımı sen yap.'
+                          : `#${channel?.name || 'kanal'} kanalının ilk mesajı henüz yazılmadı. Aşağıdaki alana yazarak sohbeti başlat.`
                 }
                 action={
-                  dmThread || canSendMessages ? (
+                  isDirectOrGroup || canSendMessages ? (
                     <Button
                       variant="primary"
                       size="sm"
@@ -2919,22 +3503,28 @@ export function ChannelStage({
                       msg.isSpoiler &&
                       settings.chat.spoilerMode !== 'always' &&
                       !revealedSpoilers[msg.id];
-                    const channelMsg = !dmThread ? (msg as ChannelMessageItem) : null;
+                    const channelMsg = !isDirectOrGroup ? (msg as ChannelMessageItem) : null;
                     const dmMsg = dmThread ? (msg as DmMessageItem) : null;
-                    const authorMember = !dmThread
+                    const groupMsg = groupChat ? (msg as GroupChatMessageItem) : null;
+                    const authorMember = !isDirectOrGroup
                       ? members.find((m) => m.uid === msg.authorUid)
                       : undefined;
                     const authorHighestRole = authorMember
                       ? getHighestMemberRole(authorMember, roles)
                       : null;
+                    const groupMemberMeta = groupChat?.memberProfiles?.[msg.authorUid];
+                    const livePeerProfile = liveProfilesByUid[msg.authorUid];
                     const authorStatus: OrbitPresenceStatus | undefined = isAuthor
                       ? profile.status
-                      : dmThread
-                        ? msg.authorUid === peerUid
-                          ? (peerUid ? members.find((m) => m.uid === peerUid)?.status : undefined) ||
-                            peerMeta?.status
-                          : undefined
-                        : authorMember?.status;
+                      : groupChat
+                        ? livePeerProfile?.status
+                        : dmThread
+                          ? msg.authorUid === peerUid
+                            ? (peerUid ? members.find((m) => m.uid === peerUid)?.status : undefined) ||
+                              livePeerProfile?.status ||
+                              peerMeta?.status
+                            : undefined
+                          : authorMember?.status;
 
                     return (
                       <React.Fragment key={msg.id}>
@@ -2958,15 +3548,15 @@ export function ChannelStage({
                           msg={msg}
                           viewerUid={profile.uid}
                           viewerUsername={profile.username}
-                          isDm={Boolean(dmThread)}
+                          isDm={Boolean(dmThread || groupChat)}
                           grouped={channel?.type === 'forum' ? false : grouped}
-                          canDelete={isAuthor || (!dmThread && effectiveCanDeleteOthers)}
-                          canPin={Boolean(!dmThread && effectiveCanPin)}
+                          canDelete={isAuthor || (!isDirectOrGroup && effectiveCanDeleteOthers)}
+                          canPin={Boolean(!isDirectOrGroup && effectiveCanPin)}
                           canEdit={isAuthor}
                           canReact={effectiveCanReact}
-                          canReply={Boolean(dmThread || canSendMessages)}
+                          canReply={Boolean(dmThread || groupChat || canSendMessages)}
                           canOpenThread={Boolean(
-                            !dmThread && (effectiveCanThread || (channelMsg?.threadCount || 0) > 0)
+                            !isDirectOrGroup && (effectiveCanThread || (channelMsg?.threadCount || 0) > 0)
                           )}
                           isEditing={editingMessageId === msg.id}
                           editingDraft={editingDraft}
@@ -2982,13 +3572,17 @@ export function ChannelStage({
                           }}
                           authorColor={authorHighestRole?.color}
                           authorCustomAvatarUrl={
-                            dmThread
+                            groupChat
                               ? isAuthor
                                 ? profile.customAvatarUrl
-                                : peerMeta?.customAvatarUrl
-                              : authorMember?.serverAvatarUrl ||
-                                authorMember?.customAvatarUrl ||
-                                (isAuthor ? profile.customAvatarUrl : undefined)
+                                : livePeerProfile?.customAvatarUrl ?? groupMemberMeta?.customAvatarUrl
+                              : dmThread
+                                ? isAuthor
+                                  ? profile.customAvatarUrl
+                                  : livePeerProfile?.customAvatarUrl ?? peerMeta?.customAvatarUrl
+                                : authorMember?.serverAvatarUrl ||
+                                  authorMember?.customAvatarUrl ||
+                                  (isAuthor ? profile.customAvatarUrl : undefined)
                           }
                           authorStatus={authorStatus}
                           spoilerHidden={Boolean(spoilerHidden)}
@@ -3003,6 +3597,7 @@ export function ChannelStage({
                           showEmbeds={effectiveShowEmbeds}
                           doubleTapEnabled={settings.chat.doubleTapToReact}
                           doubleTapEmoji={settings.chat.doubleTapEmoji || '❤️'}
+                          chatBubbleStyle={settings.appearance.chatBubbleStyle || 'flat'}
                           onRevealSpoiler={() =>
                             setRevealedSpoilers((prev) => ({ ...prev, [msg.id]: true }))
                           }
@@ -3014,8 +3609,7 @@ export function ChannelStage({
                               onToast?.('Bu kanalda tepki ekleme iznin yok.');
                               return;
                             }
-                            if (channelMsg) void handleToggleChannelReaction(channelMsg, emoji);
-                            else if (dmMsg) void handleToggleDmReaction(dmMsg, emoji);
+                            handleToggleMessageReaction(msg, emoji);
                           }}
                           onOpenReactionInspect={() => setInspectReactionsMsg(msg)}
                           onOpenEmojiPicker={() => {
@@ -3026,7 +3620,9 @@ export function ChannelStage({
                           }}
                           onOpenImageLightbox={(url, name) => setLightboxImage({ url, name })}
                           onReply={
-                            channelMsg && canSendMessages ? () => setReplyTo(channelMsg) : undefined
+                            (channelMsg || groupMsg) && (groupChat || canSendMessages)
+                              ? () => setReplyTo(channelMsg || groupMsg)
+                              : undefined
                           }
                           onForward={() => setForwardMsg(msg)}
                           onOpenThread={
@@ -3048,6 +3644,8 @@ export function ChannelStage({
                           onDelete={() => {
                             if (channelMsg && serverId && channel) {
                               void deleteChannelMessage(serverId, channel.id, channelMsg.id);
+                            } else if (groupMsg && groupChat) {
+                              void deleteGroupMessage(groupChat.id, groupMsg.id);
                             } else if (dmMsg && dmThread) {
                               void deleteDmMessage(dmThread.id, dmMsg.id);
                             }
@@ -3089,7 +3687,7 @@ export function ChannelStage({
         </AnimatePresence>
 
         {/* Live Typing Indicator */}
-        <div className="px-4 sm:px-5 h-5 flex items-center shrink-0">
+        <div className="relative z-10 px-4 sm:px-5 h-5 flex items-center shrink-0">
           {isTypingActive && (
             <div className="inline-flex items-center gap-1.5 text-[11px] text-[var(--orb-text-muted)]">
               <span
@@ -3143,14 +3741,14 @@ export function ChannelStage({
         />
 
         {/* Composer */}
-        {!dmThread && !canSendMessages ? (
-          <div className="px-3 sm:px-4 pb-4 pt-1 shrink-0">
+        {!isDirectOrGroup && !canSendMessages ? (
+          <div className="relative z-10 px-3 sm:px-4 pb-4 pt-1 shrink-0">
             <div className="orbit-surface rounded-[var(--orb-radius-md)] px-4 py-2.5 text-xs text-[var(--orb-text-muted)] text-center">
               Bu kanalda mesaj gönderme iznin bulunmuyor (yalnızca okuma).
             </div>
           </div>
         ) : (
-          <form onSubmit={handleSend} className="px-3 sm:px-4 pb-4 pt-1 space-y-2 relative shrink-0">
+          <form onSubmit={handleSend} className="relative z-10 px-3 sm:px-4 pb-4 pt-1 space-y-2 shrink-0">
             {replyTo && (
               <div className="px-3 py-1.5 rounded-t-[var(--orb-radius-md)] orbit-surface flex items-center justify-between text-xs">
                 <span className="text-[var(--orb-text-muted)] truncate">
@@ -3273,7 +3871,7 @@ export function ChannelStage({
                     </span>
                   )}
                 </button>
-                {!dmThread && canManageMessages && (
+                {!isDirectOrGroup && canManageMessages && (
                   <button
                     type="button"
                     onClick={() => {
@@ -3308,7 +3906,7 @@ export function ChannelStage({
                     mode={pickerMode}
                     allowGifTab={effectiveCanAttach}
                     allowStickerTab
-                    allowCustomTokens={!dmThread}
+                    allowCustomTokens={!isDirectOrGroup}
                     serverEmojis={serverEmojis}
                     onSwitchTab={(tab) => setPickerMode(tab)}
                     onSelectEmoji={(em) => {
@@ -3331,14 +3929,10 @@ export function ChannelStage({
                     mode="emoji"
                     allowGifTab={false}
                     allowStickerTab={false}
-                    allowCustomTokens={!dmThread}
+                    allowCustomTokens={!isDirectOrGroup}
                     serverEmojis={serverEmojis}
                     onSelectEmoji={(em) => {
-                      if (dmThread) {
-                        void handleToggleDmReaction(reactionTargetMsg as DmMessageItem, em);
-                      } else {
-                        void handleToggleChannelReaction(reactionTargetMsg as ChannelMessageItem, em);
-                      }
+                      handleToggleMessageReaction(reactionTargetMsg, em);
                       setReactionTargetMsg(null);
                     }}
                     onClose={() => setReactionTargetMsg(null)}
@@ -3479,9 +4073,11 @@ export function ChannelStage({
                       ? `Yavaş mod: ${remainingSlowmodeSec} sn bekle...`
                       : markSpoiler
                         ? 'Spoiler mesaj yaz...'
-                        : dmThread && peerMeta
-                          ? `@${peerMeta.username} kullanıcısına mesaj gönder`
-                          : `#${channel?.name || 'kanal'} kanalına mesaj gönder`
+                        : groupChat
+                          ? `${groupChat.name} grubuna mesaj gönder`
+                          : dmThread && peerMeta
+                            ? `@${peerMeta.username} kullanıcısına mesaj gönder`
+                            : `#${channel?.name || 'kanal'} kanalına mesaj gönder`
                   }
                   aria-label="Mesaj yaz"
                   className="flex-1 bg-transparent text-sm text-[var(--orb-text-primary)] placeholder:text-[var(--orb-text-subtle)] focus:outline-none min-w-0 px-1"
@@ -3584,14 +4180,7 @@ export function ChannelStage({
                           key={emoji}
                           type="button"
                           onClick={() => {
-                            if (dmThread) {
-                              void handleToggleDmReaction(contextMessage as DmMessageItem, emoji);
-                            } else {
-                              void handleToggleChannelReaction(
-                                contextMessage as ChannelMessageItem,
-                                emoji
-                              );
-                            }
+                            handleToggleMessageReaction(contextMessage, emoji);
                             setContextMessage(null);
                             setEditingDoubleTapEmoji(false);
                           }}
@@ -3843,6 +4432,38 @@ export function ChannelStage({
                       </div>
                     )}
 
+                    {groupChatsList.length > 0 && (
+                      <div className="space-y-2">
+                        <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
+                          Grup Sohbetine İlet
+                        </p>
+                        <div className="space-y-1.5 max-h-36 overflow-y-auto orbit-scroll">
+                          {groupChatsList
+                            .filter((g) =>
+                              !q ? true : g.name.toLowerCase().includes(q)
+                            )
+                            .map((g) => (
+                              <button
+                                key={g.id}
+                                type="button"
+                                disabled={forwardingBusy}
+                                onClick={() =>
+                                  void handleForwardToTarget({ type: 'group', groupChat: g })
+                                }
+                                className="w-full px-3 py-2 rounded-[var(--orb-radius-md)] orbit-surface hover:border-[var(--orb-accent)] flex items-center justify-between gap-2 text-left cursor-pointer"
+                              >
+                                <span className="text-xs font-semibold text-[var(--orb-text-primary)] truncate">
+                                  {g.name} ({g.memberUids.length} üye)
+                                </span>
+                                <span className="text-[11px] text-[var(--orb-accent-text)] shrink-0">
+                                  İlet →
+                                </span>
+                              </button>
+                            ))}
+                        </div>
+                      </div>
+                    )}
+
                     {dmThreadsList.length > 0 && (
                       <div className="space-y-2">
                         <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
@@ -4030,11 +4651,13 @@ export function ChannelStage({
                     setAppTargetMsg(null);
                     void saveUserBookmark({
                       ownerUid: profile.uid,
-                      sourceType: dmThread ? 'dm' : 'channel',
+                      sourceType: groupChat ? 'group' : dmThread ? 'dm' : 'channel',
                       serverId: serverId || undefined,
                       channelId: channel?.id,
-                      channelName: dmThread ? peerMeta?.displayName || 'DM' : channel?.name,
+                      channelName: groupChat ? groupChat.name : dmThread ? peerMeta?.displayName || 'DM' : channel?.name,
                       threadId: dmThread?.id,
+                      groupId: groupChat?.id,
+                      groupName: groupChat?.name,
                       messageId: target.id,
                       authorName: target.authorName,
                       contentPreview: target.content || target.attachmentName || 'Medya eki',

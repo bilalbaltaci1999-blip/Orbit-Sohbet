@@ -1,4 +1,5 @@
 import { auth } from './firebase';
+import { resolveOrbitApiUrl } from './orbitApi';
 import type { KlipyGifSearchResponse } from './orbitKlipy';
 
 export interface KlipyFetchOptions {
@@ -105,7 +106,10 @@ export async function fetchKlipyTrendingGifs(
   if (options.refresh) {
     params.set('refresh', '1');
   }
-  return requestKlipyProxy(`/api/gifs/trending?${params.toString()}`, options.signal);
+  return requestKlipyProxy(
+    resolveOrbitApiUrl(`/api/gifs/trending?${params.toString()}`),
+    options.signal
+  );
 }
 
 export async function fetchKlipySearchGifs(
@@ -119,5 +123,8 @@ export async function fetchKlipySearchGifs(
     page: String(page),
     per_page: String(perPage),
   });
-  return requestKlipyProxy(`/api/gifs/search?${params.toString()}`, options.signal);
+  return requestKlipyProxy(
+    resolveOrbitApiUrl(`/api/gifs/search?${params.toString()}`),
+    options.signal
+  );
 }

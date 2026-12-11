@@ -14,6 +14,32 @@ export type OrbitAttachmentType = 'image' | 'gif' | 'voice';
 
 export type OrbitThemeMode = 'dark' | 'light' | 'midnight';
 
+export type OrbitChatThemeId =
+  | 'default'
+  | 'cosmic_nebula'
+  | 'aurora_mint'
+  | 'sunset_ember'
+  | 'midnight_slate'
+  | 'ocean_depth';
+
+export type OrbitChatWallpaperId =
+  | 'none'
+  | 'starfield'
+  | 'grid'
+  | 'aurora_mesh'
+  | 'dots'
+  | 'custom';
+
+export type OrbitFontFamilyId = 'jakarta' | 'outfit' | 'inter' | 'lora' | 'mono';
+
+export type OrbitChatBubbleStyleId =
+  | 'flat'
+  | 'rounded_soft'
+  | 'indigo_accent'
+  | 'emerald_glass'
+  | 'amber_warm'
+  | 'rose_berry';
+
 export type OrbitAppIconId =
   | 'mavimor'
   | 'aurora_limited'
@@ -145,6 +171,12 @@ export interface OrbitUserSettings {
     showGamesInAutocomplete: boolean;
     showFavoritesServer: boolean;
     showDmActivityCards: boolean;
+    chatTheme?: OrbitChatThemeId;
+    chatWallpaper?: OrbitChatWallpaperId;
+    chatWallpaperCustomUrl?: string;
+    chatWallpaperDim?: number;
+    fontFamily?: OrbitFontFamilyId;
+    chatBubbleStyle?: OrbitChatBubbleStyleId;
   };
   voice: {
     inputMode: 'voice_activity' | 'push_to_talk';
@@ -160,6 +192,7 @@ export interface OrbitUserSettings {
     hideStreamPreviews: boolean;
     voiceInputDeviceId?: string;
     voiceOutputDeviceId?: string;
+    voiceJoinLeaveSounds?: boolean;
   };
   chat: {
     showLinkedMedia: boolean;
@@ -444,11 +477,13 @@ export interface ServerEmojiItem {
 export interface SavedBookmarkItem {
   id: string;
   ownerUid: string;
-  sourceType: 'channel' | 'dm';
+  sourceType: 'channel' | 'dm' | 'group';
   serverId?: string;
   channelId?: string;
   channelName?: string;
   threadId?: string;
+  groupId?: string;
+  groupName?: string;
   messageId: string;
   authorName: string;
   contentPreview: string;
@@ -458,11 +493,13 @@ export interface SavedBookmarkItem {
 export interface MessageReminderItem {
   id: string;
   ownerUid: string;
-  sourceType: 'channel' | 'dm';
+  sourceType: 'channel' | 'dm' | 'group';
   serverId?: string;
   channelId?: string;
   channelName?: string;
   threadId?: string;
+  groupId?: string;
+  groupName?: string;
   messageId: string;
   authorName: string;
   contentPreview: string;
@@ -515,6 +552,78 @@ export interface DmMessageItem {
   createdAt?: Timestamp | null;
 }
 
+export interface GroupChatItem {
+  id: string;
+  name: string;
+  initials: string;
+  iconColor: string;
+  photoUrl?: string;
+  ownerUid: string;
+  memberUids: string[];
+  memberProfiles: Record<string, DmParticipantMeta>;
+  lastMessage: string;
+  lastSenderUid: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface GroupChatMessageItem {
+  id: string;
+  groupId: string;
+  memberUids: string[];
+  authorUid: string;
+  authorName: string;
+  authorUsername?: string;
+  authorAvatarId: OrbitAvatarId;
+  authorCustomAvatarUrl?: string;
+  content: string;
+  attachmentType?: OrbitAttachmentType;
+  attachmentUrl?: string;
+  attachmentName?: string;
+  attachmentDurationSec?: number;
+  attachmentWaveform?: number[];
+  replyTargetId?: string;
+  replyPreview?: string;
+  forwardedFrom?: string;
+  isSpoiler: boolean;
+  reactions: Record<string, number>;
+  reactionUsers?: Record<string, string[]>;
+  editedAt?: Timestamp | null;
+  createdAt?: Timestamp | null;
+}
+
+export type RtcRoomType = 'voice_channel' | 'group_call' | 'dm_call';
+
+export interface RtcParticipantDoc {
+  uid: string;
+  roomId: string;
+  roomType: RtcRoomType;
+  serverId?: string;
+  channelId?: string;
+  groupId?: string;
+  dmThreadId?: string;
+  displayName: string;
+  avatarId: OrbitAvatarId;
+  customAvatarUrl?: string;
+  muted: boolean;
+  deafened: boolean;
+  speaking: boolean;
+  screenSharing: boolean;
+  joinedAtMs: number;
+  updatedAt?: Timestamp | null;
+}
+
+export interface RtcSignalDoc {
+  id: string;
+  roomId: string;
+  fromUid: string;
+  toUid: string;
+  type: 'offer' | 'answer' | 'ice' | 'bye';
+  sdp?: string;
+  candidate?: string;
+  createdAt?: Timestamp | null;
+}
+
 export interface BetaFeedbackItem {
   id: string;
   uid: string;
@@ -528,6 +637,7 @@ export interface BetaFeedbackItem {
 
 export type OrbitNotificationType =
   | 'dm'
+  | 'group_message'
   | 'channel_message'
   | 'reply'
   | 'reaction'
@@ -556,6 +666,8 @@ export interface OrbitNotificationItem {
   serverName?: string;
   channelId?: string;
   channelName?: string;
+  groupId?: string;
+  groupName?: string;
   dmThreadId?: string;
   messageId?: string;
   emoji?: string;
@@ -714,6 +826,12 @@ export function createDefaultOrbitSettings(uid: string): OrbitUserSettings {
       showGamesInAutocomplete: true,
       showFavoritesServer: true,
       showDmActivityCards: true,
+      chatTheme: 'default',
+      chatWallpaper: 'none',
+      chatWallpaperCustomUrl: '',
+      chatWallpaperDim: 35,
+      fontFamily: 'jakarta',
+      chatBubbleStyle: 'flat',
     },
     voice: {
       inputMode: 'voice_activity',
@@ -729,6 +847,7 @@ export function createDefaultOrbitSettings(uid: string): OrbitUserSettings {
       hideStreamPreviews: false,
       voiceInputDeviceId: '',
       voiceOutputDeviceId: '',
+      voiceJoinLeaveSounds: true,
     },
     chat: {
       showLinkedMedia: true,
@@ -896,34 +1015,170 @@ export const ORBIT_DISPLAY_NAME_STYLES: ReadonlyArray<{
     id: 'aurora_gradient',
     label: 'Aurora Geçişi',
     subtitle: 'Camgöbeği ve mor nebula geçişi',
-    className:
-      'bg-gradient-to-r from-indigo-300 via-sky-300 to-violet-300 bg-clip-text text-transparent font-extrabold',
+    className: 'orbit-name-style-aurora font-extrabold',
   },
   {
     id: 'classic_serif',
     label: 'Klasik Serif',
     subtitle: 'Zarif editoryal yazı tipi',
-    className: 'font-serif tracking-wide text-amber-100',
+    className: 'orbit-name-style-serif font-serif tracking-wide font-semibold',
   },
   {
     id: 'cyber_mono',
     label: 'Siber Mono',
     subtitle: 'Teknik terminal tipografisi',
-    className: 'font-mono tracking-tight text-emerald-300',
+    className: 'orbit-name-style-mono font-mono tracking-tight font-semibold',
   },
   {
     id: 'solar_gold',
     label: 'Güneş Altını',
     subtitle: 'Sıcak altın & amber parıltı',
-    className:
-      'bg-gradient-to-r from-amber-200 via-yellow-300 to-orange-300 bg-clip-text text-transparent font-extrabold',
+    className: 'orbit-name-style-gold font-extrabold',
   },
   {
     id: 'neon_violet',
     label: 'Neon Mor',
     subtitle: 'Canlı mor & pembe vurgu',
-    className:
-      'bg-gradient-to-r from-violet-300 via-fuchsia-300 to-indigo-300 bg-clip-text text-transparent font-extrabold',
+    className: 'orbit-name-style-violet font-extrabold',
+  },
+];
+
+export const ORBIT_CHAT_THEMES: ReadonlyArray<{
+  id: OrbitChatThemeId;
+  label: string;
+  subtitle: string;
+  swatchClass: string;
+}> = [
+  {
+    id: 'default',
+    label: 'Klasik Orbit',
+    subtitle: 'Ana uygulama temasıyla birebir uyumlu yüzey',
+    swatchClass: 'from-slate-700 to-slate-900',
+  },
+  {
+    id: 'cosmic_nebula',
+    label: 'Kozmik Nebula',
+    subtitle: 'Mor ve çivit mavi tonlu sohbet derinliği',
+    swatchClass: 'from-indigo-600 to-violet-800',
+  },
+  {
+    id: 'aurora_mint',
+    label: 'Aurora Nane',
+    subtitle: 'Zümrüt yeşili ve okyanus serinliği',
+    swatchClass: 'from-emerald-600 to-teal-800',
+  },
+  {
+    id: 'sunset_ember',
+    label: 'Gün Batımı',
+    subtitle: 'Sıcak amber, kehribar ve yakut vurgusu',
+    swatchClass: 'from-amber-600 to-rose-700',
+  },
+  {
+    id: 'midnight_slate',
+    label: 'Derin Gece',
+    subtitle: 'Yüksek odaklı düşük parlamalı koyu yüzey',
+    swatchClass: 'from-zinc-800 to-neutral-950',
+  },
+  {
+    id: 'ocean_depth',
+    label: 'Derin Okyanus',
+    subtitle: 'Camgöbeği ve safir mavisi vurgular',
+    swatchClass: 'from-sky-600 to-blue-900',
+  },
+];
+
+export const ORBIT_CHAT_WALLPAPERS: ReadonlyArray<{
+  id: OrbitChatWallpaperId;
+  label: string;
+  subtitle: string;
+}> = [
+  { id: 'none', label: 'Düz Yüzey', subtitle: 'Desensiz sade sohbet alanı' },
+  { id: 'starfield', label: 'Yıldız Tarlası', subtitle: 'İnce yıldız noktaları ve kozmik derinlik' },
+  { id: 'grid', label: 'Teknik Izgara', subtitle: 'İnce geometrik piksel kılavuz çizgileri' },
+  { id: 'aurora_mesh', label: 'Aurora Işıltısı', subtitle: 'Yumuşak renk katmanlı arka plan dokusu' },
+  { id: 'dots', label: 'Nokta Dokusu', subtitle: 'Minimalist mikro nokta deseni' },
+  { id: 'custom', label: 'Özel Görsel', subtitle: 'Cihazından seçtiğin duvar kâğıdı' },
+];
+
+export const ORBIT_FONT_FAMILIES: ReadonlyArray<{
+  id: OrbitFontFamilyId;
+  label: string;
+  subtitle: string;
+  previewFont: string;
+}> = [
+  {
+    id: 'jakarta',
+    label: 'Plus Jakarta Sans',
+    subtitle: 'Varsayılan dengeli Orbit yazı tipi',
+    previewFont: '"Plus Jakarta Sans", system-ui, sans-serif',
+  },
+  {
+    id: 'outfit',
+    label: 'Outfit Modern',
+    subtitle: 'Geometrik ve enerjik başlık uyumu',
+    previewFont: '"Outfit", "Plus Jakarta Sans", system-ui, sans-serif',
+  },
+  {
+    id: 'inter',
+    label: 'Inter Okuma',
+    subtitle: 'Uzun sohbetler için yüksek okunabilirlik',
+    previewFont: '"Inter", system-ui, sans-serif',
+  },
+  {
+    id: 'lora',
+    label: 'Lora Editoryal',
+    subtitle: 'Sıcak ve klasik serif tipografi',
+    previewFont: '"Lora", Georgia, serif',
+  },
+  {
+    id: 'mono',
+    label: 'JetBrains Mono',
+    subtitle: 'Geliştirici dostu eşit aralıklı yazı tipi',
+    previewFont: '"JetBrains Mono", ui-monospace, monospace',
+  },
+];
+
+export const ORBIT_CHAT_BUBBLE_STYLES: ReadonlyArray<{
+  id: OrbitChatBubbleStyleId;
+  label: string;
+  subtitle: string;
+  previewBg: string;
+}> = [
+  {
+    id: 'flat',
+    label: 'Klasik Akış',
+    subtitle: 'Balonsuz temiz mesaj satırları',
+    previewBg: 'bg-slate-700/60 border border-white/10',
+  },
+  {
+    id: 'rounded_soft',
+    label: 'Yumuşak Balon',
+    subtitle: 'Nötr tonlu belirgin sohbet balonları',
+    previewBg: 'bg-slate-600/80 border border-white/15',
+  },
+  {
+    id: 'indigo_accent',
+    label: 'Orbit Çivit',
+    subtitle: 'Kendi mesajlarında çivit mavisi baloncuk',
+    previewBg: 'bg-indigo-600 text-white',
+  },
+  {
+    id: 'emerald_glass',
+    label: 'Zümrüt Cam',
+    subtitle: 'Doğal zümrüt yeşili vurgulu balonlar',
+    previewBg: 'bg-emerald-700 text-white',
+  },
+  {
+    id: 'amber_warm',
+    label: 'Sıcak Kehribar',
+    subtitle: 'Altın kehribar tonunda yumuşak balonlar',
+    previewBg: 'bg-amber-600 text-white',
+  },
+  {
+    id: 'rose_berry',
+    label: 'Kızıl Yakut',
+    subtitle: 'Canlı yakut & fuşya sohbet balonları',
+    previewBg: 'bg-rose-600 text-white',
   },
 ];
 

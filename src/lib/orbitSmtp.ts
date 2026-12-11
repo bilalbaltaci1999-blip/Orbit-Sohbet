@@ -1,4 +1,5 @@
 import type { User } from 'firebase/auth';
+import { resolveOrbitApiUrl } from './orbitApi';
 
 export interface SmtpStatusResponse {
   configured: boolean;
@@ -32,7 +33,7 @@ async function postSmtpWithAuth(
 ): Promise<SmtpActionResponse> {
   try {
     const idToken = await user.getIdToken();
-    const res = await fetch(endpoint, {
+    const res = await fetch(resolveOrbitApiUrl(endpoint), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -69,7 +70,7 @@ async function postSmtpWithAuth(
 
 export async function fetchSmtpStatus(): Promise<SmtpStatusResponse> {
   try {
-    const res = await fetch('/api/smtp/status', { method: 'GET' });
+    const res = await fetch(resolveOrbitApiUrl('/api/smtp/status'), { method: 'GET' });
     if (!res.ok) {
       return {
         configured: false,

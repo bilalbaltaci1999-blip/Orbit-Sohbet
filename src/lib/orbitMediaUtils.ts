@@ -1,11 +1,170 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 const MAX_IMAGE_DATA_URL_LENGTH = 240000;
+const MAX_AVATAR_ANIMATED_DATA_URL_LENGTH = 175000;
+const MAX_BANNER_ANIMATED_DATA_URL_LENGTH = 215000;
+const MAX_WALLPAPER_DATA_URL_LENGTH = 200000;
 const MAX_VOICE_DATA_URL_LENGTH = 270000;
 const MAX_VOICE_SECONDS = 60;
 const WAVEFORM_BAR_COUNT = 28;
 
-function readFileAsDataUrl(file: Blob): Promise<string> {
+export interface AnimatedImageDetectionResult {
+  animated: boolean;
+  format: 'gif' | 'webp' | 'static';
+}
+
+export function detectAnimatedImageBytes(bytes: Uint8Array): AnimatedImageDetectionResult {
+  if (bytes.length < 16) return { animated: false, format: 'static' };
+
+  // Check GIF87a / GIF89a
+  const isGifHeader =
+    bytes[0] === 0x47 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x38 &&
+    (bytes[4] === 0x37 || bytes[4] === 0x39) &&
+    bytes[5] === 0x61;
+
+  if (isGifHeader) {
+    let offset = 6;
+    if (offset + 7 > bytes.length) return { animated: false, format: 'gif' };
+    const packed = bytes[offset + 4];
+    offset += 7;
+    if ((packed & 0x80) !== 0) {
+      const gctSize = 3 * (1 << ((packed & 0x07) + 1));
+      offset += gctSize;
+    }
+
+    let frameCount = 0;
+    while (offset < bytes.length) {
+      const introducer = bytes[offset++];
+      if (introducer === 0x3b) break; // Trailer
+      if (introducer === 0x2c) {
+        // Image Descriptor
+        frameCount += 1;
+        if (frameCount > 1) return { animated: true, format: 'gif' };
+        if (offset + 9 > bytes.length) break;
+        const imgPacked = bytes[offset + 8];
+        offset += 9;
+        if ((imgPacked & 0x80) !== 0) {
+          offset += 3 * (1 << ((imgPacked & 0x07) + 1));
+        }
+        if (offset >= bytes.length) break;
+        offset += 1; // LZW min code size
+        while (offset < bytes.length) {
+          const subLen = bytes[offset++];
+          if (subLen === 0) break;
+          offset += subLen;
+        }
+      } else if (introducer === 0x21) {
+        // Extension block
+        if (offset >= bytes.length) break;
+        const label = bytes[offset++];
+        if (label === 0xff && offset + 12 <= bytes.length) {
+          const appLen = bytes[offset];
+          if (appLen === 11) {
+            const sig = String.fromCharCode(
+              bytes[offset + 1],
+              bytes[offset + 2],
+              bytes[offset + 3],
+              bytes[offset + 4],
+              bytes[offset + 5],
+              bytes[offset + 6],
+              bytes[offset + 7],
+              bytes[offset + 8]
+            );
+            if (sig === 'NETSCAPE' || sig === 'ANIMEXTS') {
+              return { animated: true, format: 'gif' };
+            }
+          }
+        }
+        while (offset < bytes.length) {
+          const subLen = bytes[offset++];
+          if (subLen === 0) break;
+          offset += subLen;
+        }
+      } else {
+        break;
+      }
+    }
+    return { animated: frameCount > 1, format: 'gif' };
+  }
+
+  // Check RIFF....WEBP
+  const isWebpHeader =
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50;
+
+  if (isWebpHeader) {
+    let offset = 12;
+    while (offset + 8 <= bytes.length) {
+      const fourcc = String.fromCharCode(
+        bytes[offset],
+        bytes[offset + 1],
+        bytes[offset + 2],
+        bytes[offset + 3]
+      );
+      const chunkSize =
+        bytes[offset + 4] |
+        (bytes[offset + 5] << 8) |
+        (bytes[offset + 6] << 16) |
+        (bytes[offset + 7] << 24);
+      if (fourcc === 'ANIM' || fourcc === 'ANMF') {
+        return { animated: true, format: 'webp' };
+      }
+      if (fourcc === 'VP8X' && offset + 9 <= bytes.length) {
+        const flags = bytes[offset + 8];
+        if ((flags & 0x02) !== 0) {
+          return { animated: true, format: 'webp' };
+        }
+      }
+      if (chunkSize <= 0) break;
+      offset += 8 + chunkSize + (chunkSize & 1);
+    }
+    return { animated: false, format: 'webp' };
+  }
+
+  return { animated: false, format: 'static' };
+}
+
+export async function detectAnimatedImageFile(file: File): Promise<AnimatedImageDetectionResult> {
+  if (file.type !== 'image/gif' && file.type !== 'image/webp') {
+    return { animated: false, format: 'static' };
+  }
+  try {
+    const buffer = await file.arrayBuffer();
+    return detectAnimatedImageBytes(new Uint8Array(buffer));
+  } catch {
+    return { animated: file.type === 'image/gif', format: file.type === 'image/gif' ? 'gif' : 'webp' };
+  }
+}
+
+export function isAnimatedImageDataUrl(url?: string | null): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  if (trimmed.startsWith('data:image/gif')) return true;
+  if (/\.gif(\?|#|$)/i.test(trimmed)) return true;
+  if (trimmed.startsWith('data:image/webp;base64,') && typeof atob === 'function') {
+    try {
+      const b64 = trimmed.slice('data:image/webp;base64,'.length, 'data:image/webp;base64,'.length + 96);
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+      return detectAnimatedImageBytes(bytes).animated;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export function readFileAsDataUrl(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ''));
@@ -14,7 +173,7 @@ function readFileAsDataUrl(file: Blob): Promise<string> {
   });
 }
 
-function loadImageElement(src: string): Promise<HTMLImageElement> {
+export function loadImageElement(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
@@ -93,29 +252,61 @@ export async function compressImageFileToDataUrl(
   };
 }
 
-async function compressCoverCropToDataUrl(
-  file: File,
+export interface ImageCropRect {
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+}
+
+export function computeCropRect(
+  naturalWidth: number,
+  naturalHeight: number,
+  targetAspectRatio: number,
+  zoom: number,
+  offsetXRatio: number,
+  offsetYRatio: number
+): ImageCropRect {
+  const safeZoom = Math.max(1, Math.min(4, zoom));
+  const safeW = Math.max(1, naturalWidth);
+  const safeH = Math.max(1, naturalHeight);
+  const srcRatio = safeW / safeH;
+
+  let baseW = safeW;
+  let baseH = safeH;
+  if (srcRatio > targetAspectRatio) {
+    baseW = safeH * targetAspectRatio;
+  } else {
+    baseH = safeW / targetAspectRatio;
+  }
+
+  const sw = Math.max(1, baseW / safeZoom);
+  const sh = Math.max(1, baseH / safeZoom);
+  const maxPanX = Math.max(0, (safeW - sw) / 2);
+  const maxPanY = Math.max(0, (safeH - sh) / 2);
+
+  const clampedXRatio = Math.max(-1, Math.min(1, offsetXRatio));
+  const clampedYRatio = Math.max(-1, Math.min(1, offsetYRatio));
+
+  const sx = Math.max(0, Math.min(safeW - sw, (safeW - sw) / 2 - clampedXRatio * maxPanX));
+  const sy = Math.max(0, Math.min(safeH - sh, (safeH - sh) / 2 - clampedYRatio * maxPanY));
+
+  return {
+    sx: Math.round(sx),
+    sy: Math.round(sy),
+    sw: Math.max(1, Math.round(sw)),
+    sh: Math.max(1, Math.round(sh)),
+  };
+}
+
+export async function renderCroppedDataUrlFromSource(
+  rawDataUrl: string,
+  cropRect: ImageCropRect,
   targetWidth: number,
   targetHeight: number,
   maxChars: number
 ): Promise<string> {
-  const allowed = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
-  if (!allowed.includes(file.type)) {
-    throw new Error('Desteklenen görsel formatları: PNG, JPG, WEBP veya GIF.');
-  }
-  if (file.size > 12 * 1024 * 1024) {
-    throw new Error('Görsel boyutu 12 MB sınırını aşamaz.');
-  }
-
-  const rawDataUrl = await readFileAsDataUrl(file);
-  if (file.type === 'image/gif' && rawDataUrl.length <= maxChars) {
-    return rawDataUrl;
-  }
-
   const img = await loadImageElement(rawDataUrl);
-  const srcW = img.naturalWidth || targetWidth;
-  const srcH = img.naturalHeight || targetHeight;
-
   const canvas = document.createElement('canvas');
   canvas.width = targetWidth;
   canvas.height = targetHeight;
@@ -123,29 +314,23 @@ async function compressCoverCropToDataUrl(
   if (!ctx) {
     throw new Error('Görsel işleme tuvali başlatılamadı.');
   }
-
-  const targetRatio = targetWidth / targetHeight;
-  const srcRatio = srcW / srcH;
-  let sx = 0;
-  let sy = 0;
-  let sw = srcW;
-  let sh = srcH;
-
-  if (srcRatio > targetRatio) {
-    sw = Math.round(srcH * targetRatio);
-    sx = Math.round((srcW - sw) / 2);
-  } else {
-    sh = Math.round(srcW / targetRatio);
-    sy = Math.round((srcH - sh) / 2);
-  }
-
-  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, targetWidth, targetHeight);
+  ctx.drawImage(
+    img,
+    cropRect.sx,
+    cropRect.sy,
+    cropRect.sw,
+    cropRect.sh,
+    0,
+    0,
+    targetWidth,
+    targetHeight
+  );
 
   const mime = canvas.toDataURL('image/webp').startsWith('data:image/webp')
     ? 'image/webp'
     : 'image/jpeg';
 
-  let quality = 0.86;
+  let quality = 0.88;
   let encoded = canvas.toDataURL(mime, quality);
   while (encoded.length > maxChars && quality > 0.42) {
     quality -= 0.08;
@@ -155,8 +340,18 @@ async function compressCoverCropToDataUrl(
   if (encoded.length > maxChars) {
     canvas.width = Math.max(64, Math.round(targetWidth * 0.72));
     canvas.height = Math.max(64, Math.round(targetHeight * 0.72));
-    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
-    encoded = canvas.toDataURL(mime, 0.7);
+    ctx.drawImage(
+      img,
+      cropRect.sx,
+      cropRect.sy,
+      cropRect.sw,
+      cropRect.sh,
+      0,
+      0,
+      canvas.width,
+      canvas.height
+    );
+    encoded = canvas.toDataURL(mime, 0.72);
   }
 
   if (encoded.length > maxChars) {
@@ -166,12 +361,75 @@ async function compressCoverCropToDataUrl(
   return encoded;
 }
 
+async function compressCoverCropToDataUrl(
+  file: File,
+  targetWidth: number,
+  targetHeight: number,
+  maxChars: number,
+  animatedMaxChars: number,
+  isAvatar: boolean
+): Promise<string> {
+  const allowed = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+  if (!allowed.includes(file.type)) {
+    throw new Error('Desteklenen görsel formatları: PNG, JPG, WEBP veya GIF.');
+  }
+  if (file.size > 12 * 1024 * 1024) {
+    throw new Error('Görsel boyutu 12 MB sınırını aşamaz.');
+  }
+
+  const animCheck = await detectAnimatedImageFile(file);
+  const rawDataUrl = await readFileAsDataUrl(file);
+
+  if (animCheck.animated) {
+    if (rawDataUrl.length <= animatedMaxChars) {
+      return rawDataUrl;
+    }
+    const maxKb = Math.round((animatedMaxChars * 0.75) / 1024);
+    throw new Error(
+      isAvatar
+        ? `Hareketli GIF/WEBP profil fotoğrafı ${maxKb} KB sınırını aşıyor. Animasyonun bozulmaması için daha küçük boyutlu bir dosya seçin.`
+        : `Hareketli kapak görseli ${maxKb} KB sınırını aşıyor. Daha küçük boyutlu bir dosya seçin.`
+    );
+  }
+
+  const img = await loadImageElement(rawDataUrl);
+  const srcW = img.naturalWidth || targetWidth;
+  const srcH = img.naturalHeight || targetHeight;
+  const cropRect = computeCropRect(srcW, srcH, targetWidth / targetHeight, 1, 0, 0);
+  return renderCroppedDataUrlFromSource(rawDataUrl, cropRect, targetWidth, targetHeight, maxChars);
+}
+
 export async function compressAvatarFileToDataUrl(file: File): Promise<string> {
-  return compressCoverCropToDataUrl(file, 256, 256, 95000);
+  return compressCoverCropToDataUrl(
+    file,
+    256,
+    256,
+    130000,
+    MAX_AVATAR_ANIMATED_DATA_URL_LENGTH,
+    true
+  );
 }
 
 export async function compressBannerFileToDataUrl(file: File): Promise<string> {
-  return compressCoverCropToDataUrl(file, 720, 225, 150000);
+  return compressCoverCropToDataUrl(
+    file,
+    720,
+    225,
+    185000,
+    MAX_BANNER_ANIMATED_DATA_URL_LENGTH,
+    false
+  );
+}
+
+export async function compressWallpaperFileToDataUrl(file: File): Promise<string> {
+  return compressCoverCropToDataUrl(
+    file,
+    1280,
+    720,
+    MAX_WALLPAPER_DATA_URL_LENGTH,
+    MAX_WALLPAPER_DATA_URL_LENGTH,
+    false
+  );
 }
 
 export interface ExportedVoiceNote {

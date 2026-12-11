@@ -8,6 +8,7 @@ import {
   CalendarPlus,
   Camera,
   Check,
+  CheckCheck,
   Clock,
   Copy,
   Edit3,
@@ -388,9 +389,12 @@ export function ServerMenuSheet({
             onMarkAllRead();
             onClose();
           }}
-          className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] cursor-pointer transition-colors"
+          className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center gap-3 cursor-pointer transition-colors"
         >
-          Okunmuş Olarak İşaretle
+          <span className="w-5 h-5 flex items-center justify-center shrink-0">
+            <Icon icon={CheckCheck} size="md" tone="success" />
+          </span>
+          <span className="truncate">Okunmuş Olarak İşaretle</span>
         </button>
         <button
           type="button"
@@ -398,9 +402,12 @@ export function ServerMenuSheet({
             onClose();
             onOpenBrowseChannels();
           }}
-          className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] cursor-pointer transition-colors"
+          className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center gap-3 cursor-pointer transition-colors"
         >
-          Kanallara Göz At
+          <span className="w-5 h-5 flex items-center justify-center shrink-0">
+            <Icon icon={Search} size="md" tone="muted" />
+          </span>
+          <span className="truncate">Kanallara Göz At</span>
         </button>
       </div>
 
@@ -412,10 +419,14 @@ export function ServerMenuSheet({
               onClose();
               onOpenRoleManager();
             }}
-            className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between cursor-pointer transition-colors"
+            className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center gap-3 cursor-pointer transition-colors"
           >
-            <span>{canManageRoles ? 'Roller & İzinleri Yönet' : 'Sunucu Rollerini Gör'}</span>
-            <Icon icon={Shield} size="md" tone="accent" />
+            <span className="w-5 h-5 flex items-center justify-center shrink-0">
+              <Icon icon={Shield} size="md" tone="accent" />
+            </span>
+            <span className="truncate">
+              {canManageRoles ? 'Roller & İzinleri Yönet' : 'Sunucu Rollerini Gör'}
+            </span>
           </button>
         )}
         {canManageChannels && (
@@ -426,10 +437,12 @@ export function ServerMenuSheet({
                 onClose();
                 onOpenCreateChannel();
               }}
-              className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between cursor-pointer transition-colors"
+              className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center gap-3 cursor-pointer transition-colors"
             >
-              <span>Kanal Oluştur</span>
-              <Icon icon={Plus} size="md" tone="muted" />
+              <span className="w-5 h-5 flex items-center justify-center shrink-0">
+                <Icon icon={Plus} size="md" tone="muted" />
+              </span>
+              <span className="truncate">Kanal Oluştur</span>
             </button>
             <button
               type="button"
@@ -437,10 +450,12 @@ export function ServerMenuSheet({
                 onClose();
                 onOpenCreateCategory();
               }}
-              className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between cursor-pointer transition-colors"
+              className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center gap-3 cursor-pointer transition-colors"
             >
-              <span>Kategori Oluştur</span>
-              <Icon icon={FolderPlus} size="md" tone="muted" />
+              <span className="w-5 h-5 flex items-center justify-center shrink-0">
+                <Icon icon={FolderPlus} size="md" tone="muted" />
+              </span>
+              <span className="truncate">Kategori Oluştur</span>
             </button>
           </>
         )}
@@ -450,10 +465,12 @@ export function ServerMenuSheet({
             onClose();
             onOpenCreateEvent();
           }}
-          className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between cursor-pointer transition-colors"
+          className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center gap-3 cursor-pointer transition-colors"
         >
-          <span>Etkinlik Oluştur</span>
-          <Icon icon={CalendarPlus} size="md" tone="muted" />
+          <span className="w-5 h-5 flex items-center justify-center shrink-0">
+            <Icon icon={CalendarPlus} size="md" tone="muted" />
+          </span>
+          <span className="truncate">Etkinlik Oluştur</span>
         </button>
       </div>
 
@@ -464,9 +481,12 @@ export function ServerMenuSheet({
             onClose();
             onOpenServerProfileEdit();
           }}
-          className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] cursor-pointer transition-colors"
+          className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center gap-3 cursor-pointer transition-colors"
         >
-          Sunucu Başına Profilini Düzenle
+          <span className="w-5 h-5 flex items-center justify-center shrink-0">
+            <Icon icon={Edit3} size="md" tone="muted" />
+          </span>
+          <span className="truncate">Sunucu Başına Profilini Düzenle</span>
         </button>
         <Switch
           label="Tüm Kanalları Göster"
@@ -496,19 +516,23 @@ export function ServerMenuSheet({
             onClose();
             onOpenSafetyReport();
           }}
-          className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between cursor-pointer transition-colors"
+          className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center gap-3 cursor-pointer transition-colors"
         >
-          <span>Sunucuyu Bildir &amp; Güvenlik</span>
-          <Icon icon={ShieldAlert} size="md" tone="warning" />
+          <span className="w-5 h-5 flex items-center justify-center shrink-0">
+            <Icon icon={ShieldAlert} size="md" tone="warning" />
+          </span>
+          <span className="truncate">Sunucuyu Bildir &amp; Güvenlik</span>
         </button>
         {!isOwner && (
           <button
             type="button"
             onClick={() => setLeaveConfirmOpen((v) => !v)}
-            className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-semibold text-[var(--orb-danger-text)] hover:bg-[var(--orb-danger-soft)] flex items-center justify-between cursor-pointer transition-colors"
+            className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-semibold text-[var(--orb-danger-text)] hover:bg-[var(--orb-danger-soft)] flex items-center gap-3 cursor-pointer transition-colors"
           >
-            <span>Sunucudan Ayrıl</span>
-            <Icon icon={LogOut} size="md" tone="danger" />
+            <span className="w-5 h-5 flex items-center justify-center shrink-0">
+              <Icon icon={LogOut} size="md" tone="danger" />
+            </span>
+            <span className="truncate">Sunucudan Ayrıl</span>
           </button>
         )}
       </div>
@@ -556,10 +580,12 @@ export function ServerMenuSheet({
                 onToast?.(`Sunucu ID kopyalandı: ${server.id}`);
                 onClose();
               }}
-              className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between cursor-pointer transition-colors"
+              className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center gap-3 cursor-pointer transition-colors"
             >
-              <span>Sunucu ID&apos;sini Kopyala</span>
-              <Icon icon={Copy} size="sm" tone="muted" />
+              <span className="w-5 h-5 flex items-center justify-center shrink-0">
+                <Icon icon={Copy} size="sm" tone="muted" />
+              </span>
+              <span className="truncate">Sunucu ID&apos;sini Kopyala</span>
             </button>
             <button
               type="button"
@@ -571,10 +597,12 @@ export function ServerMenuSheet({
                 onToast?.('Sunucu simgesi görseli bağlantısı kopyalandı.');
                 onClose();
               }}
-              className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between cursor-pointer transition-colors"
+              className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center gap-3 cursor-pointer transition-colors"
             >
-              <span>Sunucu Simgesi Görseli Bağlantısını Kopyala</span>
-              <Icon icon={Link2} size="sm" tone="muted" />
+              <span className="w-5 h-5 flex items-center justify-center shrink-0">
+                <Icon icon={Link2} size="sm" tone="muted" />
+              </span>
+              <span className="truncate">Sunucu Simgesi Görseli Bağlantısını Kopyala</span>
             </button>
           </div>
         </div>
