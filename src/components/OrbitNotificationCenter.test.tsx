@@ -174,4 +174,44 @@ describe('OrbitNotificationCenter', () => {
 
     expect(screen.getByText('Henüz bildirim yok')).toBeInTheDocument();
   });
+
+  it('closes on Escape or outside click while ignoring clicks on trigger elements', () => {
+    const onClose = vi.fn();
+    render(
+      <div>
+        <button type="button" data-orbit-notif-trigger>
+          Bildirim
+        </button>
+        <div data-testid="outside-area">Dış Alan</div>
+        <OrbitNotificationCenter
+          open
+          notifications={[]}
+          currentStatus="online"
+          orbsBalance={100}
+          bookmarksCount={0}
+          pendingRemindersCount={0}
+          onClose={onClose}
+          onNavigate={vi.fn()}
+          onMarkRead={vi.fn()}
+          onMarkAllRead={vi.fn()}
+          onDeleteNotification={vi.fn()}
+          onClearAllNotifications={vi.fn()}
+          onChangeStatus={vi.fn()}
+          onOpenStatusModal={vi.fn()}
+          onOpenBookmarks={vi.fn()}
+          onOpenReminders={vi.fn()}
+          onOpenNotificationSettings={vi.fn()}
+        />
+      </div>
+    );
+
+    fireEvent.mouseDown(screen.getByRole('button', { name: 'Bildirim' }));
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.mouseDown(screen.getByTestId('outside-area'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
 });

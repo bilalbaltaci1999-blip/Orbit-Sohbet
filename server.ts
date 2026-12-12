@@ -32,6 +32,7 @@ import {
   validateSixDigitVerificationCode,
   validateSmtpRecipientEmail,
 } from './src/lib/orbitSmtpTemplates.ts';
+import { buildOrbitIceServersFromEnv } from './src/lib/orbitRtcConfig.ts';
 
 interface AuthenticatedRequest extends Request {
   firebaseUser?: DecodedIdToken;
@@ -105,9 +106,9 @@ function resolveCombinedEnv(): Record<string, string | undefined> {
     VITE_KLIPY_API_KEY: process.env.VITE_KLIPY_API_KEY || fileEnv.VITE_KLIPY_API_KEY,
     KLIPY_KEY: process.env.KLIPY_KEY || fileEnv.KLIPY_KEY,
     KLIPY_APP_KEY: process.env.KLIPY_APP_KEY || fileEnv.KLIPY_APP_KEY,
-    CORS_ALLOWED_ORIGINS:
-      process.env.CORS_ALLOWED_ORIGINS || fileEnv.CORS_ALLOWED_ORIGINS,
-    ICE_SERVERS_JSON: process.env.ICE_SERVERS_JSON || fileEnv.ICE_SERVERS_JSON,
+    TURN_URLS: process.env.TURN_URLS || fileEnv.TURN_URLS,
+    TURN_USERNAME: process.env.TURN_USERNAME || fileEnv.TURN_USERNAME,
+    TURN_CREDENTIAL: process.env.TURN_CREDENTIAL || fileEnv.TURN_CREDENTIAL,
   };
 }
 
@@ -118,74 +119,6 @@ function resolveKlipyApiKey(env: Record<string, string | undefined>): string {
     cleanEnvString(env.KLIPY_KEY) ||
     cleanEnvString(env.KLIPY_APP_KEY)
   );
-}
-
-interface ServerRtcIceEntry {
-  urls: string | string[];
-  username?: string;
-  credential?: string;
-}
-
-const DEFAULT_SERVER_ICE_SERVERS: ServerRtcIceEntry[] = [
-  {
-    urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'],
-  },
-];
-
-function resolveRtcIceServers(env: Record<string, string | undefined>): ServerRtcIceEntry[] {
-  const rawJson = cleanEnvString(env.ICE_SERVERS_JSON);
-  if (!rawJson) return DEFAULT_SERVER_ICE_SERVERS;
-  try {
-    const parsed = JSON.parse(rawJson) as unknown;
-    if (!Array.isArray(parsed)) return DEFAULT_SERVER_ICE_SERVERS;
-    const valid: ServerRtcIceEntry[] = [];
-    for (const item of parsed) {
-      if (!item || typeof item !== 'object') continue;
-      const rec = item as Record<string, unknown>;
-      const urls = rec.urls;
-      const cleanUrls =
-        typeof urls === 'string' && /^(?:stun|turns?):/i.test(urls.trim())
-          ? urls.trim()
-          : Array.isArray(urls)
-            ? urls
-                .filter(
-                  (u): u is string =>
-                    typeof u === 'string' && /^(?:stun|turns?):/i.test(u.trim())
-                )
-                .map((u) => u.trim())
-            : null;
-      if (!cleanUrls || (Array.isArray(cleanUrls) && cleanUrls.length === 0)) continue;
-      const entry: ServerRtcIceEntry = { urls: cleanUrls };
-      if (typeof rec.username === 'string' && rec.username.trim()) {
-        entry.username = rec.username.trim();
-      }
-      if (typeof rec.credential === 'string' && rec.credential.trim()) {
-        entry.credential = rec.credential.trim();
-      }
-      valid.push(entry);
-    }
-    return valid.length > 0 ? valid : DEFAULT_SERVER_ICE_SERVERS;
-  } catch {
-    return DEFAULT_SERVER_ICE_SERVERS;
-  }
-}
-
-function isOriginAllowed(origin: string, allowlistRaw: string): boolean {
-  if (!origin || !allowlistRaw) return false;
-  const rules = allowlistRaw
-    .split(',')
-    .map((s) => s.trim().replace(/\/+$/, ''))
-    .filter(Boolean);
-  for (const rule of rules) {
-    if (rule === origin) return true;
-    if (rule.startsWith('https://*.')) {
-      const suffix = rule.slice('https://*.'.length);
-      if (origin.startsWith('https://') && origin.endsWith(`.${suffix}`)) {
-        return true;
-      }
-    }
-  }
-  return false;
 }
 
 function getOtpHmacSecret(): string {
@@ -464,58 +397,9 @@ async function startServer() {
   app.disable('x-powered-by');
   app.use(express.json({ limit: '32kb' }));
 
-  app.use((req, res, next) => {
+  app.use((_req, res, next) => {
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
-    if (req.path.startsWith('/api/')) {
-      const origin = typeof req.headers.origin === 'string' ? req.headers.origin.replace(/\/+$/, '') : '';
-      const env = resolveCombinedEnv();
-      const allowlist = cleanEnvString(env.CORS_ALLOWED_ORIGINS);
-      if (origin && allowlist && isOriginAllowed(origin, allowlist)) {
-        res.setHeader('Access-Control-Allow-Origin', origin);
-        res.setHeader('Vary', 'Origin');
-        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-      }
-      if (req.method === 'OPTIONS') {
-        res.status(204).end();
-        return;
-      }
-    }
     next();
-  });
-
-  app.get('/api/health', (_req, res) => {
-    res.json({
-      ok: true,
-      service: 'orbit-api',
-      timestamp: Date.now(),
-    });
-  });
-
-  app.get('/api/system/capabilities', (_req, res) => {
-    const env = resolveCombinedEnv();
-    const { status: smtpStatus } = parseSmtpConfigFromEnv(env);
-    const klipyKey = resolveKlipyApiKey(env);
-    const vapidPublicKey =
-      cleanEnvString(env.VITE_FIREBASE_VAPID_KEY) || cleanEnvString(env.FIREBASE_VAPID_KEY);
-    const geminiKey = cleanEnvString(env.GEMINI_API_KEY);
-    const defaultCfg = resolveDefaultFirebaseConfig();
-    const firebaseProjectId =
-      cleanEnvString(env.VITE_FIREBASE_PROJECT_ID) ||
-      cleanEnvString(env.FIREBASE_PROJECT_ID) ||
-      defaultCfg.projectId;
-
-    res.json({
-      ok: true,
-      smtpConfigured: smtpStatus.configured,
-      klipyConfigured: Boolean(klipyKey),
-      pushVapidConfigured: Boolean(vapidPublicKey),
-      geminiConfigured: Boolean(geminiKey),
-      firebaseProjectId,
-      iceServers: resolveRtcIceServers(env),
-      corsEnabled: Boolean(cleanEnvString(env.CORS_ALLOWED_ORIGINS)),
-      timestamp: Date.now(),
-    });
   });
 
   app.get('/api/smtp/status', (_req, res) => {
@@ -1448,6 +1332,26 @@ async function startServer() {
     }
   );
 
+  app.get('/api/rtc/ice-servers', requireFirebaseAuth, (req: AuthenticatedRequest, res) => {
+    const requesterUid = req.firebaseUser?.uid || req.ip || 'anonymous';
+    if (!checkRateLimit(`rtc_ice:${requesterUid}`, 60, 60_000)) {
+      res.status(429).json({
+        ok: false,
+        code: 'rate_limited',
+        message: 'Çok sık ICE sunucusu isteği gönderildi. Lütfen kısa süre bekleyin.',
+      });
+      return;
+    }
+    const env = resolveCombinedEnv();
+    const ice = buildOrbitIceServersFromEnv(env);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      iceServers: ice.iceServers,
+      hasTurn: ice.hasTurn,
+    });
+  });
+
   app.all('/api/*', (_req, res) => {
     res.status(404).json({ ok: false, message: 'API uç noktası bulunamadı.' });
   });
@@ -1488,12 +1392,7 @@ async function startServer() {
         res.status(404).end();
         return;
       }
-      const isKnownRoute =
-        normalized === '/' ||
-        normalized === '/index.html' ||
-        normalized === '/design-system' ||
-        normalized === '/gizlilik-politikasi' ||
-        normalized === '/hizmet-sartlari';
+      const isKnownRoute = normalized === '/' || normalized === '/index.html' || normalized === '/design-system';
       if (!isKnownRoute) {
         res.status(404).sendFile(path.join(distDir, 'index.html'));
         return;

@@ -1,6 +1,5 @@
 import { getMessaging, getToken, isSupported, onMessage } from 'firebase/messaging';
 import { app, resolvedFirebaseMessagingSenderId } from './firebase';
-import { resolveOrbitApiUrl } from './orbitApi';
 
 export type BrowserPushPermission = 'granted' | 'denied' | 'default' | 'unsupported';
 
@@ -61,7 +60,7 @@ export async function registerOrbitServiceWorker(): Promise<ServiceWorkerRegistr
 
 export async function fetchPushServerConfig(): Promise<PushServerConfig | null> {
   try {
-    const res = await fetch(resolveOrbitApiUrl('/api/push/config'), { method: 'GET' });
+    const res = await fetch('/api/push/config', { method: 'GET' });
     if (!res.ok) return null;
     const data = (await res.json()) as Partial<PushServerConfig> & { ok?: boolean };
     if (!data.ok) return null;

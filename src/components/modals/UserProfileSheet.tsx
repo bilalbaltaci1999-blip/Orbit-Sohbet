@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import {
   ArrowUpRight,
-  Award,
+  BadgeCheck,
   Ban,
   Calendar,
   Check,
@@ -15,7 +15,6 @@ import {
   Edit3,
   EyeOff,
   Flag,
-  Gem,
   Heart,
   Layers,
   LayoutGrid,
@@ -34,6 +33,7 @@ import {
   UserCheck,
   UserPlus,
   Users,
+  Video,
   X,
 } from 'lucide-react';
 import {
@@ -50,7 +50,12 @@ import {
   Textarea,
   type DropdownItem,
 } from '../../design-system';
+import { useOrbitSettings } from '../../context/SettingsContext';
 import { db } from '../../lib/firebase';
+import {
+  resolveUserOrbitBadges,
+  type OrbitBadgeId,
+} from '../../lib/orbitBadges';
 import {
   notifyFriendAddedOrAccepted,
   sendVoiceCallNotification,
@@ -62,6 +67,7 @@ import {
   ORBIT_BANNER_PRESETS,
   ORBIT_STATUS_META,
   type BetaCohortStats,
+  type BugContributorItem,
   type JoinedServerRef,
   type OrbitPresenceStatus,
   type ServerMemberItem,
@@ -77,6 +83,7 @@ import {
   OrbitNameplateBackdrop,
   OrbitProfileEffectOverlay,
 } from '../OrbitBrand';
+import { OrbitBadgeStrip } from '../OrbitBadges';
 import { OrbitMarkdown } from '../OrbitMarkdown';
 import { OrbitBetaBadgeModal } from './OrbitBetaBadgeModal';
 
@@ -433,6 +440,7 @@ export function UserProfileSheet({
   developerMode = false,
   onClose,
   onStartDm,
+  onStartCall,
   onOpenShop,
   onOpenWallet,
   onSelectMutualServer,
@@ -441,8 +449,10 @@ export function UserProfileSheet({
   onOpenServerProfile,
   onOpenModeration,
   onOpenQuests,
+  onOpenReportBug,
   onOpenSettings,
   onOpenFriends,
+  onOpenInviteToServers,
 }: {
   open: boolean;
   viewer: UserPublicProfile;
@@ -461,6 +471,7 @@ export function UserProfileSheet({
   developerMode?: boolean;
   onClose: () => void;
   onStartDm: (peer: UserPublicProfile) => void;
+  onStartCall?: (peer: UserPublicProfile, mode: 'voice' | 'video') => void;
   onOpenShop: () => void;
   onOpenWallet?: () => void;
   onSelectMutualServer?: (serverId: string) => void;
@@ -469,9 +480,12 @@ export function UserProfileSheet({
   onOpenServerProfile?: () => void;
   onOpenModeration?: (member: ServerMemberItem) => void;
   onOpenQuests?: () => void;
+  onOpenReportBug?: () => void;
   onOpenSettings?: () => void;
   onOpenFriends?: () => void;
+  onOpenInviteToServers?: (target: UserPublicProfile) => void;
 }) {
+  const { settings } = useOrbitSettings();
   const [activeTab, setActiveTab] = useState<ProfileTab>('home');
   const [profileScope, setProfileScope] = useState<'server' | 'main'>('server');
   const [noteState, setNoteState] = useState<UserPersonalNote>({
@@ -488,9 +502,11 @@ export function UserProfileSheet({
   const [savingBoard, setSavingBoard] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [badgeModalOpen, setBadgeModalOpen] = useState(false);
+  const [badgeModalInitialId, setBadgeModalInitialId] = useState<OrbitBadgeId>('open_beta');
   const [statusModalOpen, setStatusModalOpen] = useState(false);
   const [appsModalOpen, setAppsModalOpen] = useState(false);
   const [betaStats, setBetaStats] = useState<BetaCohortStats | null>(null);
+  const [targetContributor, setTargetContributor] = useState<BugContributorItem | null>(null);
   const [confirmAction, setConfirmAction] = useState<'block' | 'ignore' | null>(null);
 
   const hasServerOverrides = Boolean(
@@ -558,10 +574,44 @@ export function UserProfileSheet({
     return () => unsub();
   }, [open, targetUser, viewer.uid]);
 
+  useEffect(() => {
+    if (!open || !targetUser?.uid) {
+      setTargetContributor(null);
+      return;
+    }
+    const unsub = onSnapshot(
+      doc(db, 'orbitStats', 'beta', 'contributors', targetUser.uid),
+      (snap) => {
+        setTargetContributor(snap.exists() ? (snap.data() as BugContributorItem) : null);
+      },
+      () => undefined
+    );
+    return () => unsub();
+  }, [open, targetUser?.uid]);
+
   const displayedMutualServers = useMemo(
     () => (mutualServers.length > 0 ? mutualServers.slice(0, 6) : []),
     [mutualServers]
   );
+
+  const resolvedTargetBadges = useMemo(() => {
+    if (!targetUser) return [] as OrbitBadgeId[];
+    const selfViewer = targetUser.uid === viewer.uid;
+    return resolveUserOrbitBadges({
+      profile: targetUser,
+      settings: selfViewer ? settings : null,
+      contributor: targetContributor,
+      serverMember,
+      memberRoles,
+      joinedServers: selfViewer ? mutualServers : undefined,
+      localProgress: selfViewer ? undefined : {
+        completedQuests: [],
+        boostedServerIds: [],
+        boostedCount: 0,
+        verifiedBotDev: false,
+      },
+    });
+  }, [targetUser, viewer.uid, settings, targetContributor, serverMember, memberRoles, mutualServers]);
 
   if (!open || !targetUser) return null;
 
@@ -732,17 +782,22 @@ export function UserProfileSheet({
         onOpenShop();
       },
     },
-    ...(!isSelf && activeServerInviteCode
+    ...(!isSelf && (onOpenInviteToServers || activeServerInviteCode)
       ? ([
           {
             id: 'invite-srv',
-            label: 'Sunucuya Davet Et',
+            label: 'Sunuculara Davet Et',
             icon: UserPlus,
             onSelect: () => {
-              void navigator.clipboard?.writeText(
-                `https://orbit.chat/davet/${activeServerInviteCode}`
-              );
-              flashNotice(`Davet bağlantısı kopyalandı: ${activeServerInviteCode}`);
+              if (onOpenInviteToServers) {
+                onClose();
+                onOpenInviteToServers(targetUser);
+              } else if (activeServerInviteCode) {
+                void navigator.clipboard?.writeText(
+                  `https://orbitsohbet.com/davet/${activeServerInviteCode}`
+                );
+                flashNotice(`Davet bağlantısı kopyalandı: ${activeServerInviteCode}`);
+              }
             },
           },
         ] satisfies DropdownItem[])
@@ -753,7 +808,7 @@ export function UserProfileSheet({
       icon: Copy,
       onSelect: () => {
         void navigator.clipboard?.writeText(
-          `https://orbit.chat/kullanici/${targetUser.username}`
+          `https://orbitsohbet.com/kullanici/${targetUser.username}`
         );
         flashNotice('Kullanıcı bilgisi panoya kopyalandı.');
       },
@@ -893,6 +948,10 @@ export function UserProfileSheet({
             />
           )}
           <OrbitProfileEffectOverlay effectId={targetUser.profileEffect} />
+          <div
+            className="absolute inset-0 bg-gradient-to-t from-[var(--orb-backdrop)] to-transparent"
+            aria-hidden="true"
+          />
           <div
             aria-hidden="true"
             className="absolute top-2.5 left-1/2 -translate-x-1/2 w-9 h-1 rounded-full bg-white/80 shadow-xs z-20"
@@ -1053,36 +1112,17 @@ export function UserProfileSheet({
                 )
               )}
 
-              {targetUser.showBadges !== false &&
-                (() => {
-                  const cohort = targetUser.betaCohort || 'open_beta';
-                  const isFounding = cohort === 'founding_beta';
-                  const total = Math.max(1, betaStats?.totalUsers || 1);
-                  const count = isFounding
-                    ? betaStats?.foundingBetaCount ?? 1
-                    : betaStats?.openBetaCount ?? 1;
-                  const pct = ((count / total) * 100).toFixed(0);
-                  return (
-                    <button
-                      type="button"
-                      onClick={() => setBadgeModalOpen(true)}
-                      title={`${isFounding ? 'Kurucu Beta Üyesi' : 'Açık Beta Üyesi'} (${count} kişi · %${pct})`}
-                      aria-label={`Rozetler: ${isFounding ? 'Kurucu Beta Üyesi' : 'Açık Beta Üyesi'}`}
-                      className="px-2 py-0.5 rounded-[var(--orb-radius-md)] bg-[var(--orb-bg-dock)] hover:bg-[var(--orb-bg-hover)] border border-[var(--orb-border-subtle)] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                    >
-                      <Award
-                        className={`w-3.5 h-3.5 ${
-                          isFounding
-                            ? 'text-[var(--orb-warning-text)]'
-                            : 'text-[var(--orb-accent-text)]'
-                        }`}
-                      />
-                      {targetUser.isNova && (
-                        <Gem className="w-3.5 h-3.5 text-[var(--orb-info-text)]" />
-                      )}
-                    </button>
-                  );
-                })()}
+              {targetUser.showBadges !== false && resolvedTargetBadges.length > 0 && (
+                <OrbitBadgeStrip
+                  badgeIds={resolvedTargetBadges}
+                  maxVisible={8}
+                  size="sm"
+                  onSelectBadge={(id) => {
+                    setBadgeModalInitialId(id);
+                    setBadgeModalOpen(true);
+                  }}
+                />
+              )}
 
               {targetUser.showBadges === false && isSelf && (
                 <Badge tone="neutral" size="sm">
@@ -1202,15 +1242,41 @@ export function UserProfileSheet({
                 tone="secondary"
                 size="md"
                 onClick={() => {
-                  const sorted = [viewer.uid, targetUser.uid].sort();
-                  const dmThreadId = `dm-${sorted[0].slice(0, 12)}-${sorted[1].slice(0, 12)}`;
-                  void sendVoiceCallNotification({
-                    sender: viewer,
-                    recipientUid: targetUser.uid,
-                    dmThreadId,
-                  });
                   onClose();
-                  onStartDm(targetUser);
+                  if (onStartCall) {
+                    onStartCall(targetUser, 'voice');
+                  } else {
+                    const sorted = [viewer.uid, targetUser.uid].sort();
+                    const dmThreadId = `dm-${sorted[0].slice(0, 12)}-${sorted[1].slice(0, 12)}`;
+                    void sendVoiceCallNotification({
+                      sender: viewer,
+                      recipientUid: targetUser.uid,
+                      dmThreadId,
+                    });
+                    onStartDm(targetUser);
+                  }
+                }}
+              />
+              <IconButton
+                icon={Video}
+                label="Görüntülü Arama"
+                tone="secondary"
+                size="md"
+                onClick={() => {
+                  onClose();
+                  if (onStartCall) {
+                    onStartCall(targetUser, 'video');
+                  } else {
+                    const sorted = [viewer.uid, targetUser.uid].sort();
+                    const dmThreadId = `dm-${sorted[0].slice(0, 12)}-${sorted[1].slice(0, 12)}`;
+                    void sendVoiceCallNotification({
+                      sender: viewer,
+                      recipientUid: targetUser.uid,
+                      dmThreadId,
+                      isVideo: true,
+                    });
+                    onStartDm(targetUser);
+                  }
                 }}
               />
             </div>
@@ -1448,14 +1514,7 @@ export function UserProfileSheet({
                 <div className="space-y-2">
                   <p className="text-xs font-semibold text-[var(--orb-text-muted)]">Bağlantılar</p>
                   <div className="bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] rounded-[var(--orb-radius-xl)] divide-y divide-[var(--orb-divider)] overflow-hidden">
-                    {Array.from(
-                      new Map(
-                        targetUser.connections.map((conn, idx) => [
-                          conn.id || `${conn.platform}:${conn.handle}:${idx}`,
-                          { ...conn, id: conn.id || `${conn.platform}:${conn.handle}:${idx}` },
-                        ])
-                      ).values()
-                    ).map((conn) => {
+                    {targetUser.connections.map((conn) => {
                       const href = buildConnectionHref(conn.platform, conn.handle);
                       return href ? (
                         <a
@@ -1465,10 +1524,12 @@ export function UserProfileSheet({
                           rel="noopener noreferrer"
                           className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-[var(--orb-bg-hover)] transition-colors"
                         >
-                          <div className="min-w-0">
+                          <div className="min-w-0 space-y-0.5">
                             <p className="text-xs font-semibold text-[var(--orb-text-primary)] inline-flex items-center gap-1.5">
                               <span className="truncate">{conn.handle}</span>
-                              {conn.verified && <Icon icon={Check} size="sm" tone="success" />}
+                              {conn.verified && (
+                                <BadgeCheck className="w-3.5 h-3.5 text-[var(--orb-accent-text)] shrink-0" />
+                              )}
                             </p>
                             <p className="text-[11px] text-[var(--orb-text-muted)] uppercase">
                               {conn.platform}
@@ -1487,10 +1548,12 @@ export function UserProfileSheet({
                           }}
                           className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[var(--orb-bg-hover)] text-left cursor-pointer"
                         >
-                          <div className="min-w-0">
+                          <div className="min-w-0 space-y-0.5">
                             <p className="text-xs font-semibold text-[var(--orb-text-primary)] inline-flex items-center gap-1.5">
                               <span>{conn.handle}</span>
-                              {conn.verified && <Icon icon={Check} size="sm" tone="success" />}
+                              {conn.verified && (
+                                <BadgeCheck className="w-3.5 h-3.5 text-[var(--orb-accent-text)] shrink-0" />
+                              )}
                             </p>
                             <p className="text-[11px] text-[var(--orb-text-muted)] uppercase">
                               {conn.platform}
@@ -1620,7 +1683,7 @@ export function UserProfileSheet({
                   </div>
                 ) : targetUser.activityTags && targetUser.activityTags.length > 0 ? (
                   <div className="flex flex-wrap gap-1.5">
-                    {Array.from(new Set(targetUser.activityTags)).map((tag) => (
+                    {targetUser.activityTags.map((tag) => (
                       <Badge key={tag} tone="accent" size="sm">
                         {tag}
                       </Badge>
@@ -1654,9 +1717,8 @@ export function UserProfileSheet({
                 </p>
               ) : (
                 <div className="divide-y divide-[var(--orb-divider)] rounded-[var(--orb-radius-lg)] border border-[var(--orb-border-subtle)] bg-[var(--orb-bg-primary)] overflow-hidden">
-                  {Array.from(new Set(wishlistItems)).map((id) => {
+                  {wishlistItems.map((id) => {
                     const item = WISHLIST_CATALOG[id];
-                    if (!item) return null;
                     return (
                       <div
                         key={id}
@@ -1823,6 +1885,24 @@ export function UserProfileSheet({
         open={badgeModalOpen}
         cohort={targetUser.betaCohort || 'open_beta'}
         holderName={targetUser.displayName}
+        initialBadgeId={badgeModalInitialId}
+        earnedBadgeIds={resolvedTargetBadges}
+        onNavigateToReport={
+          onOpenReportBug
+            ? () => {
+                onClose();
+                onOpenReportBug();
+              }
+            : undefined
+        }
+        onNavigateToQuests={
+          onOpenQuests
+            ? () => {
+                onClose();
+                onOpenQuests();
+              }
+            : undefined
+        }
         onClose={() => setBadgeModalOpen(false)}
       />
 
@@ -1863,7 +1943,7 @@ export function UserProfileSheet({
               onClick={() => {
                 const summaryText = `${shownDisplayName} (@${targetUser.username})${
                   shownBio ? ` — ${shownBio}` : ''
-                } | https://orbit.chat/kullanici/${targetUser.username}`;
+                } | https://orbitsohbet.com/kullanici/${targetUser.username}`;
                 void navigator.clipboard?.writeText(summaryText);
                 flashNotice('Profil kartı özeti panoya kopyalandı.');
               }}

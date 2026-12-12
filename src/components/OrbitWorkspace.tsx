@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   collection,
   doc,
@@ -9,10 +9,10 @@ import {
   where,
 } from 'firebase/firestore';
 import {
-  BadgeCheck,
   Bell,
   BellOff,
   Bookmark,
+  Bot,
   Check,
   CheckCheck,
   ChevronDown,
@@ -41,18 +41,15 @@ import {
   ScrollText,
   Settings,
   ShieldOff,
-  ShoppingBag,
   Signal,
   SlidersHorizontal,
   Smile,
+  Sparkles,
   Star,
-  Target,
   Trash2,
-  Trophy,
   User,
   UserPlus,
   Volume2,
-  Wallet,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -71,9 +68,7 @@ import { useAuth } from '../context/AuthContext';
 import { useOrbitSettings } from '../context/SettingsContext';
 import { db } from '../lib/firebase';
 import {
-  addGroupChatMembers,
   clearAllUserNotifications,
-  createGroupChat,
   createOrGetDmThread,
   deleteMessageReminder,
   deleteServerChannel,
@@ -82,14 +77,11 @@ import {
   duplicateServerChannel,
   ensureOrbitStarterHubs,
   fetchUserProfile,
-  leaveGroupChat,
   leaveOrbitServer,
   markAllUserNotificationsRead,
   markUserNotificationRead,
-  removeGroupChatMember,
   syncSingleServerMemberIdentity,
   toggleMessageReminder,
-  updateGroupChatInfo,
   updateJoinedServerPrefs,
   updateOrbitStatus,
   updateUserEconomyOrCosmetic,
@@ -101,7 +93,6 @@ import {
   ORBIT_STATUS_META,
   type ChannelMessageItem,
   type DmThreadItem,
-  type GroupChatItem,
   type JoinedServerRef,
   type MessageReminderItem,
   type OrbitAppIconId,
@@ -140,24 +131,32 @@ import {
   resolveMemberChannelPermissions,
   resolveMemberServerPermissions,
 } from '../lib/orbitPermissions';
+import {
+  ORBIT_BOT_COMMANDS,
+  ORBIT_BOT_NAME,
+  ORBIT_BOT_UID,
+  ORBIT_BOT_USERNAME,
+} from '../lib/orbitBot';
 import { applyOrbitPageMeta } from '../lib/orbitSeo';
 import { formatOrbsBalance, resolveActiveCustomStatus } from '../lib/orbitValidation';
+import { playOrbitVoiceSound } from '../lib/orbitVoiceSounds';
 import { useLongPress } from '../lib/useLongPress';
+import { useDirectCallRtc } from '../lib/useDirectCallRtc';
 import { useVoiceAudio } from '../lib/useVoiceAudio';
-import {
-  buildRtcRoomId,
-  computeOutputAudioGain,
-  useOrbitRtcCall,
-  type ActiveRtcRoomTarget,
-  type RemoteRtcMediaStream,
-} from '../lib/useOrbitRtcCall';
-import { diffVoiceRoomPeers, playOrbitVoiceCue } from '../lib/orbitVoiceSounds';
+import { useVoiceChannelRtc } from '../lib/useVoiceChannelRtc';
 import { ChannelStage, VoiceElapsedClock } from './ChannelStage';
+import { DirectCallModal } from './DirectCallModal';
 import { DmInboxSidebar } from './DmInboxSidebar';
 import { NetworkStatusBanner } from './NetworkStatusBanner';
-import { OrbitAppIconBadge, OrbitAvatar, OrbitDisplayName, OrbitNameplateBackdrop } from './OrbitBrand';
+import {
+  OrbitAppIconBadge,
+  OrbitAvatar,
+  OrbitDisplayName,
+  OrbitNameplateBackdrop,
+  OrbitVerifiedBadge,
+} from './OrbitBrand';
 import { OrbitFriendsHub, type OrbitFriendsTabId } from './OrbitFriendsHub';
-import { OrbitFoxMascot } from './OrbitFoxMascot';
+import { OrbitBotAvatar, OrbitFoxMascot } from './OrbitFoxMascot';
 import { OrbitNotificationCenter } from './OrbitNotificationCenter';
 import { ChannelTreeSkeleton } from './OrbitSkeletons';
 import {
@@ -168,12 +167,12 @@ import {
 } from './OrbitStateViews';
 import { ContextActionSheet, type ContextActionItem } from './modals/ContextActionSheet';
 import { CreateJoinServerModal } from './modals/CreateJoinServerModal';
-import { GroupChatModal } from './modals/GroupChatModal';
+import { InviteToServersModal } from './modals/InviteToServersModal';
 import type { SafetyReportTarget } from './modals/SafetyReportModal';
 import {
-  BrowseChannelsModal,
   CategorySettingsModal,
   ChannelSettingsModal,
+  ChannelsAndRolesModal,
   QuickCreateEntityModal,
   ServerBoostModal,
   ServerMenuSheet,
@@ -201,18 +200,6 @@ type MainAreaMode = 'server' | 'dm' | 'discover' | 'quests' | 'shop' | 'wallet' 
 
 const EASE_OUT = [0.16, 1, 0.3, 1] as const;
 
-function dedupeByKey<T>(items: T[], getKey: (item: T) => string): T[] {
-  const seen = new Set<string>();
-  const out: T[] = [];
-  for (const item of items) {
-    const k = getKey(item);
-    if (!k || seen.has(k)) continue;
-    seen.add(k);
-    out.push(item);
-  }
-  return out;
-}
-
 type OrbitMilestoneId = 'first_server' | 'first_friend';
 
 function hasRecordedMilestone(uid: string, id: OrbitMilestoneId): boolean {
@@ -238,43 +225,6 @@ function recordMilestone(uid: string, id: OrbitMilestoneId): void {
   } catch {
     // ignore storage errors
   }
-}
-
-function OrbitRtcAudioElement({
-  item,
-  volume,
-  muted,
-  sinkId,
-}: {
-  item: RemoteRtcMediaStream;
-  volume: number;
-  muted: boolean;
-  sinkId?: string;
-}) {
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-
-  useEffect(() => {
-    const el = audioRef.current;
-    if (!el) return;
-    if (el.srcObject !== item.stream) {
-      el.srcObject = item.stream;
-    }
-    el.muted = muted;
-    el.volume = volume;
-    void el.play().catch(() => undefined);
-  }, [item.stream, muted, volume]);
-
-  useEffect(() => {
-    const el = audioRef.current as (HTMLAudioElement & {
-      setSinkId?: (id: string) => Promise<void>;
-    }) | null;
-    if (!el || typeof el.setSinkId !== 'function') return;
-    if (sinkId) {
-      void el.setSinkId(sinkId).catch(() => undefined);
-    }
-  }, [sinkId]);
-
-  return <audio ref={audioRef} autoPlay playsInline className="hidden" />;
 }
 
 function ServerRailButton({
@@ -343,6 +293,14 @@ function ServerRailButton({
           srv.initials
         )}
       </div>
+      {(srv.isVerified || srv.serverId === 'orbit-resmi') && (
+        <span className="absolute -bottom-0.5 -left-0.5 pointer-events-none">
+          <OrbitVerifiedBadge
+            variant={srv.serverId === 'orbit-resmi' ? 'official' : 'partner'}
+            size="xs"
+          />
+        </span>
+      )}
       {srv.muted && (
         <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-[var(--orb-bg-sidebar)] border border-[var(--orb-border-subtle)] flex items-center justify-center">
           <Icon icon={BellOff} size="xs" tone="muted" className="w-2.5 h-2.5" />
@@ -521,17 +479,10 @@ export function OrbitWorkspace() {
   } | null>(null);
   const [voiceMuted, setVoiceMuted] = useState(false);
   const [voiceDeafened, setVoiceDeafened] = useState(false);
-  const [activeRtcCallTarget, setActiveRtcCallTarget] = useState<ActiveRtcRoomTarget | null>(null);
-  const [rtcCallStartedAtMs, setRtcCallStartedAtMs] = useState<number | null>(null);
 
-  // DM & Group Chat live state
+  // DM live state
   const [dmThreads, setDmThreads] = useState<DmThreadItem[]>([]);
   const [activeDmThreadId, setActiveDmThreadId] = useState<string | null>(null);
-  const [groupChats, setGroupChats] = useState<GroupChatItem[]>([]);
-  const [activeGroupChatId, setActiveGroupChatId] = useState<string | null>(null);
-  const [groupModalState, setGroupModalState] = useState<{
-    mode: 'create' | 'manage';
-  } | null>(null);
 
   // Modals & Popovers & Long-Press Context Sheets
   const [createJoinOpen, setCreateJoinOpen] = useState(false);
@@ -546,6 +497,8 @@ export function OrbitWorkspace() {
   const [serverSettingsOpen, setServerSettingsOpen] = useState(false);
   const [serverProfileOpen, setServerProfileOpen] = useState(false);
   const [roleManagerOpen, setRoleManagerOpen] = useState(false);
+  const [roleManagerInitialRoleId, setRoleManagerInitialRoleId] = useState<string | null>(null);
+  const [roleManagerInitialTab, setRoleManagerInitialTab] = useState<'roles' | 'members'>('roles');
   const [browseChannelsOpen, setBrowseChannelsOpen] = useState(false);
   const [editingChannel, setEditingChannel] = useState<ServerChannelItem | null>(null);
   const [editingCategory, setEditingCategory] = useState<ServerCategoryItem | null>(null);
@@ -560,6 +513,9 @@ export function OrbitWorkspace() {
   const [settingsInitialProfileTab, setSettingsInitialProfileTab] = useState<'main' | 'server'>('main');
   const [statusModalOpen, setStatusModalOpen] = useState(false);
   const [inspectedUser, setInspectedUser] = useState<UserPublicProfile | null>(null);
+  const [orbitBotModalOpen, setOrbitBotModalOpen] = useState(false);
+  const [inviteToServersTarget, setInviteToServersTarget] = useState<UserPublicProfile | null>(null);
+  const [inviteToServersOpen, setInviteToServersOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notifications, setNotifications] = useState<OrbitNotificationItem[]>([]);
   const [liveNotifBanner, setLiveNotifBanner] = useState<OrbitNotificationItem | null>(null);
@@ -587,14 +543,12 @@ export function OrbitWorkspace() {
     activeServerId,
     activeChannelId,
     activeDmThreadId,
-    activeGroupChatId,
   });
   activeViewRef.current = {
     mainMode,
     activeServerId,
     activeChannelId,
     activeDmThreadId,
-    activeGroupChatId,
   };
   const joinedServersRef = useRef(joinedServers);
   joinedServersRef.current = joinedServers;
@@ -625,15 +579,7 @@ export function OrbitWorkspace() {
 
   const applyDeepLinkNavigation = (target: NotificationDeepLinkTarget | null) => {
     if (!target) return;
-    if (target.groupId) {
-      setActiveDmThreadId(null);
-      setActiveGroupChatId(target.groupId);
-      setMainMode('dm');
-      setMobileDrawerOpen(false);
-      return;
-    }
     if (target.dmThreadId) {
-      setActiveGroupChatId(null);
       setActiveDmThreadId(target.dmThreadId);
       setMainMode('dm');
       setMobileDrawerOpen(false);
@@ -642,7 +588,6 @@ export function OrbitWorkspace() {
     if (target.friendsTab) {
       setMainMode('dm');
       setActiveDmThreadId(null);
-      setActiveGroupChatId(null);
       setFriendsTab(target.friendsTab);
       setFriendsTabNonce((n) => n + 1);
       setMobileDrawerOpen(false);
@@ -660,17 +605,15 @@ export function OrbitWorkspace() {
     if (!item.read && profileRef.current?.uid) {
       void markUserNotificationRead(profileRef.current.uid, item.id, true).catch(() => undefined);
     }
-    const deepLink: NotificationDeepLinkTarget | null = item.groupId
-      ? { groupId: item.groupId, messageId: item.messageId }
-      : item.dmThreadId
-        ? { dmThreadId: item.dmThreadId, messageId: item.messageId }
-        : item.type === 'friend_add' || item.type === 'friend_accept'
-          ? { friendsTab: item.type === 'friend_accept' ? 'online' : 'all' }
-          : item.serverId
-            ? { serverId: item.serverId, channelId: item.channelId, messageId: item.messageId }
-            : parseNotificationDeepLink(
-                item.targetUrl.includes('?') ? item.targetUrl.slice(item.targetUrl.indexOf('?')) : ''
-              );
+    const deepLink: NotificationDeepLinkTarget | null = item.dmThreadId
+      ? { dmThreadId: item.dmThreadId, messageId: item.messageId }
+      : item.type === 'friend_add' || item.type === 'friend_accept'
+        ? { friendsTab: item.type === 'friend_accept' ? 'online' : 'all' }
+        : item.serverId
+          ? { serverId: item.serverId, channelId: item.channelId, messageId: item.messageId }
+          : parseNotificationDeepLink(
+              item.targetUrl.includes('?') ? item.targetUrl.slice(item.targetUrl.indexOf('?')) : ''
+            );
     applyDeepLinkNavigation(deepLink);
   };
 
@@ -679,16 +622,21 @@ export function OrbitWorkspace() {
   const [deleteConfirmChannel, setDeleteConfirmChannel] = useState<ServerChannelItem | null>(null);
   const [reportTarget, setReportTarget] = useState<SafetyReportTarget | null>(null);
 
-  const isAnyVoiceActive = Boolean(voiceConnectedChannelId || activeRtcCallTarget);
+  const toastTimerRef = useRef<number | null>(null);
+  const showToast = useCallback((msg: string) => {
+    setToastText(msg);
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => setToastText(null), 2600);
+  }, []);
 
   const {
-    micLevel: liveMicLevel,
-    isSpeaking: liveIsSpeaking,
     inputDevices,
     outputDevices,
-    micError,
+    refreshDevices,
   } = useVoiceAudio({
-    active: isAnyVoiceActive && !voiceMuted && !voiceDeafened,
+    active: false,
     inputDeviceId: settings.voice.voiceInputDeviceId,
     autoSensitivity: settings.voice.autoSensitivity,
     manualSensitivity: settings.voice.manualSensitivity,
@@ -697,77 +645,142 @@ export function OrbitWorkspace() {
     autoGainControl: settings.voice.autoGainControl,
   });
 
-  const rtcCall = useOrbitRtcCall({
-    profile,
-    activeRoom: activeRtcCallTarget,
-    voiceSettings: settings.voice,
+  const handleVoiceDevicesChanged = useCallback(() => {
+    void refreshDevices();
+  }, [refreshDevices]);
+
+  const {
+    micLevel: liveMicLevel,
+    isSpeaking: liveIsSpeaking,
+    micError,
+    cameraStream: voiceCameraStream,
+    screenStream: voiceScreenStream,
+    cameraError: voiceCameraError,
+    screenShareError: voiceScreenShareError,
+    isPttPressed,
+    setIsPttPressed,
+    remotePeers: voiceRemotePeers,
+    channelPeerDocs: voiceChannelPeerDocs,
+    toggleCamera: handleToggleVoiceCamera,
+    stopCamera: handleStopVoiceCamera,
+    toggleScreenShare: handleToggleVoiceScreenShare,
+    stopScreenShare: handleStopVoiceScreenShare,
+  } = useVoiceChannelRtc({
+    selfUid: profile?.uid || null,
+    serverId: voiceConnectedServerId,
+    channelId: voiceConnectedChannelId,
     muted: voiceMuted,
     deafened: voiceDeafened,
-    speaking: liveIsSpeaking,
-    joinedAtMs: rtcCallStartedAtMs || Date.now(),
+    inputMode: settings.voice.inputMode,
+    autoSensitivity: settings.voice.autoSensitivity,
+    manualSensitivity: settings.voice.manualSensitivity,
+    echoCancellation: settings.voice.echoCancellation,
+    noiseSuppression: settings.voice.noiseSuppression !== 'none',
+    autoGainControl: settings.voice.autoGainControl,
+    inputDeviceId: settings.voice.voiceInputDeviceId,
+    outputDeviceId: settings.voice.voiceOutputDeviceId,
+    videoDeviceId: settings.voice.voiceVideoDeviceId,
+    outputVolume: settings.voice.outputVolume,
+    onDevicesChanged: handleVoiceDevicesChanged,
+    onNotice: showToast,
   });
 
-  const voicePeerTrackerRef = useRef<{ roomId: string; peerUids: Set<string> }>({
-    roomId: '',
-    peerUids: new Set(),
+  const isVoiceSoundCuesEnabled =
+    settings.voice.voiceCuesEnabled !== false &&
+    profile?.status !== 'dnd' &&
+    !settings.notifications.allDisabled &&
+    settings.notifications.soundEnabled !== false;
+
+  const directCall = useDirectCallRtc({
+    currentUser: profile || null,
+    preferences: {
+      inputDeviceId: settings.voice.voiceInputDeviceId,
+      outputDeviceId: settings.voice.voiceOutputDeviceId,
+      videoDeviceId: settings.voice.voiceVideoDeviceId,
+      echoCancellation: settings.voice.echoCancellation,
+      noiseSuppression: settings.voice.noiseSuppression !== 'none',
+      autoGainControl: settings.voice.autoGainControl,
+      outputVolume: settings.voice.outputVolume,
+      muteRingtone:
+        profile?.status === 'dnd' ||
+        Boolean(settings.notifications.allDisabled) ||
+        settings.notifications.soundEnabled === false,
+      playSoundCues: settings.voice.voiceCuesEnabled !== false,
+      soundVolumePct: settings.voice.soundboardVolume,
+      soundTheme: settings.voice.voiceSoundTheme ?? 'orbit',
+    },
+    onNotice: showToast,
   });
+
+  const activeVoiceStorageKey = profile?.uid ? `orbit_active_voice_${profile.uid}` : null;
+  const voiceRestoredUidRef = useRef<string | null>(null);
+  const lastSyncedVoiceMemberRef = useRef<string>('');
+  const prevVoicePeerTrackRef = useRef<{
+    channelId: string | null;
+    joinedAtMs: number;
+    uids: Set<string>;
+  }>({ channelId: null, joinedAtMs: 0, uids: new Set() });
 
   useEffect(() => {
-    const activeRoomId = activeRtcCallTarget?.roomId || '';
-    if (!activeRoomId || !profile?.uid) {
-      voicePeerTrackerRef.current = { roomId: '', peerUids: new Set() };
+    if (!voiceConnectedChannelId || !profile?.uid) {
+      prevVoicePeerTrackRef.current = { channelId: null, joinedAtMs: 0, uids: new Set() };
       return;
     }
-    if (rtcCall.participantsLoadedRoomId !== activeRoomId) {
-      return;
-    }
-
-    const roomUids = rtcCall.participants
-      .filter((p) => !p.roomId || p.roomId === activeRoomId)
-      .map((p) => p.uid);
-
-    if (voicePeerTrackerRef.current.roomId !== activeRoomId) {
-      const initial = diffVoiceRoomPeers(new Set(), roomUids, profile.uid);
-      voicePeerTrackerRef.current = {
-        roomId: activeRoomId,
-        peerUids: initial.nextPeerUids,
+    const currentUids = new Set(
+      voiceChannelPeerDocs.filter((p) => p.uid !== profile.uid).map((p) => p.uid)
+    );
+    const prev = prevVoicePeerTrackRef.current;
+    if (prev.channelId !== voiceConnectedChannelId) {
+      prevVoicePeerTrackRef.current = {
+        channelId: voiceConnectedChannelId,
+        joinedAtMs: Date.now(),
+        uids: currentUids,
       };
       return;
     }
 
-    const { nextPeerUids, joinedUids, leftUids } = diffVoiceRoomPeers(
-      voicePeerTrackerRef.current.peerUids,
-      roomUids,
-      profile.uid
-    );
-    voicePeerTrackerRef.current = {
-      roomId: activeRoomId,
-      peerUids: nextPeerUids,
+    const pastInitialGrace = Date.now() - prev.joinedAtMs > 1200;
+    let peerJoined = false;
+    let peerLeft = false;
+    if (pastInitialGrace) {
+      currentUids.forEach((uid) => {
+        if (!prev.uids.has(uid)) peerJoined = true;
+      });
+      prev.uids.forEach((uid) => {
+        if (!currentUids.has(uid)) peerLeft = true;
+      });
+    }
+
+    prevVoicePeerTrackRef.current = {
+      channelId: voiceConnectedChannelId,
+      joinedAtMs: prev.joinedAtMs,
+      uids: currentUids,
     };
 
-    const cueOpts = {
-      enabled: settings.voice.voiceJoinLeaveSounds !== false,
-      outputVolume: settings.voice.outputVolume,
-      deafened: voiceDeafened,
-    };
-
-    if (joinedUids.length > 0) {
-      playOrbitVoiceCue('peer_join', cueOpts);
-    } else if (leftUids.length > 0) {
-      playOrbitVoiceCue('peer_leave', cueOpts);
+    if (isVoiceSoundCuesEnabled && !voiceDeafened) {
+      if (peerJoined) {
+        playOrbitVoiceSound('peer_join', {
+          volumePct: settings.voice.soundboardVolume,
+          theme: settings.voice.voiceSoundTheme ?? 'orbit',
+          enabled: true,
+        });
+      } else if (peerLeft) {
+        playOrbitVoiceSound('peer_leave', {
+          volumePct: settings.voice.soundboardVolume,
+          theme: settings.voice.voiceSoundTheme ?? 'orbit',
+          enabled: true,
+        });
+      }
     }
   }, [
-    activeRtcCallTarget?.roomId,
-    rtcCall.participants,
-    rtcCall.participantsLoadedRoomId,
+    isVoiceSoundCuesEnabled,
     profile?.uid,
-    settings.voice.voiceJoinLeaveSounds,
-    settings.voice.outputVolume,
+    settings.voice.soundboardVolume,
+    settings.voice.voiceSoundTheme,
+    voiceChannelPeerDocs,
+    voiceConnectedChannelId,
     voiceDeafened,
   ]);
-
-  const activeVoiceStorageKey = profile?.uid ? `orbit_active_voice_${profile.uid}` : null;
-  const voiceRestoredUidRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!profile?.uid || !activeVoiceStorageKey) return;
@@ -793,18 +806,6 @@ export function OrbitWorkspace() {
           channelId: parsed.channelId,
           channelName: parsed.channelName || 'Ses Kanalı',
         });
-        setActiveRtcCallTarget({
-          roomId: buildRtcRoomId({
-            roomType: 'voice_channel',
-            serverId: parsed.serverId,
-            channelId: parsed.channelId,
-          }),
-          roomType: 'voice_channel',
-          serverId: parsed.serverId,
-          channelId: parsed.channelId,
-          roomLabel: parsed.channelName || 'Ses Kanalı',
-        });
-        setRtcCallStartedAtMs(parsed.startedAtMs);
       }
     } catch {
       // ignore storage errors
@@ -812,32 +813,36 @@ export function OrbitWorkspace() {
   }, [profile?.uid, activeVoiceStorageKey]);
 
   useEffect(() => {
-    if (!profile || !voiceConnectedServerId || !voiceConnectedChannelId) return;
+    const uid = profile?.uid;
+    if (!uid || !voiceConnectedServerId || !voiceConnectedChannelId) {
+      lastSyncedVoiceMemberRef.current = '';
+      return;
+    }
     const activeSpeaking = !voiceMuted && !voiceDeafened && liveIsSpeaking;
+    const syncKey = `${uid}:${voiceConnectedServerId}:${voiceConnectedChannelId}:${voiceMuted ? 1 : 0}:${voiceDeafened ? 1 : 0}:${activeSpeaking ? 1 : 0}`;
+    if (lastSyncedVoiceMemberRef.current === syncKey) return;
     const t = window.setTimeout(() => {
+      lastSyncedVoiceMemberRef.current = syncKey;
       void updateVoiceMemberState({
         serverId: voiceConnectedServerId,
-        uid: profile.uid,
+        uid,
         voiceChannelId: voiceConnectedChannelId,
         voiceMuted,
         voiceDeafened,
         isSpeaking: activeSpeaking,
-      }).catch(() => undefined);
-    }, 120);
+      }).catch(() => {
+        lastSyncedVoiceMemberRef.current = '';
+      });
+    }, 140);
     return () => window.clearTimeout(t);
   }, [
-    profile,
+    profile?.uid,
     voiceConnectedServerId,
     voiceConnectedChannelId,
     voiceMuted,
     voiceDeafened,
     liveIsSpeaking,
   ]);
-
-  const showToast = (msg: string) => {
-    setToastText(msg);
-    window.setTimeout(() => setToastText(null), 2600);
-  };
 
   // Live due-reminder check loop (respects DND mode & allDisabled without altering user settings)
   useEffect(() => {
@@ -899,22 +904,14 @@ export function OrbitWorkspace() {
 
     const q = query(
       collection(db, 'users', user.uid, 'notifications'),
-      where('recipientUid', '==', user.uid),
-      limit(100)
+      orderBy('createdAt', 'desc'),
+      limit(60)
     );
 
     const unsub = onSnapshot(
       q,
       (snap) => {
-        const list = dedupeByKey(
-          snap.docs.map((d) => ({
-            ...(d.data() as OrbitNotificationItem),
-            id: d.id,
-          })),
-          (item) => item.id
-        )
-          .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0))
-          .slice(0, 60);
+        const list = snap.docs.map((d) => d.data() as OrbitNotificationItem);
         setNotifications(list);
 
         if (!notifHydratedRef.current) {
@@ -928,10 +925,7 @@ export function OrbitWorkspace() {
         const changes = snap.docChanges();
         for (const ch of changes) {
           if (ch.type !== 'added') continue;
-          const item: OrbitNotificationItem = {
-            ...(ch.doc.data() as OrbitNotificationItem),
-            id: ch.doc.id,
-          };
+          const item = ch.doc.data() as OrbitNotificationItem;
           if (item.read) continue;
           if (item.dedupeKey && seenNotifDedupeRef.current.has(item.dedupeKey)) {
             continue;
@@ -948,10 +942,8 @@ export function OrbitWorkspace() {
           const isViewingSameTarget =
             tabFocused &&
             Boolean(
-              (item.groupId && view.mainMode === 'dm' && view.activeGroupChatId === item.groupId) ||
-                (item.dmThreadId && view.mainMode === 'dm' && view.activeDmThreadId === item.dmThreadId) ||
+              (item.dmThreadId && view.mainMode === 'dm' && view.activeDmThreadId === item.dmThreadId) ||
                 (!item.dmThreadId &&
-                  !item.groupId &&
                   item.channelId &&
                   view.mainMode === 'server' &&
                   view.activeChannelId === item.channelId)
@@ -1185,13 +1177,7 @@ export function OrbitWorkspace() {
     const unsub = onSnapshot(
       q,
       (snap) => {
-        const list = dedupeByKey(
-          snap.docs.map((d) => {
-            const raw = d.data() as JoinedServerRef;
-            return { ...raw, serverId: raw.serverId || d.id };
-          }),
-          (item) => item.serverId
-        );
+        const list = snap.docs.map((d) => d.data() as JoinedServerRef);
         setJoinedServers(list);
         setJoinedServersLoaded(true);
         const currServerId = activeServerIdRef.current;
@@ -1278,12 +1264,7 @@ export function OrbitWorkspace() {
     const unsubCats = onSnapshot(
       query(collection(db, 'servers', activeServerId, 'categories'), orderBy('position', 'asc')),
       (snap) => {
-        setCategories(
-          dedupeByKey(
-            snap.docs.map((d) => ({ ...(d.data() as ServerCategoryItem), id: d.id })),
-            (item) => item.id
-          )
-        );
+        setCategories(snap.docs.map((d) => d.data() as ServerCategoryItem));
       },
       (err) => console.error('Categories listener error:', err)
     );
@@ -1291,10 +1272,7 @@ export function OrbitWorkspace() {
     const unsubChannels = onSnapshot(
       query(collection(db, 'servers', activeServerId, 'channels'), orderBy('position', 'asc')),
       (snap) => {
-        const list = dedupeByKey(
-          snap.docs.map((d) => ({ ...(d.data() as ServerChannelItem), id: d.id })),
-          (item) => item.id
-        );
+        const list = snap.docs.map((d) => d.data() as ServerChannelItem);
         setChannels(list);
       },
       (err) => console.error('Channels listener error:', err)
@@ -1303,12 +1281,7 @@ export function OrbitWorkspace() {
     const unsubMembers = onSnapshot(
       collection(db, 'servers', activeServerId, 'members'),
       (snap) => {
-        setRawMembers(
-          dedupeByKey(
-            snap.docs.map((d) => ({ ...(d.data() as ServerMemberItem), uid: d.id })),
-            (item) => item.uid
-          )
-        );
+        setRawMembers(snap.docs.map((d) => d.data() as ServerMemberItem));
       },
       (err) => console.error('Members listener error:', err)
     );
@@ -1316,12 +1289,7 @@ export function OrbitWorkspace() {
     const unsubRoles = onSnapshot(
       query(collection(db, 'servers', activeServerId, 'roles'), orderBy('position', 'desc')),
       (snap) => {
-        setRoles(
-          dedupeByKey(
-            snap.docs.map((d) => ({ ...(d.data() as ServerRoleItem), id: d.id })),
-            (item) => item.id
-          )
-        );
+        setRoles(snap.docs.map((d) => d.data() as ServerRoleItem));
       },
       (err) => console.error('Roles listener error:', err)
     );
@@ -1329,12 +1297,7 @@ export function OrbitWorkspace() {
     const unsubEvents = onSnapshot(
       collection(db, 'servers', activeServerId, 'events'),
       (snap) => {
-        setEvents(
-          dedupeByKey(
-            snap.docs.map((d) => ({ ...(d.data() as ServerEventItem), id: d.id })),
-            (item) => item.id
-          )
-        );
+        setEvents(snap.docs.map((d) => d.data() as ServerEventItem));
       },
       (err) => console.error('Events listener error:', err)
     );
@@ -1342,15 +1305,7 @@ export function OrbitWorkspace() {
     const unsubInvites = onSnapshot(
       collection(db, 'servers', activeServerId, 'invites'),
       (snap) => {
-        setServerInvites(
-          dedupeByKey(
-            snap.docs.map((d) => {
-              const raw = d.data() as ServerInviteItem;
-              return { ...raw, code: raw.code || d.id };
-            }),
-            (item) => item.code
-          )
-        );
+        setServerInvites(snap.docs.map((d) => d.data() as ServerInviteItem));
       },
       (err) => console.error('Invites listener error:', err)
     );
@@ -1358,12 +1313,7 @@ export function OrbitWorkspace() {
     const unsubEmojis = onSnapshot(
       collection(db, 'servers', activeServerId, 'emojis'),
       (snap) => {
-        setServerEmojis(
-          dedupeByKey(
-            snap.docs.map((d) => ({ ...(d.data() as ServerEmojiItem), id: d.id })),
-            (item) => item.id
-          )
-        );
+        setServerEmojis(snap.docs.map((d) => d.data() as ServerEmojiItem));
       },
       (err) => console.error('Emojis listener error:', err)
     );
@@ -1408,10 +1358,7 @@ export function OrbitWorkspace() {
     const unsubBookmarks = onSnapshot(
       query(collection(db, 'users', user.uid, 'bookmarks'), where('ownerUid', '==', user.uid)),
       (snap) => {
-        const list = dedupeByKey(
-          snap.docs.map((d) => ({ ...(d.data() as SavedBookmarkItem), id: d.id })),
-          (item) => item.id
-        );
+        const list = snap.docs.map((d) => d.data() as SavedBookmarkItem);
         list.sort((a, b) => (b.createdAt?.toMillis() || 0) - (a.createdAt?.toMillis() || 0));
         setBookmarks(list);
       },
@@ -1421,10 +1368,7 @@ export function OrbitWorkspace() {
     const unsubReminders = onSnapshot(
       query(collection(db, 'users', user.uid, 'reminders'), where('ownerUid', '==', user.uid)),
       (snap) => {
-        const list = dedupeByKey(
-          snap.docs.map((d) => ({ ...(d.data() as MessageReminderItem), id: d.id })),
-          (item) => item.id
-        );
+        const list = snap.docs.map((d) => d.data() as MessageReminderItem);
         list.sort((a, b) => (a.remindAtMs || 0) - (b.remindAtMs || 0));
         setReminders(list);
       },
@@ -1448,10 +1392,7 @@ export function OrbitWorkspace() {
     const unsub = onSnapshot(
       q,
       (snap) => {
-        const list = dedupeByKey(
-          snap.docs.map((d) => ({ ...(d.data() as DmThreadItem), id: d.id })),
-          (item) => item.id
-        );
+        const list = snap.docs.map((d) => d.data() as DmThreadItem);
         list.sort((a, b) => (b.updatedAt?.toMillis() || 0) - (a.updatedAt?.toMillis() || 0));
         setDmThreads(list);
         setActiveDmThreadId((prev) =>
@@ -1459,32 +1400,6 @@ export function OrbitWorkspace() {
         );
       },
       (err) => console.error('dmThreads listener error:', err)
-    );
-    return () => unsub();
-  }, [user]);
-
-  // Subscribe to Group Chats
-  useEffect(() => {
-    if (!user) {
-      setGroupChats([]);
-      setActiveGroupChatId(null);
-      return;
-    }
-    const q = query(
-      collection(db, 'groupChats'),
-      where('memberUids', 'array-contains', user.uid)
-    );
-    const unsub = onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs.map((d) => d.data() as GroupChatItem);
-        list.sort((a, b) => (b.updatedAt?.toMillis() || 0) - (a.updatedAt?.toMillis() || 0));
-        setGroupChats(list);
-        setActiveGroupChatId((prev) =>
-          prev && list.some((g) => g.id === prev) ? prev : null
-        );
-      },
-      (err) => console.error('groupChats listener error:', err)
     );
     return () => unsub();
   }, [user]);
@@ -1505,13 +1420,8 @@ export function OrbitWorkspace() {
         if (id !== user.uid) uids.add(id);
       }
     }
-    for (const grp of groupChats) {
-      for (const id of grp.memberUids) {
-        if (id !== user.uid) uids.add(id);
-      }
-    }
     return Array.from(uids).slice(0, 40).sort().join(',');
-  }, [user, rawMembers, notesMap, dmThreads, groupChats]);
+  }, [user, rawMembers, notesMap, dmThreads]);
 
   // Real-time live profile & presence sync for active server members, friends, and DM contacts
   useEffect(() => {
@@ -1644,17 +1554,27 @@ export function OrbitWorkspace() {
     }
   }, [profile?.uid]);
 
-  // First-time welcome modal stays opt-in (do not auto-popup on arrival)
+  // First-time welcome modal check (persisted in localStorage per UID)
   useEffect(() => {
     if (!profile?.uid || !starterReady || !joinedServersLoaded) return;
     if (welcomeCheckedUidRef.current === profile.uid) return;
     welcomeCheckedUidRef.current = profile.uid;
+
+    const welcomeKey = `orbit_first_welcome_done_${profile.uid}`;
     try {
-      window.localStorage.setItem(`orbit_first_welcome_done_${profile.uid}`, '1');
+      if (window.localStorage.getItem(welcomeKey) === '1') return;
+      const alreadyOwnsServer = joinedServers.some(
+        (s) => s.role === 'owner' && s.serverId !== 'orbit-resmi'
+      );
+      if (alreadyOwnsServer) {
+        window.localStorage.setItem(welcomeKey, '1');
+        return;
+      }
+      setWelcomeOpen(true);
     } catch {
       // ignore storage errors
     }
-  }, [profile?.uid, starterReady, joinedServersLoaded]);
+  }, [profile?.uid, starterReady, joinedServersLoaded, joinedServers]);
 
   // Celebrate when user adds their first friend during an active session
   useEffect(() => {
@@ -1693,23 +1613,25 @@ export function OrbitWorkspace() {
   const canManageEmojis =
     serverPermissions.has('administrator') || serverPermissions.has('manageEmojis');
 
+  const viewableChannels = useMemo(() => {
+    if (!currentMember) return channels;
+    return channels.filter((ch) => {
+      const cat = categories.find((c) => c.id === ch.categoryId) || null;
+      return resolveMemberChannelPermissions(activeServer, currentMember, roles, ch, cat).has(
+        'viewChannel'
+      );
+    });
+  }, [channels, categories, activeServer, currentMember, roles]);
+
   const visibleChannels = useMemo(() => {
-    const base = !currentMember
-      ? channels
-      : channels.filter((ch) => {
-          const cat = categories.find((c) => c.id === ch.categoryId) || null;
-          return resolveMemberChannelPermissions(activeServer, currentMember, roles, ch, cat).has(
-            'viewChannel'
-          );
-        });
-    if (!activeMembership?.hideMutedChannels) return base;
+    if (!activeMembership?.hideMutedChannels) return viewableChannels;
     const mutedSet = new Set(activeMembership.mutedChannelIds || []);
-    return base.filter(
+    return viewableChannels.filter(
       (ch) =>
         !mutedSet.has(ch.id) &&
         activeMembership.channelNotifications?.[ch.id] !== 'muted'
     );
-  }, [channels, categories, activeServer, currentMember, roles, activeMembership]);
+  }, [viewableChannels, activeMembership]);
 
   useEffect(() => {
     if (visibleChannels.length === 0) return;
@@ -1746,50 +1668,14 @@ export function OrbitWorkspace() {
     [dmThreads, activeDmThreadId]
   );
 
-  const activeGroupChat = useMemo(
-    () => (activeGroupChatId ? groupChats.find((g) => g.id === activeGroupChatId) || null : null),
-    [groupChats, activeGroupChatId]
-  );
-
-  const groupFriendsList = useMemo<UserPublicProfile[]>(() => {
-    const dmProfileMap: Record<string, DmThreadItem['participantProfiles'][string]> = {};
-    for (const thread of dmThreads) {
-      for (const [uid, meta] of Object.entries(thread.participantProfiles || {})) {
-        dmProfileMap[uid] = meta;
-      }
-    }
-    return Object.values(notesMap)
-      .filter((n) => n.isFriend && !n.blocked)
-      .map((n) => {
-        const liveP = liveProfilesByUid[n.targetUid];
-        if (liveP) return liveP;
-        const dmMeta = dmProfileMap[n.targetUid];
-        return {
-          uid: n.targetUid,
-          displayName: dmMeta?.displayName || `Üye ${n.targetUid.slice(0, 6)}`,
-          username: dmMeta?.username || n.targetUid.slice(0, 10),
-          avatarId: dmMeta?.avatarId || 'eclipse',
-          customAvatarUrl: dmMeta?.customAvatarUrl,
-          status: dmMeta?.status || 'offline',
-          bio: '',
-          createdAt: profile?.createdAt as UserPublicProfile['createdAt'],
-          updatedAt: profile?.updatedAt as UserPublicProfile['updatedAt'],
-        };
-      });
-  }, [notesMap, liveProfilesByUid, dmThreads, profile?.createdAt, profile?.updatedAt]);
-
   useEffect(() => {
     let pageTitle = 'Orbit';
     if (mainMode === 'dm') {
-      if (activeGroupChat) {
-        pageTitle = `${activeGroupChat.name} · Grup Sohbeti | Orbit`;
-      } else {
-        const otherUid = activeDmThread?.participantUids.find((uid) => uid !== user?.uid);
-        const peer = otherUid ? activeDmThread?.participantProfiles?.[otherUid] : undefined;
-        pageTitle = peer?.displayName
-          ? `@${peer.username || peer.displayName} · Mesajlar | Orbit`
-          : 'Arkadaşlar | Orbit';
-      }
+      const otherUid = activeDmThread?.participantUids.find((uid) => uid !== user?.uid);
+      const peer = otherUid ? activeDmThread?.participantProfiles?.[otherUid] : undefined;
+      pageTitle = peer?.displayName
+        ? `@${peer.username || peer.displayName} · Mesajlar | Orbit`
+        : 'Arkadaşlar | Orbit';
     } else if (mainMode === 'discover') {
       pageTitle = 'Toplulukları Keşfet | Orbit';
     } else if (mainMode === 'quests') {
@@ -1820,7 +1706,6 @@ export function OrbitWorkspace() {
     activeServer?.name,
     activeChannel?.name,
     activeDmThread,
-    activeGroupChat,
   ]);
 
   const favoriteChannels = useMemo(() => {
@@ -1952,6 +1837,10 @@ export function OrbitWorkspace() {
   const pendingRemindersCount = reminders.filter((r) => !r.completed).length;
 
   const handleOpenUserProfile = async (targetUid: string) => {
+    if (targetUid === ORBIT_BOT_UID || targetUid === ORBIT_BOT_USERNAME) {
+      setOrbitBotModalOpen(true);
+      return;
+    }
     if (targetUid === profile.uid) {
       setInspectedUser(profile);
       return;
@@ -1983,6 +1872,24 @@ export function OrbitWorkspace() {
     });
   };
 
+  const handleToggleMuteChannel = async (chId: string) => {
+    if (!activeMembership) return;
+    const currentMuted = activeMembership.mutedChannelIds || [];
+    const currentlyMuted =
+      currentMuted.includes(chId) || activeMembership.channelNotifications?.[chId] === 'muted';
+    const nextMutedIds = currentlyMuted
+      ? currentMuted.filter((id) => id !== chId)
+      : Array.from(new Set([...currentMuted, chId]));
+    const nextMap = {
+      ...(activeMembership.channelNotifications || {}),
+      [chId]: currentlyMuted ? ('all' as const) : ('muted' as const),
+    };
+    await updateJoinedServerPrefs(profile.uid, activeServerId, {
+      mutedChannelIds: nextMutedIds,
+      channelNotifications: nextMap,
+    });
+  };
+
   const handleJoinVoiceChannel = async (chId: string) => {
     const prevServerId = voiceConnectedServerId;
     const prevChannelId = voiceConnectedChannelId;
@@ -1995,11 +1902,11 @@ export function OrbitWorkspace() {
         ? voiceConnectedAtMs
         : Date.now();
 
-    if (!isSameVoiceChannel) {
-      playOrbitVoiceCue('join', {
-        enabled: settings.voice.voiceJoinLeaveSounds !== false,
-        outputVolume: settings.voice.outputVolume,
-        deafened: voiceDeafened,
+    if (!isSameVoiceChannel && isVoiceSoundCuesEnabled && !voiceDeafened) {
+      playOrbitVoiceSound('voice_join', {
+        volumePct: settings.voice.soundboardVolume,
+        theme: settings.voice.voiceSoundTheme ?? 'orbit',
+        enabled: true,
       });
     }
 
@@ -2012,18 +1919,6 @@ export function OrbitWorkspace() {
       channelName: targetCh?.name || 'Ses Kanalı',
     });
     setVoiceConnectedAtMs(joinedAtMs);
-    setActiveRtcCallTarget({
-      roomId: buildRtcRoomId({
-        roomType: 'voice_channel',
-        serverId: activeServerId,
-        channelId: chId,
-      }),
-      roomType: 'voice_channel',
-      serverId: activeServerId,
-      channelId: chId,
-      roomLabel: targetCh?.name || 'Ses Kanalı',
-    });
-    setRtcCallStartedAtMs(joinedAtMs);
     if (activeVoiceStorageKey) {
       try {
         window.sessionStorage.setItem(
@@ -2069,59 +1964,19 @@ export function OrbitWorkspace() {
     }
   };
 
-  const handleJoinRtcCall = async (target: ActiveRtcRoomTarget) => {
-    const isSameRoom = activeRtcCallTarget?.roomId === target.roomId;
-    if (!isSameRoom) {
-      playOrbitVoiceCue('join', {
-        enabled: settings.voice.voiceJoinLeaveSounds !== false,
-        outputVolume: settings.voice.outputVolume,
-        deafened: voiceDeafened,
-      });
-    }
-    const prevSrvId = voiceConnectedServerId;
-    if (prevSrvId) {
-      void updateVoiceMemberState({
-        serverId: prevSrvId,
-        uid: profile.uid,
-        voiceChannelId: '',
-        voiceMuted,
-        voiceDeafened,
-        voiceJoinedAtMs: 0,
-        isSpeaking: false,
-      }).catch(() => undefined);
-    }
-    setVoiceConnectedChannelId(null);
-    setVoiceConnectedServerId(null);
-    setVoiceConnectedInfo(null);
-    setVoiceConnectedAtMs(null);
-    if (activeVoiceStorageKey) {
-      try {
-        window.sessionStorage.removeItem(activeVoiceStorageKey);
-      } catch {
-        // ignore storage errors
-      }
-    }
-    setActiveRtcCallTarget(target);
-    setRtcCallStartedAtMs(Date.now());
-  };
-
   const handleDisconnectVoice = async () => {
-    const wasConnected = Boolean(voiceConnectedChannelId || activeRtcCallTarget);
-    if (wasConnected) {
-      playOrbitVoiceCue('leave', {
-        enabled: settings.voice.voiceJoinLeaveSounds !== false,
-        outputVolume: settings.voice.outputVolume,
-        deafened: voiceDeafened,
+    const srvId = voiceConnectedServerId || activeServerId;
+    if (voiceConnectedChannelId && isVoiceSoundCuesEnabled && !voiceDeafened) {
+      playOrbitVoiceSound('voice_leave', {
+        volumePct: settings.voice.soundboardVolume,
+        theme: settings.voice.voiceSoundTheme ?? 'orbit',
+        enabled: true,
       });
     }
-    const srvId = voiceConnectedServerId || activeServerId;
     setVoiceConnectedChannelId(null);
     setVoiceConnectedServerId(null);
     setVoiceConnectedInfo(null);
     setVoiceConnectedAtMs(null);
-    setActiveRtcCallTarget(null);
-    setRtcCallStartedAtMs(null);
-    rtcCall.stopScreenShare();
     if (activeVoiceStorageKey) {
       try {
         window.sessionStorage.removeItem(activeVoiceStorageKey);
@@ -2129,7 +1984,7 @@ export function OrbitWorkspace() {
         // ignore storage errors
       }
     }
-    if (srvId && voiceConnectedChannelId) {
+    if (srvId) {
       try {
         await updateVoiceMemberState({
           serverId: srvId,
@@ -2150,11 +2005,13 @@ export function OrbitWorkspace() {
   const handleToggleMute = async () => {
     const nextMuted = !voiceMuted;
     setVoiceMuted(nextMuted);
-    playOrbitVoiceCue(nextMuted ? 'mute' : 'unmute', {
-      enabled: settings.voice.voiceJoinLeaveSounds !== false,
-      outputVolume: settings.voice.outputVolume,
-      deafened: voiceDeafened,
-    });
+    if (isVoiceSoundCuesEnabled && !voiceDeafened) {
+      playOrbitVoiceSound(nextMuted ? 'mute' : 'unmute', {
+        volumePct: settings.voice.soundboardVolume,
+        theme: settings.voice.voiceSoundTheme ?? 'orbit',
+        enabled: true,
+      });
+    }
     if (voiceConnectedServerId && voiceConnectedChannelId) {
       try {
         await updateVoiceMemberState({
@@ -2174,11 +2031,13 @@ export function OrbitWorkspace() {
   const handleToggleDeafen = async () => {
     const nextDeafened = !voiceDeafened;
     setVoiceDeafened(nextDeafened);
-    playOrbitVoiceCue(nextDeafened ? 'deafen' : 'undeafen', {
-      enabled: settings.voice.voiceJoinLeaveSounds !== false,
-      outputVolume: settings.voice.outputVolume,
-      deafened: false,
-    });
+    if (isVoiceSoundCuesEnabled) {
+      playOrbitVoiceSound(nextDeafened ? 'deafen' : 'undeafen', {
+        volumePct: settings.voice.soundboardVolume,
+        theme: settings.voice.voiceSoundTheme ?? 'orbit',
+        enabled: true,
+      });
+    }
     if (voiceConnectedServerId && voiceConnectedChannelId) {
       try {
         await updateVoiceMemberState({
@@ -2302,7 +2161,7 @@ export function OrbitWorkspace() {
                 icon: <Icon icon={Link2} size="sm" tone="accent" />,
                 onClick: () => {
                   void navigator.clipboard?.writeText(
-                    `https://orbit.chat/davet/${activeServer.inviteCode}`
+                    `https://orbitsohbet.com/davet/${activeServer.inviteCode}`
                   );
                   showToast(`Davet bağlantısı kopyalandı: ${activeServer.inviteCode}`);
                 },
@@ -2442,7 +2301,7 @@ export function OrbitWorkspace() {
             icon: <Icon icon={UserPlus} size="sm" tone="accent" />,
             onClick: () => {
               const code = activeServer?.inviteCode || 'ORBITRESMI';
-              void navigator.clipboard?.writeText(`https://orbit.chat/davet/${code}`);
+              void navigator.clipboard?.writeText(`https://orbitsohbet.com/davet/${code}`);
               showToast(`#${contextChannel.name} davet bağlantısı kopyalandı: ${code}`);
             },
           },
@@ -2509,7 +2368,7 @@ export function OrbitWorkspace() {
             icon: <Icon icon={Link2} size="sm" tone="muted" />,
             onClick: () => {
               void navigator.clipboard?.writeText(
-                `https://orbit.chat/sunucu/${activeServerId}/${contextChannel.id}`
+                `https://orbitsohbet.com/sunucu/${activeServerId}/${contextChannel.id}`
               );
               showToast(`#${contextChannel.name} bağlantısı kopyalandı.`);
             },
@@ -2717,37 +2576,35 @@ export function OrbitWorkspace() {
 
           <Divider className="w-8 my-0.5" />
 
-          {/* Orbit Ecosystem Hub Shortcuts */}
-          {(
-            [
-              { id: 'quests' as const, label: 'Görevler', icon: Target },
-              { id: 'shop' as const, label: 'Görünüm Mağazası', icon: ShoppingBag },
-              { id: 'wallet' as const, label: 'ORBS Cüzdanı', icon: Wallet },
-              { id: 'beta' as const, label: 'Beta Merkezi & Rozet', icon: Trophy },
-            ]
-          ).map((hub) => {
-            const isHubActive = mainMode === hub.id;
+          {/* Consolidated Orbit Hub Shortcut */}
+          {(() => {
+            const isHubActive =
+              mainMode === 'quests' ||
+              mainMode === 'shop' ||
+              mainMode === 'wallet' ||
+              mainMode === 'beta';
             return (
               <motion.button
-                key={hub.id}
                 type="button"
                 whileTap={{ scale: 0.93 }}
                 onClick={() => {
-                  setMainMode(hub.id);
+                  if (!isHubActive) {
+                    setMainMode('quests');
+                  }
                   setMobileDrawerOpen(false);
                 }}
-                aria-label={hub.label}
-                title={hub.label}
+                aria-label="Orbit Merkezi (Görevler, Mağaza, ORBS & Beta)"
+                title="Orbit Merkezi · Görevler, Mağaza, Cüzdan & Beta"
                 className={`w-12 h-12 flex items-center justify-center transition-all duration-150 cursor-pointer shrink-0 ${
                   isHubActive
-                    ? 'rounded-[16px] bg-[var(--orb-accent)] text-[var(--orb-text-on-accent)]'
+                    ? 'rounded-[16px] bg-[var(--orb-accent)] text-[var(--orb-text-on-accent)] shadow-[var(--orb-shadow-2)]'
                     : 'rounded-[24px] hover:rounded-[16px] orbit-surface text-[var(--orb-text-muted)] hover:bg-[var(--orb-accent)] hover:text-[var(--orb-text-on-accent)]'
                 }`}
               >
-                <Icon icon={hub.icon} size="lg" />
+                <Icon icon={Sparkles} size="lg" />
               </motion.button>
             );
-          })}
+          })()}
 
           <div className="flex-1" />
         </nav>
@@ -2759,30 +2616,18 @@ export function OrbitWorkspace() {
               profile={profile}
               threads={dmThreads}
               activeThreadId={activeDmThreadId}
-              groupChats={groupChats}
-              activeGroupChatId={activeGroupChatId}
               notesMap={notesMap}
               liveStatusByUid={liveStatusByUid}
               liveProfilesByUid={liveProfilesByUid}
               onOpenFriendsView={(tab = 'online') => {
                 setActiveDmThreadId(null);
-                setActiveGroupChatId(null);
                 setFriendsTab(tab);
                 setFriendsTabNonce((n) => n + 1);
                 setMobileDrawerOpen(false);
               }}
               onSelectThread={(id) => {
-                setActiveGroupChatId(null);
                 setActiveDmThreadId(id);
                 setMobileDrawerOpen(false);
-              }}
-              onSelectGroupChat={(groupId) => {
-                setActiveDmThreadId(null);
-                setActiveGroupChatId(groupId);
-                setMobileDrawerOpen(false);
-              }}
-              onOpenCreateGroup={() => {
-                setGroupModalState({ mode: 'create' });
               }}
               onOpenUserProfile={(uid) => void handleOpenUserProfile(uid)}
             />
@@ -2804,7 +2649,7 @@ export function OrbitWorkspace() {
                         type="button"
                         onClick={() => {
                           const code = activeServer?.inviteCode || 'ORBITRESMI';
-                          void navigator.clipboard?.writeText(`https://orbit.chat/davet/${code}`);
+                          void navigator.clipboard?.writeText(`https://orbitsohbet.com/davet/${code}`);
                           showToast(`Davet bağlantısı kopyalandı: ${code}`);
                         }}
                         aria-label="Üye Davet Et"
@@ -2827,9 +2672,13 @@ export function OrbitWorkspace() {
                       onClick={() => setServerMenuOpen(true)}
                       className="w-full px-1.5 py-1 rounded-[var(--orb-radius-md)] hover:bg-white/10 flex items-center justify-between gap-1.5 text-left transition-colors cursor-pointer"
                     >
-                      <span className="text-[14px] font-bold text-white drop-shadow-sm truncate flex items-center gap-1.5">
-                        {activeServer.isVerified && (
-                          <Icon icon={BadgeCheck} size="xs" className="text-indigo-300 shrink-0" />
+                      <span className="text-[14px] font-bold text-white drop-shadow-sm truncate flex items-center gap-1.5 min-w-0">
+                        {(activeServer.isVerified || activeServer.id === 'orbit-resmi') && (
+                          <OrbitVerifiedBadge
+                            variant={activeServer.id === 'orbit-resmi' ? 'official' : 'partner'}
+                            size="sm"
+                            showLabel={activeServer.id === 'orbit-resmi'}
+                          />
                         )}
                         <span className="truncate">{activeServer.name}</span>
                         {activeMembership?.muted && (
@@ -2856,9 +2705,13 @@ export function OrbitWorkspace() {
                     onClick={() => setServerMenuOpen(true)}
                     className="flex-1 min-w-0 h-9 px-1.5 rounded-[var(--orb-radius-sm)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between gap-1.5 text-left transition-colors cursor-pointer"
                   >
-                    <span className="text-[14px] font-bold text-[var(--orb-text-primary)] truncate flex items-center gap-1.5">
-                      {activeServer?.isVerified && (
-                        <Icon icon={BadgeCheck} size="xs" tone="accent" className="shrink-0" />
+                    <span className="text-[14px] font-bold text-[var(--orb-text-primary)] truncate flex items-center gap-1.5 min-w-0">
+                      {(activeServer?.isVerified || activeServer?.id === 'orbit-resmi') && (
+                        <OrbitVerifiedBadge
+                          variant={activeServer?.id === 'orbit-resmi' ? 'official' : 'partner'}
+                          size="sm"
+                          showLabel={activeServer?.id === 'orbit-resmi'}
+                        />
                       )}
                       <span className="truncate">
                         {activeServer?.name || 'Orbit Resmi Topluluğu'}
@@ -2877,7 +2730,7 @@ export function OrbitWorkspace() {
                       size="sm"
                       onClick={() => {
                         const code = activeServer?.inviteCode || 'ORBITRESMI';
-                        void navigator.clipboard?.writeText(`https://orbit.chat/davet/${code}`);
+                        void navigator.clipboard?.writeText(`https://orbitsohbet.com/davet/${code}`);
                         showToast(`Davet bağlantısı kopyalandı: ${code}`);
                       }}
                     />
@@ -2894,6 +2747,20 @@ export function OrbitWorkspace() {
 
               {/* Channel Tree */}
               <ScrollArea className="flex-1 px-2 py-3 space-y-4">
+                <button
+                  type="button"
+                  onClick={() => setBrowseChannelsOpen(true)}
+                  className="min-h-[38px] w-full px-2.5 py-1.5 rounded-[var(--orb-radius-md)] text-left flex items-center justify-between gap-2 text-xs font-semibold text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] transition-colors cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2 min-w-0">
+                    <Icon icon={Layers} size="sm" tone="accent" className="shrink-0" />
+                    <span className="truncate">Kanallar ve Roller</span>
+                  </span>
+                  <span className="text-[11px] font-medium text-[var(--orb-text-muted)] tabular-nums shrink-0">
+                    {viewableChannels.length} · {roles.length}
+                  </span>
+                </button>
+
                 {!starterReady && categories.length === 0 ? (
                   <ChannelTreeSkeleton />
                 ) : null}
@@ -3090,6 +2957,14 @@ export function OrbitWorkspace() {
                                   vm.uid === profile.uid
                                     ? !voiceMuted && !voiceDeafened && liveIsSpeaking
                                     : !vm.voiceMuted && !vm.voiceDeafened && Boolean(vm.isSpeaking);
+                                const memberVoiceStartedAtMs =
+                                  vm.uid === profile.uid &&
+                                  voiceConnectedChannelId === ch.id &&
+                                  voiceConnectedAtMs
+                                    ? voiceConnectedAtMs
+                                    : typeof vm.voiceJoinedAtMs === 'number' && vm.voiceJoinedAtMs > 0
+                                      ? vm.voiceJoinedAtMs
+                                      : null;
                                 return (
                                   <button
                                     key={vm.uid}
@@ -3133,6 +3008,11 @@ export function OrbitWorkspace() {
                                       </span>
                                     </span>
                                     <span className="flex items-center gap-1.5 shrink-0">
+                                      {memberVoiceStartedAtMs && (
+                                        <span className="text-[10px] font-semibold text-[var(--orb-success-text)] tabular-nums">
+                                          <VoiceElapsedClock startedAtMs={memberVoiceStartedAtMs} />
+                                        </span>
+                                      )}
                                       {vm.voiceMuted && (
                                         <Icon icon={MicOff} size="xs" tone="danger" className="w-3 h-3" />
                                       )}
@@ -3153,8 +3033,8 @@ export function OrbitWorkspace() {
             </div>
           )}
 
-          {/* LIVE VOICE CONNECTED BAR (Server Voice OR DM/Group Voice Call) */}
-          {voiceConnectedChannelId && (connectedVoiceChannel || voiceConnectedInfo) ? (() => {
+          {/* LIVE VOICE CONNECTED BAR */}
+          {voiceConnectedChannelId && (connectedVoiceChannel || voiceConnectedInfo) && (() => {
             const targetSrvId =
               voiceConnectedInfo?.serverId || voiceConnectedServerId || activeServerId;
             const targetChId =
@@ -3198,49 +3078,7 @@ export function OrbitWorkspace() {
                 />
               </div>
             );
-          })() : activeRtcCallTarget ? (
-            <div className="orbit-dock px-3 py-2 border-t border-[var(--orb-divider)] flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  if (activeRtcCallTarget.roomType === 'group_call' && activeRtcCallTarget.groupId) {
-                    setActiveDmThreadId(null);
-                    setActiveGroupChatId(activeRtcCallTarget.groupId);
-                    setMainMode('dm');
-                  } else if (activeRtcCallTarget.roomType === 'dm_call' && activeRtcCallTarget.dmThreadId) {
-                    setActiveGroupChatId(null);
-                    setActiveDmThreadId(activeRtcCallTarget.dmThreadId);
-                    setMainMode('dm');
-                  }
-                  setMobileDrawerOpen(false);
-                }}
-                className="min-w-0 flex-1 text-left cursor-pointer"
-              >
-                <div className="flex items-center justify-between gap-1.5">
-                  <p className="text-xs font-bold text-[var(--orb-success-text)] inline-flex items-center gap-1 min-w-0">
-                    <Icon icon={Signal} size="xs" tone="success" className="shrink-0" />
-                    <span className="truncate">Canlı Görüşme</span>
-                  </p>
-                  {rtcCallStartedAtMs && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--orb-success-text)] shrink-0">
-                      <Icon icon={Clock} size="xs" tone="success" className="w-3 h-3" />
-                      <VoiceElapsedClock startedAtMs={rtcCallStartedAtMs} />
-                    </span>
-                  )}
-                </div>
-                <p className="text-[11px] text-[var(--orb-text-muted)] truncate">
-                  {activeRtcCallTarget.roomLabel} · {rtcCall.participants.length} kişi
-                </p>
-              </button>
-              <IconButton
-                icon={PhoneOff}
-                label="Görüşmeden Ayrıl"
-                tone="danger"
-                size="sm"
-                onClick={() => void handleDisconnectVoice()}
-              />
-            </div>
-          ) : null}
+          })()}
 
           {/* BOTTOM USER DOCK */}
           <div className="orbit-dock px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:pb-2 border-t border-[var(--orb-divider)] relative overflow-hidden">
@@ -3319,7 +3157,7 @@ export function OrbitWorkspace() {
                   className="!w-7 !h-7 sm:!w-8 sm:!h-8"
                   onClick={() => void handleToggleDeafen()}
                 />
-                <div className="relative">
+                <div className="relative" data-orbit-notif-trigger>
                   <IconButton
                     icon={Bell}
                     label="Bildirim Merkezi ve Durum"
@@ -3348,53 +3186,6 @@ export function OrbitWorkspace() {
                 />
               </div>
             </div>
-
-            <OrbitNotificationCenter
-              open={notificationsOpen}
-              notifications={notifications}
-              currentStatus={profile.status}
-              orbsBalance={profile.orbsBalance ?? 1200}
-              bookmarksCount={bookmarks.length}
-              pendingRemindersCount={pendingRemindersCount}
-              onClose={() => setNotificationsOpen(false)}
-              onNavigate={handleNavigateNotification}
-              onMarkRead={(notificationId, read) => {
-                void markUserNotificationRead(profile.uid, notificationId, read).catch(() =>
-                  showToast('Bildirim durumu güncellenemedi.')
-                );
-              }}
-              onMarkAllRead={() => {
-                const unreadIds = notifications.filter((n) => !n.read).map((n) => n.id);
-                void markAllUserNotificationsRead(profile.uid, unreadIds)
-                  .then(() => showToast('Tüm bildirimler okundu olarak işaretlendi.'))
-                  .catch(() => showToast('Bildirimler güncellenemedi.'));
-              }}
-              onDeleteNotification={(notificationId) => {
-                void deleteUserNotification(profile.uid, notificationId).catch(() =>
-                  showToast('Bildirim silinemedi.')
-                );
-              }}
-              onClearAllNotifications={() => {
-                const allIds = notifications.map((n) => n.id);
-                void clearAllUserNotifications(profile.uid, allIds)
-                  .then(() => showToast('Bildirim geçmişi temizlendi.'))
-                  .catch(() => showToast('Bildirimler temizlenemedi.'));
-              }}
-              onChangeStatus={(st) => void handleChangeStatus(st)}
-              onOpenStatusModal={() => setStatusModalOpen(true)}
-              onOpenBookmarks={() => {
-                setBookmarksTab('bookmarks');
-                setBookmarksDrawerOpen(true);
-              }}
-              onOpenReminders={() => {
-                setBookmarksTab('reminders');
-                setBookmarksDrawerOpen(true);
-              }}
-              onOpenNotificationSettings={() => {
-                setSettingsInitialPage('notifications');
-                setSettingsOpen(true);
-              }}
-            />
           </div>
         </div>
       </aside>
@@ -3413,7 +3204,7 @@ export function OrbitWorkspace() {
         )}
         <div className="flex-1 flex min-w-0 min-h-0 relative">
           <AnimatePresence mode="wait">
-            {mainMode === 'dm' && !activeDmThread && !activeGroupChat ? (
+            {mainMode === 'dm' && !activeDmThread ? (
               <motion.div
                 key="stage-friends-hub"
                 initial={{ opacity: 0 }}
@@ -3431,7 +3222,6 @@ export function OrbitWorkspace() {
                   initialTab={friendsTab}
                   tabNonce={friendsTabNonce}
                   onSelectThread={(id) => {
-                    setActiveGroupChatId(null);
                     setActiveDmThreadId(id);
                     setMainMode('dm');
                     setMobileDrawerOpen(false);
@@ -3443,12 +3233,16 @@ export function OrbitWorkspace() {
                     setBookmarksDrawerOpen(true);
                   }}
                   onOpenExplore={() => setMainMode('discover')}
+                  onInviteToServers={(target) => {
+                    setInviteToServersTarget(target);
+                    setInviteToServersOpen(true);
+                  }}
                   onToast={showToast}
                 />
               </motion.div>
             ) : mainMode === 'server' || mainMode === 'dm' ? (
               <motion.div
-                key={`stage-${mainMode}-${activeChannelId}-${activeDmThreadId}-${activeGroupChatId}`}
+                key={`stage-${mainMode}-${activeChannelId}-${activeDmThreadId}`}
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
@@ -3459,11 +3253,14 @@ export function OrbitWorkspace() {
                   profile={profile}
                   serverId={mainMode === 'server' ? activeServerId : null}
                   serverName={mainMode === 'server' ? activeServer?.name : undefined}
+                  serverVerified={
+                    mainMode === 'server' &&
+                    Boolean(activeServer?.isVerified || activeServer?.id === 'orbit-resmi')
+                  }
+                  isOfficialServer={mainMode === 'server' && activeServer?.id === 'orbit-resmi'}
+                  serverMeta={mainMode === 'server' ? activeServer : null}
                   channel={mainMode === 'server' ? activeChannel : null}
                   dmThread={mainMode === 'dm' ? activeDmThread : null}
-                  groupChat={mainMode === 'dm' ? activeGroupChat : null}
-                  groupChatsList={groupChats}
-                  liveProfilesByUid={liveProfilesByUid}
                   members={members}
                   roles={roles}
                   serverEmojis={serverEmojis}
@@ -3518,7 +3315,6 @@ export function OrbitWorkspace() {
                     setChannelSettingsSubView('main');
                     setChannelSettingsOpen(true);
                   }}
-                  onOpenGroupManage={() => setGroupModalState({ mode: 'manage' })}
                   onOpenUserProfile={(uid) => void handleOpenUserProfile(uid)}
                   onToggleMembersDrawer={() => setShowMembersDrawer((v) => !v)}
                   showMembersDrawer={showMembersDrawer}
@@ -3526,7 +3322,6 @@ export function OrbitWorkspace() {
                   onOpenDmDirectory={() => {
                     setMainMode('dm');
                     setActiveDmThreadId(null);
-                    setActiveGroupChatId(null);
                     setFriendsTab('add');
                     setFriendsTabNonce((n) => n + 1);
                     setMobileDrawerOpen(false);
@@ -3539,7 +3334,7 @@ export function OrbitWorkspace() {
                   onPinnedMessagesChange={setPinnedChannelMessages}
                   onToast={showToast}
                   voiceConnectedChannelId={voiceConnectedChannelId}
-                  voiceConnectedAtMs={voiceConnectedAtMs || rtcCallStartedAtMs}
+                  voiceConnectedAtMs={voiceConnectedAtMs}
                   voiceMuted={voiceMuted}
                   voiceDeafened={voiceDeafened}
                   liveMicLevel={liveMicLevel}
@@ -3547,22 +3342,24 @@ export function OrbitWorkspace() {
                   inputDevices={inputDevices}
                   outputDevices={outputDevices}
                   micError={micError}
-                  activeRtcTarget={activeRtcCallTarget}
-                  rtcParticipants={rtcCall.participants}
-                  remoteScreenStreams={rtcCall.remoteScreenStreams}
-                  localScreenStream={rtcCall.localScreenStream}
-                  isScreenSharing={rtcCall.isScreenSharing}
-                  screenShareSupported={rtcCall.screenShareSupported}
-                  rtcConnectionState={rtcCall.connectionState}
-                  rtcError={rtcCall.rtcError}
-                  onStartScreenShare={rtcCall.startScreenShare}
-                  onStopScreenShare={rtcCall.stopScreenShare}
-                  onJoinRtcCall={(target) => void handleJoinRtcCall(target)}
-                  onLeaveRtcCall={() => void handleDisconnectVoice()}
+                  voiceCameraStream={voiceCameraStream}
+                  voiceScreenStream={voiceScreenStream}
+                  voiceCameraError={voiceCameraError}
+                  voiceScreenShareError={voiceScreenShareError}
+                  voiceRemotePeers={voiceRemotePeers}
+                  isPushToTalkPressed={isPttPressed}
+                  onSetPushToTalkPressed={setIsPttPressed}
+                  onToggleVoiceCamera={() => void handleToggleVoiceCamera()}
+                  onStopVoiceCamera={handleStopVoiceCamera}
+                  onToggleVoiceScreenShare={() => void handleToggleVoiceScreenShare()}
+                  onStopVoiceScreenShare={handleStopVoiceScreenShare}
                   onToggleVoiceJoin={(chId) => void handleJoinVoiceChannel(chId)}
                   onToggleVoiceMute={() => void handleToggleMute()}
                   onToggleVoiceDeafen={() => void handleToggleDeafen()}
                   onDisconnectVoice={() => void handleDisconnectVoice()}
+                  onStartDirectCall={(peer, mode, threadId) => {
+                    void directCall.startCall(peer, mode, threadId);
+                  }}
                   onReportMessage={(msg) =>
                     setReportTarget({
                       targetType: 'message',
@@ -3576,7 +3373,6 @@ export function OrbitWorkspace() {
               </motion.div>
             ) : (
               <Suspense
-                key={`hub-${mainMode}`}
                 fallback={
                   <div className="flex-1 flex items-center justify-center p-8">
                     <div className="w-8 h-8 rounded-full border-2 border-[var(--orb-accent)] border-t-transparent animate-spin" />
@@ -3584,12 +3380,14 @@ export function OrbitWorkspace() {
                 }
               >
                 <OrbitHubViews
+                  key={`hub-${mainMode}`}
                   mode={mainMode}
                   profile={profile}
                   joinedServerIds={joinedServers.map((s) => s.serverId)}
                   onEnterServer={(id) => {
                     enterServer(id);
                   }}
+                  onSelectMode={(nextMode) => setMainMode(nextMode)}
                   onOpenMobileMenu={() => setMobileDrawerOpen(true)}
                   onOpenCredits={() => {
                     setSettingsInitialPage('credits');
@@ -3621,6 +3419,35 @@ export function OrbitWorkspace() {
                 </div>
 
                 <ScrollArea className="flex-1 p-3 space-y-5">
+                  <div className="space-y-1">
+                    <p className="px-2 text-[11px] font-bold uppercase tracking-wider text-indigo-300 tabular-nums">
+                      Sistem &amp; Botlar — 1
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setOrbitBotModalOpen(true)}
+                      title="Orbit Özel Bot komutları ve sunucu otomasyonu"
+                      className="w-full px-2 py-1.5 rounded-[var(--orb-radius-sm)] hover:bg-[var(--orb-bg-hover)] flex items-center gap-2.5 text-left cursor-pointer transition-colors"
+                    >
+                      <div className="relative shrink-0">
+                        <OrbitBotAvatar size="sm" />
+                        <span
+                          title="Çevrimiçi"
+                          className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[var(--orb-bg-sidebar)] bg-[var(--orb-success)]"
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[13px] font-semibold text-indigo-200 truncate flex items-center gap-1">
+                          <span className="truncate">{ORBIT_BOT_NAME}</span>
+                          <OrbitVerifiedBadge variant="official" size="xs" />
+                        </p>
+                        <p className="text-[11px] text-[var(--orb-text-muted)] truncate">
+                          @{ORBIT_BOT_USERNAME} · /yardim
+                        </p>
+                      </div>
+                    </button>
+                  </div>
+
                   {memberGroups.map((grp) => (
                     <div key={grp.id} className="space-y-1">
                       <p
@@ -4021,22 +3848,36 @@ export function OrbitWorkspace() {
         {roleManagerOpen && (
           <RoleManagerModal
             open={roleManagerOpen}
+            initialRoleId={roleManagerInitialRoleId}
+            initialTab={roleManagerInitialTab}
             server={activeServer}
             profile={profile}
             roles={roles}
             members={members}
             canManageRoles={canManageRoles}
-            onClose={() => setRoleManagerOpen(false)}
+            onClose={() => {
+              setRoleManagerOpen(false);
+              setRoleManagerInitialRoleId(null);
+              setRoleManagerInitialTab('roles');
+            }}
             onToast={showToast}
           />
         )}
       </Suspense>
 
-      <BrowseChannelsModal
+      <ChannelsAndRolesModal
         open={browseChannelsOpen}
-        channels={visibleChannels}
+        server={activeServer}
+        membership={activeMembership}
+        profile={profile}
+        channels={viewableChannels}
         categories={categories}
-        favoriteChannelIds={activeMembership?.favoriteChannelIds || []}
+        roles={roles}
+        members={members}
+        currentMember={currentMember}
+        canManageChannels={canManageChannels}
+        canManageRoles={canManageRoles}
+        voiceConnectedChannelId={voiceConnectedChannelId}
         onClose={() => setBrowseChannelsOpen(false)}
         onSelectChannel={(chId) => {
           setMainMode('server');
@@ -4044,6 +3885,36 @@ export function OrbitWorkspace() {
           setMobileDrawerOpen(false);
         }}
         onToggleFavorite={(chId) => void handleToggleFavoriteChannel(chId)}
+        onToggleMuteChannel={(chId) => void handleToggleMuteChannel(chId)}
+        onToggleHideMutedChannels={(hide) => {
+          if (!activeMembership) return;
+          void updateJoinedServerPrefs(profile.uid, activeServerId, {
+            hideMutedChannels: hide,
+          });
+        }}
+        onToggleVoiceJoin={(chId) => {
+          if (voiceConnectedChannelId === chId) {
+            void handleDisconnectVoice();
+          } else {
+            void handleJoinVoiceChannel(chId);
+          }
+        }}
+        onOpenCreateChannel={(catId) => {
+          setQuickCreateCatId(catId || categories[0]?.id || '');
+          setQuickCreateMode('channel');
+        }}
+        onOpenCreateCategory={() => setQuickCreateMode('category')}
+        onOpenCategorySettings={(cat) => setEditingCategory(cat)}
+        onOpenChannelSettings={(ch, subView) => {
+          setEditingChannel(ch);
+          setChannelSettingsSubView(subView || 'main');
+          setChannelSettingsOpen(true);
+        }}
+        onOpenRoleManager={(roleId, tab) => {
+          setRoleManagerInitialRoleId(roleId || null);
+          setRoleManagerInitialTab(tab || 'roles');
+          setRoleManagerOpen(true);
+        }}
       />
 
       <ChannelSettingsModal
@@ -4136,6 +4007,9 @@ export function OrbitWorkspace() {
             setMobileDrawerOpen(false);
           });
         }}
+        onStartCall={(peer, mode) => {
+          void directCall.startCall(peer, mode);
+        }}
         onOpenShop={() => {
           setMainMode('shop');
           setMobileDrawerOpen(false);
@@ -4165,6 +4039,10 @@ export function OrbitWorkspace() {
           setMainMode('quests');
           setMobileDrawerOpen(false);
         }}
+        onOpenReportBug={() => {
+          setSettingsInitialPage('reportBug');
+          setSettingsOpen(true);
+        }}
         onOpenSettings={() => {
           setSettingsInitialPage('root');
           setSettingsOpen(true);
@@ -4176,7 +4054,96 @@ export function OrbitWorkspace() {
           setFriendsTabNonce((n) => n + 1);
           setMobileDrawerOpen(false);
         }}
+        onOpenInviteToServers={(target) => {
+          setInviteToServersTarget(target);
+          setInviteToServersOpen(true);
+        }}
       />
+
+      <InviteToServersModal
+        open={inviteToServersOpen}
+        onClose={() => {
+          setInviteToServersOpen(false);
+          setInviteToServersTarget(null);
+        }}
+        viewer={profile}
+        joinedServers={joinedServers}
+        targetUser={inviteToServersTarget}
+        activeServer={activeServer}
+        onToast={showToast}
+      />
+
+      <Modal
+        open={orbitBotModalOpen}
+        onClose={() => setOrbitBotModalOpen(false)}
+        size="md"
+        title="Orbit Özel Bot"
+        footer={
+          <Button variant="secondary" onClick={() => setOrbitBotModalOpen(false)}>
+            Kapat
+          </Button>
+        }
+      >
+        <div className="space-y-4">
+          <div className="flex items-center gap-3.5 p-3.5 rounded-[var(--orb-radius-xl)] bg-gradient-to-br from-indigo-500/15 via-violet-500/10 to-transparent border border-indigo-400/25">
+            <OrbitBotAvatar size="lg" />
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <p className="text-base font-bold text-[var(--orb-text-primary)]">
+                  {ORBIT_BOT_NAME}
+                </p>
+                <OrbitVerifiedBadge variant="official" size="sm" showLabel />
+              </div>
+              <p className="text-xs font-mono text-[var(--orb-text-muted)]">
+                @{ORBIT_BOT_USERNAME} · Resmi Topluluk &amp; Yardımcı Bot
+              </p>
+              <p className="text-xs text-[var(--orb-text-muted)] leading-relaxed">
+                {activeServer
+                  ? `"${activeServer.name}" sunucusunda canlı sohbet komutları, anketler ve hızlı bilgi kartları için aktif.`
+                  : 'Sunucu metin kanallarında sohbet komutları ve hızlı yönetim araçları sağlar.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-xs font-bold uppercase tracking-wider text-[var(--orb-text-muted)] flex items-center gap-1.5">
+              <Icon icon={Bot} size="xs" tone="accent" />
+              <span>Kullanılabilir Komutlar</span>
+            </p>
+            <div className="rounded-[var(--orb-radius-xl)] border border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)] divide-y divide-[var(--orb-divider)] overflow-hidden">
+              {ORBIT_BOT_COMMANDS.map((cmd) => (
+                <div key={cmd.name} className="px-3.5 py-2.5 flex items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-bold font-mono text-indigo-300">
+                        {cmd.usage}
+                      </span>
+                      {cmd.adminOnly && (
+                        <Badge tone="warning" size="sm">
+                          Yönetici
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="text-xs text-[var(--orb-text-muted)]">{cmd.description}</p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(cmd.usage);
+                      showToast(`Komut panoya kopyalandı: ${cmd.usage}`);
+                    }}
+                    className="shrink-0"
+                  >
+                    Kopyala
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </Modal>
 
       <SetStatusModal
         open={statusModalOpen}
@@ -4222,11 +4189,7 @@ export function OrbitWorkspace() {
                       <div className="min-w-0">
                         <p className="text-xs font-bold text-[var(--orb-text-primary)] truncate">
                           {bm.authorName}
-                          {bm.sourceType === 'group' && bm.groupName
-                            ? ` · ${bm.groupName}`
-                            : bm.channelName
-                              ? ` · #${bm.channelName}`
-                              : ' · Direkt Mesaj'}
+                          {bm.channelName ? ` · #${bm.channelName}` : ' · Direkt Mesaj'}
                         </p>
                         <p className="text-xs text-[var(--orb-text-muted)] line-clamp-2 mt-0.5">
                           {bm.contentPreview}
@@ -4240,7 +4203,7 @@ export function OrbitWorkspace() {
                         onClick={() => void deleteUserBookmark(profile.uid, bm.id)}
                       />
                     </div>
-                    {(bm.channelId || bm.threadId || bm.groupId) && (
+                    {(bm.channelId || bm.threadId) && (
                       <Button
                         type="button"
                         size="sm"
@@ -4248,12 +4211,7 @@ export function OrbitWorkspace() {
                         onClick={() => {
                           if (bm.sourceType === 'channel' && bm.serverId && bm.channelId) {
                             enterServer(bm.serverId, bm.channelId);
-                          } else if (bm.sourceType === 'group' && bm.groupId) {
-                            setActiveDmThreadId(null);
-                            setActiveGroupChatId(bm.groupId);
-                            setMainMode('dm');
                           } else if (bm.sourceType === 'dm' && bm.threadId) {
-                            setActiveGroupChatId(null);
                             setActiveDmThreadId(bm.threadId);
                             setMainMode('dm');
                           }
@@ -4375,10 +4333,96 @@ export function OrbitWorkspace() {
               setMainMode('quests');
               setMobileDrawerOpen(false);
             }}
+            onOpenWallet={() => {
+              setMainMode('wallet');
+              setMobileDrawerOpen(false);
+            }}
             onClose={() => setSettingsOpen(false)}
           />
         )}
       </Suspense>
+
+      <DirectCallModal
+        currentUid={profile.uid}
+        incomingCall={directCall.incomingCall}
+        activeCall={directCall.activeCall}
+        phase={directCall.phase}
+        localStream={directCall.localStream}
+        remoteStream={directCall.remoteStream}
+        isMuted={directCall.isMuted}
+        isCameraEnabled={directCall.isCameraEnabled}
+        facingMode={directCall.facingMode}
+        mediaError={directCall.mediaError}
+        durationSec={directCall.durationSec}
+        iceState={directCall.iceState}
+        hasTurnServer={directCall.hasTurnServer}
+        minimized={directCall.minimized}
+        outputDevices={outputDevices}
+        selectedOutputDeviceId={settings.voice.voiceOutputDeviceId}
+        outputVolume={settings.voice.outputVolume}
+        onChangeOutputDevice={(devId) =>
+          void updateSettings((prev) => ({
+            ...prev,
+            voice: { ...prev.voice, voiceOutputDeviceId: devId },
+          }))
+        }
+        onSetMinimized={directCall.setMinimized}
+        onClearError={directCall.clearMediaError}
+        onAcceptCall={(call, mode) => void directCall.acceptCall(call, mode)}
+        onRejectCall={(callId) => void directCall.rejectCall(callId)}
+        onEndCall={() => void directCall.endCall()}
+        onToggleMute={() => void directCall.toggleMute()}
+        onToggleCamera={() => void directCall.toggleCamera()}
+        onFlipCamera={() => void directCall.flipCamera()}
+        onReconnect={() => void directCall.reconnectMedia()}
+      />
+
+      <OrbitNotificationCenter
+        open={notificationsOpen}
+        notifications={notifications}
+        currentStatus={profile.status}
+        orbsBalance={profile.orbsBalance ?? 1200}
+        bookmarksCount={bookmarks.length}
+        pendingRemindersCount={pendingRemindersCount}
+        onClose={() => setNotificationsOpen(false)}
+        onNavigate={handleNavigateNotification}
+        onMarkRead={(notificationId, read) => {
+          void markUserNotificationRead(profile.uid, notificationId, read).catch(() =>
+            showToast('Bildirim durumu güncellenemedi.')
+          );
+        }}
+        onMarkAllRead={() => {
+          const unreadIds = notifications.filter((n) => !n.read).map((n) => n.id);
+          void markAllUserNotificationsRead(profile.uid, unreadIds)
+            .then(() => showToast('Tüm bildirimler okundu olarak işaretlendi.'))
+            .catch(() => showToast('Bildirimler güncellenemedi.'));
+        }}
+        onDeleteNotification={(notificationId) => {
+          void deleteUserNotification(profile.uid, notificationId).catch(() =>
+            showToast('Bildirim silinemedi.')
+          );
+        }}
+        onClearAllNotifications={() => {
+          const allIds = notifications.map((n) => n.id);
+          void clearAllUserNotifications(profile.uid, allIds)
+            .then(() => showToast('Bildirim geçmişi temizlendi.'))
+            .catch(() => showToast('Bildirimler temizlenemedi.'));
+        }}
+        onChangeStatus={(st) => void handleChangeStatus(st)}
+        onOpenStatusModal={() => setStatusModalOpen(true)}
+        onOpenBookmarks={() => {
+          setBookmarksTab('bookmarks');
+          setBookmarksDrawerOpen(true);
+        }}
+        onOpenReminders={() => {
+          setBookmarksTab('reminders');
+          setBookmarksDrawerOpen(true);
+        }}
+        onOpenNotificationSettings={() => {
+          setSettingsInitialPage('notifications');
+          setSettingsOpen(true);
+        }}
+      />
 
       {/* Ergonomic Mobile Bottom Navigation Bar (< lg) */}
       <nav
@@ -4387,7 +4431,10 @@ export function OrbitWorkspace() {
       >
         <button
           type="button"
-          onClick={() => setMobileDrawerOpen(true)}
+          onClick={() => {
+            setNotificationsOpen(false);
+            setMobileDrawerOpen(true);
+          }}
           aria-label="Sunucular ve kanallar"
           className={`relative min-w-[54px] h-11 rounded-[var(--orb-radius-md)] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
             mobileDrawerOpen
@@ -4405,12 +4452,13 @@ export function OrbitWorkspace() {
         <button
           type="button"
           onClick={() => {
+            setNotificationsOpen(false);
             setMainMode('server');
             setMobileDrawerOpen(false);
           }}
           aria-label="Sunucu sohbeti"
           className={`min-w-[54px] h-11 rounded-[var(--orb-radius-md)] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
-            mainMode === 'server' && !mobileDrawerOpen
+            mainMode === 'server' && !mobileDrawerOpen && !notificationsOpen
               ? 'text-[var(--orb-accent-text)]'
               : 'text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)]'
           }`}
@@ -4422,12 +4470,13 @@ export function OrbitWorkspace() {
         <button
           type="button"
           onClick={() => {
+            setNotificationsOpen(false);
             setMainMode('dm');
             setMobileDrawerOpen(false);
           }}
           aria-label="Direkt Mesajlar"
           className={`min-w-[54px] h-11 rounded-[var(--orb-radius-md)] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
-            mainMode === 'dm' && !mobileDrawerOpen
+            mainMode === 'dm' && !mobileDrawerOpen && !notificationsOpen
               ? 'text-[var(--orb-accent-text)]'
               : 'text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)]'
           }`}
@@ -4438,8 +4487,13 @@ export function OrbitWorkspace() {
 
         <button
           type="button"
-          onClick={() => setNotificationsOpen((v) => !v)}
+          data-orbit-notif-trigger
+          onClick={() => {
+            setMobileDrawerOpen(false);
+            setNotificationsOpen((v) => !v);
+          }}
           aria-label="Bildirim Merkezi"
+          aria-expanded={notificationsOpen}
           className={`relative min-w-[54px] h-11 rounded-[var(--orb-radius-md)] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
             notificationsOpen
               ? 'text-[var(--orb-accent-text)]'
@@ -4459,7 +4513,10 @@ export function OrbitWorkspace() {
 
         <button
           type="button"
-          onClick={() => setInspectedUser(profile)}
+          onClick={() => {
+            setNotificationsOpen(false);
+            setInspectedUser(profile);
+          }}
           aria-label="Profilim"
           className="min-w-[54px] h-11 rounded-[var(--orb-radius-md)] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)] cursor-pointer"
         >
@@ -4467,83 +4524,6 @@ export function OrbitWorkspace() {
           <span>Profil</span>
         </button>
       </nav>
-
-      {/* Live WebRTC Remote Audio Sink (respects outputVolume, outputDevice setSinkId, deafen & streamDucking) */}
-      {rtcCall.remoteAudioStreams.map((item) => (
-        <OrbitRtcAudioElement
-          key={item.uid}
-          item={item}
-          muted={voiceDeafened}
-          sinkId={settings.voice.voiceOutputDeviceId}
-          volume={computeOutputAudioGain(
-            settings.voice.outputVolume,
-            voiceDeafened,
-            settings.voice.streamDucking,
-            rtcCall.participants.some((p) => p.uid !== profile.uid && p.speaking && !p.muted),
-            rtcCall.remoteScreenStreams.length > 0 || rtcCall.isScreenSharing
-          )}
-        />
-      ))}
-
-      {/* Group Chat Create / Manage Modal (#13) */}
-      <GroupChatModal
-        open={Boolean(groupModalState)}
-        mode={groupModalState?.mode || 'create'}
-        selfProfile={profile}
-        friends={groupFriendsList}
-        liveStatusByUid={liveStatusByUid}
-        group={groupModalState?.mode === 'manage' ? activeGroupChat : null}
-        onClose={() => setGroupModalState(null)}
-        onCreateGroup={async ({ name, members, iconColor, photoUrl }) => {
-          const groupId = await createGroupChat({
-            self: profile,
-            name,
-            members,
-            iconColor,
-            photoUrl,
-          });
-          setActiveDmThreadId(null);
-          setActiveGroupChatId(groupId);
-          setMainMode('dm');
-          setMobileDrawerOpen(false);
-          showToast(`"${name}" grup sohbeti oluşturuldu.`);
-        }}
-        onUpdateGroupInfo={async ({ groupId, name, iconColor, photoUrl }) => {
-          await updateGroupChatInfo({ groupId, name, iconColor, photoUrl });
-          showToast('Grup bilgileri güncellendi.');
-        }}
-        onAddMembers={async (grp, newMembers) => {
-          await addGroupChatMembers({
-            groupId: grp.id,
-            currentMemberUids: grp.memberUids,
-            currentProfiles: grp.memberProfiles,
-            newMembers,
-          });
-          showToast(`${newMembers.length} üye gruba eklendi.`);
-        }}
-        onRemoveMember={async (grp, targetUid) => {
-          await removeGroupChatMember({
-            groupId: grp.id,
-            currentMemberUids: grp.memberUids,
-            currentProfiles: grp.memberProfiles,
-            targetUid,
-          });
-          showToast('Üye gruptan çıkarıldı.');
-        }}
-        onLeaveGroup={async (grp) => {
-          await leaveGroupChat({
-            groupId: grp.id,
-            currentMemberUids: grp.memberUids,
-            currentProfiles: grp.memberProfiles,
-            selfUid: profile.uid,
-            ownerUid: grp.ownerUid,
-          });
-          if (activeGroupChatId === grp.id) {
-            setActiveGroupChatId(null);
-          }
-          showToast(`"${grp.name}" grubundan ayrıldın.`);
-        }}
-      />
     </div>
   );
 }

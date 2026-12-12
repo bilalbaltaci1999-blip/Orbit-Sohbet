@@ -103,11 +103,9 @@ export function OrbitAppIconBadge({
 export function OrbitWordmark({
   size = 'md',
   iconVariant = 'aurora_limited',
-  label = 'Orbit',
 }: {
   size?: 'sm' | 'md';
   iconVariant?: OrbitAppIconId;
-  label?: string;
 }) {
   const iconSize = size === 'sm' ? 'w-7 h-7' : 'w-8 h-8';
   const textSize = size === 'sm' ? 'text-lg' : 'text-xl';
@@ -121,7 +119,7 @@ export function OrbitWordmark({
         <OrbitAppIconBadge variant={iconVariant} sizeClass={iconSize} />
       </motion.div>
       <span className={`${textSize} font-bold tracking-tight text-[var(--orb-text-primary)] font-display`}>
-        {label}
+        Orbit
       </span>
     </div>
   );
@@ -470,6 +468,68 @@ export function OrbitDisplayName({
   return (
     <span className={`${stylePreset.className} ${className}`.trim()}>
       {name}
+    </span>
+  );
+}
+
+const VERIFIED_BADGE_SIZES: Record<'xs' | 'sm' | 'md', string> = {
+  xs: 'w-3.5 h-3.5',
+  sm: 'w-4 h-4',
+  md: 'w-[18px] h-[18px]',
+};
+
+export function OrbitVerifiedBadge({
+  variant = 'official',
+  size = 'sm',
+  showLabel = false,
+  className = '',
+}: {
+  variant?: 'official' | 'partner';
+  size?: 'xs' | 'sm' | 'md';
+  showLabel?: boolean;
+  className?: string;
+}) {
+  const isOfficial = variant === 'official';
+  const title = isOfficial ? 'Onaylı Resmi Orbit Sunucusu' : 'Onaylı Topluluk';
+  const fillColor = isOfficial ? '#5865F2' : '#10B981';
+
+  return (
+    <span
+      title={title}
+      aria-label={title}
+      className={`inline-flex items-center gap-1 shrink-0 select-none ${className}`.trim()}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        className={`${VERIFIED_BADGE_SIZES[size]} shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]`}
+        aria-hidden="true"
+      >
+        <path
+          d="M12 1.75L14.85 3.3L18.08 3.22L19.63 6.07L22.48 7.62L22.4 10.85L23.95 13.7L22.4 16.55L22.48 19.78L19.63 21.33L18.08 24.18L14.85 24.1L12 25.65L9.15 24.1L5.92 24.18L4.37 21.33L1.52 19.78L1.6 16.55L0.05 13.7L1.6 10.85L1.52 7.62L4.37 6.07L5.92 3.22L9.15 3.3L12 1.75Z"
+          transform="translate(0 -1.7) scale(1 0.99)"
+          fill={fillColor}
+        />
+        <path
+          d="M8.4 12.2L10.8 14.6L15.9 9.4"
+          stroke="#FFFFFF"
+          strokeWidth="2.3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      {showLabel && (
+        <span
+          className={`text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-[var(--orb-radius-sm)] border ${
+            isOfficial
+              ? 'bg-[var(--orb-accent-soft)] text-[var(--orb-accent-text)] border-[var(--orb-accent)]/40'
+              : 'bg-[var(--orb-success-soft)] text-[var(--orb-success-text)] border-[var(--orb-success)]/40'
+          }`}
+        >
+          {isOfficial ? 'Resmi' : 'Onaylı'}
+        </span>
+      )}
     </span>
   );
 }

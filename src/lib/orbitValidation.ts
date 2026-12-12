@@ -46,7 +46,7 @@ export function extractInviteCodeFromInput(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return '';
   const withoutDomain = trimmed
-    .replace(/^https?:\/\/(www\.)?(orbit\.chat|orbitchat\.ai\.studio|discord\.gg)\//i, '')
+    .replace(/^https?:\/\/(www\.)?(orbitsohbet\.com|orbit\.chat|orbitchat\.ai\.studio|discord\.gg)\//i, '')
     .replace(/^davet\//i, '')
     .split(/[/?#\s]/)[0];
   return (withoutDomain || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, ORBIT_LIMITS.INVITE_CODE_MAX);
@@ -632,7 +632,6 @@ export function validateAttachmentPayload(input: {
     const validGif =
       url.startsWith('gif://') ||
       url.startsWith('data:image/gif') ||
-      url.startsWith('data:image/webp') ||
       /^https:\/\/[^\s]+$/i.test(url);
     if (!validGif) {
       return 'Geçerli bir GIF seçin veya https:// ile başlayan bir GIF bağlantısı girin.';
@@ -895,32 +894,6 @@ export function buildServerTagFromName(serverName: string, fallback = 'ORBIT'): 
   }
   const normalizedFallback = normalizeServerTagInput(fallback);
   return normalizedFallback || 'ORBIT';
-}
-
-export function validateGroupChatName(name: string): string | null {
-  const trimmed = name.trim();
-  if (trimmed.length < 2) {
-    return 'Grup adı en az 2 karakter olmalıdır.';
-  }
-  if (trimmed.length > 48) {
-    return 'Grup adı en fazla 48 karakter olabilir.';
-  }
-  return null;
-}
-
-export function validateGroupMemberUids(uids: string[]): string | null {
-  const unique = Array.from(new Set(uids.map((id) => id.trim()).filter(Boolean)));
-  if (unique.length < 2) {
-    return 'Grup sohbeti için kendiniz dışında en az 1 arkadaş seçmelisiniz.';
-  }
-  if (unique.length > 25) {
-    return 'Bir grup sohbetinde en fazla 25 üye bulunabilir.';
-  }
-  return null;
-}
-
-export function validateWallpaperDataOrUrl(value: string): string | null {
-  return validateProfileImageDataOrUrl(value, 220000);
 }
 
 

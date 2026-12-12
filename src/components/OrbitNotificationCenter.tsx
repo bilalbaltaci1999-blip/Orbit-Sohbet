@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AtSign,
   Bell,
@@ -104,6 +104,31 @@ export function OrbitNotificationCenter({
   onOpenNotificationSettings: () => void;
 }) {
   const [filterTab, setFilterTab] = useState<NotificationFilterTab>('all');
+  const panelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    const handlePointerDown = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (panelRef.current?.contains(target)) return;
+      if (target.closest('[data-orbit-notif-trigger]')) return;
+      onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+    };
+  }, [onClose, open]);
 
   const unreadCount = useMemo(
     () => notifications.filter((n) => !n.read).length,
@@ -134,9 +159,10 @@ export function OrbitNotificationCenter({
 
   return (
     <div
+      ref={panelRef}
       role="dialog"
       aria-label="Bildirim Merkezi"
-      className="fixed inset-x-3 bottom-16 lg:inset-x-auto lg:absolute lg:bottom-14 lg:right-2 lg:w-[23.5rem] max-h-[78dvh] lg:max-h-[34rem] orbit-panel rounded-[var(--orb-radius-lg)] flex flex-col overflow-hidden z-[var(--orb-z-popover)] shadow-[var(--orb-shadow-4)]"
+      className="fixed inset-x-3 bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:inset-x-auto lg:left-[76px] lg:bottom-16 lg:w-[23.5rem] max-h-[76dvh] lg:max-h-[34rem] orbit-panel rounded-[var(--orb-radius-lg)] flex flex-col overflow-hidden z-[var(--orb-z-popover)] shadow-[var(--orb-shadow-4)]"
     >
       {/* Header */}
       <div className="px-3.5 py-2.5 border-b border-[var(--orb-divider)] flex items-center justify-between gap-2 shrink-0">

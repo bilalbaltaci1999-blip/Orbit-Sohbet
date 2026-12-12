@@ -41,6 +41,8 @@ import { OrbitAvatar } from '../OrbitBrand';
 
 export function RoleManagerModal({
   open,
+  initialRoleId,
+  initialTab = 'roles',
   server,
   profile,
   roles,
@@ -50,6 +52,8 @@ export function RoleManagerModal({
   onToast,
 }: {
   open: boolean;
+  initialRoleId?: string | null;
+  initialTab?: 'roles' | 'members';
   server: OrbitServer | null;
   profile: UserPublicProfile;
   roles: ServerRoleItem[];
@@ -58,8 +62,8 @@ export function RoleManagerModal({
   onClose: () => void;
   onToast: (msg: string) => void;
 }) {
-  const [tab, setTab] = useState<'roles' | 'members'>('roles');
-  const [selectedRoleId, setSelectedRoleId] = useState<string>('role-everyone');
+  const [tab, setTab] = useState<'roles' | 'members'>(initialTab);
+  const [selectedRoleId, setSelectedRoleId] = useState<string>(initialRoleId || 'role-everyone');
   const [roleName, setRoleName] = useState('');
   const [roleColor, setRoleColor] = useState<string>(ROLE_COLOR_PRESETS[1]);
   const [rolePosition, setRolePosition] = useState(1);
@@ -69,6 +73,14 @@ export function RoleManagerModal({
   const [busy, setBusy] = useState(false);
   const [memberSearch, setMemberSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setTab(initialTab);
+    if (initialRoleId) {
+      setSelectedRoleId(initialRoleId);
+    }
+  }, [open, initialRoleId, initialTab]);
 
   const sortedRoles = useMemo(
     () => [...roles].sort((a, b) => b.position - a.position),
@@ -200,6 +212,8 @@ export function RoleManagerModal({
 
   const handleToggleMemberRole = async (member: ServerMemberItem, role: ServerRoleItem) => {
     if (!canManageRoles || busy) return;
+    const isTargetOwner = member.uid === server.ownerUid || member.role === 'owner';
+    if (isTargetOwner && !actorIsOwner) return;
     if (!canManageTargetRole(actorIsOwner, actorHighestPos, role)) return;
     const currentIds = member.roleIds || [];
     const nextIds = currentIds.includes(role.id)
@@ -260,6 +274,15 @@ export function RoleManagerModal({
         />
       }
     >
+      {!canManageRoles && (
+        <div className="mx-5 mt-3 rounded-[var(--orb-radius-md)] border border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)] p-3 text-xs text-[var(--orb-text-muted)] flex items-center gap-2 shrink-0">
+          <Icon icon={Shield} size="sm" tone="muted" />
+          <span>
+            Yalnızca görüntüleme modu — rol veya üye izinlerini değiştirmek için Rolleri Yönet izni gerekir.
+          </span>
+        </div>
+      )}
+
       {error && (
         <div
           role="alert"
@@ -545,6 +568,7 @@ export function RoleManagerModal({
                             const has = memberRoleIds.includes(r.id);
                             const allowed =
                               canManageRoles &&
+                              (!isMemberOwner || actorIsOwner) &&
                               canManageTargetRole(actorIsOwner, actorHighestPos, r);
                             return (
                               <button

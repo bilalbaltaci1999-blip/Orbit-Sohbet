@@ -577,13 +577,14 @@ export function OrbitMediaPicker({
         setKlipyPage(res.page);
         setKlipyHasNext(res.hasNext);
         setKlipyItems((prev) => {
-          const base = opts.append ? prev : [];
-          const seen = new Set(base.map((item) => item.id));
-          const merged = [...base];
+          if (!opts.append) return res.items;
+          const seen = new Set(prev.map((item) => item.id));
+          const merged = [...prev];
           for (const item of res.items) {
-            if (!item.id || seen.has(item.id)) continue;
-            seen.add(item.id);
-            merged.push(item);
+            if (!seen.has(item.id)) {
+              seen.add(item.id);
+              merged.push(item);
+            }
           }
           return merged;
         });

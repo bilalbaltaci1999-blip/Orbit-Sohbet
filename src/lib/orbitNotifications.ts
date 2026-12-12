@@ -28,7 +28,6 @@ export interface NotificationDeliveryDecision {
 
 export interface NotificationDeepLinkTarget {
   dmThreadId?: string;
-  groupId?: string;
   serverId?: string;
   channelId?: string;
   messageId?: string;
@@ -67,16 +66,12 @@ export function buildNotificationDedupeId(
 export function buildNotificationTargetUrl(input: {
   type: OrbitNotificationType;
   dmThreadId?: string;
-  groupId?: string;
   serverId?: string;
   channelId?: string;
   messageId?: string;
 }): string {
   const params = new URLSearchParams();
-  if (input.groupId) {
-    params.set('group', input.groupId);
-    if (input.messageId) params.set('msg', input.messageId);
-  } else if (input.dmThreadId) {
+  if (input.dmThreadId) {
     params.set('dm', input.dmThreadId);
     if (input.messageId) params.set('msg', input.messageId);
   } else if (input.type === 'friend_add' || input.type === 'friend_accept') {
@@ -95,15 +90,14 @@ export function parseNotificationDeepLink(search: string): NotificationDeepLinkT
     const raw = search.startsWith('?') ? search.slice(1) : search;
     const params = new URLSearchParams(raw);
     const dmThreadId = params.get('dm')?.trim() || undefined;
-    const groupId = params.get('group')?.trim() || undefined;
     const serverId = params.get('server')?.trim() || undefined;
     const channelId = params.get('channel')?.trim() || undefined;
     const messageId = params.get('msg')?.trim() || undefined;
     const friendsRaw = params.get('friends')?.trim();
     const friendsTab =
       friendsRaw === 'online' || friendsRaw === 'all' ? friendsRaw : undefined;
-    if (!dmThreadId && !groupId && !serverId && !friendsTab) return null;
-    return { dmThreadId, groupId, serverId, channelId, messageId, friendsTab };
+    if (!dmThreadId && !serverId && !friendsTab) return null;
+    return { dmThreadId, serverId, channelId, messageId, friendsTab };
   } catch {
     return null;
   }
@@ -144,7 +138,6 @@ export function isNotificationCategoryEnabled(
   switch (type) {
     case 'dm':
       return notifSettings.dmMessages !== false;
-    case 'group_message':
     case 'channel_message':
       return notifSettings.groupMessages !== false;
     case 'reply':
@@ -175,7 +168,7 @@ export function isNotificationCategoryEnabled(
 export function evaluateNotificationDelivery(input: {
   notification: Pick<
     OrbitNotificationItem,
-    'senderUid' | 'type' | 'serverId' | 'channelId' | 'groupId' | 'dmThreadId'
+    'senderUid' | 'type' | 'serverId' | 'channelId' | 'dmThreadId'
   >;
   viewerUid: string;
   settings: OrbitUserSettings;
@@ -320,8 +313,6 @@ export function getNotificationCategoryLabel(type: OrbitNotificationType): strin
   switch (type) {
     case 'dm':
       return 'Özel Mesaj';
-    case 'group_message':
-      return 'Grup Sohbeti';
     case 'channel_message':
       return 'Grup / Kanal';
     case 'reply':

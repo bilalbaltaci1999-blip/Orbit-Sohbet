@@ -10,9 +10,11 @@ import {
   updatePassword,
   type User,
 } from 'firebase/auth';
+import { doc, onSnapshot } from 'firebase/firestore';
 import {
   AlertCircle,
   ArrowLeft,
+  Award,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -46,7 +48,11 @@ import {
   Select,
   Switch,
 } from '../design-system';
-import { auth, googleProvider } from '../lib/firebase';
+import { auth, db, googleProvider } from '../lib/firebase';
+import {
+  resolveUserOrbitBadges,
+  type OrbitBadgeId,
+} from '../lib/orbitBadges';
 import {
   fetchSmtpStatus,
   sendSmtpTestEmail,
@@ -64,6 +70,8 @@ import {
 } from '../lib/orbitFirestore';
 import {
   ORBIT_STATUS_META,
+  type BugContributorItem,
+  type JoinedServerRef,
   type OrbitPrivacySettings,
   type UserPrivateAccount,
   type UserPublicProfile,
@@ -79,14 +87,16 @@ import {
   validateDisplayName,
   validateUsername,
 } from '../lib/orbitValidation';
-import { OrbitAvatar } from './OrbitBrand';
+import { OrbitAvatar, OrbitDisplayName } from './OrbitBrand';
+import { OrbitBadgeStrip } from './OrbitBadges';
+import { OrbitBetaBadgeModal } from './modals/OrbitBetaBadgeModal';
 
 const BANNER_CLASS_MAP: Record<string, string> = {
-  nebula: 'from-indigo-600 via-violet-700 to-purple-900',
-  azure: 'from-sky-500 via-blue-600 to-indigo-800',
-  aurora: 'from-emerald-500 via-teal-600 to-cyan-800',
-  gold: 'from-amber-400 via-orange-500 to-rose-700',
-  carbon: 'from-zinc-700 via-slate-800 to-zinc-900',
+  nebula: 'from-indigo-700 via-violet-700 to-slate-900',
+  azure: 'from-sky-500 via-blue-700 to-slate-900',
+  aurora: 'from-emerald-600 via-teal-700 to-indigo-950',
+  gold: 'from-amber-500 via-orange-600 to-slate-900',
+  carbon: 'from-zinc-700 via-slate-800 to-zinc-950',
 };
 
 function detectBrowserLabel(): string {
@@ -153,22 +163,34 @@ export function OrbitMyAccountView({
   user,
   profile,
   privateAccount,
+  joinedServers = [],
   onRefreshAuthUser,
   onRefreshPrivateAccount,
   onGoToProfile,
   onGoToPrivacy,
+  onOpenReportBug,
+  onOpenQuests,
   onLogout,
 }: {
   user: User;
   profile: UserPublicProfile;
   privateAccount: UserPrivateAccount | null;
+  joinedServers?: JoinedServerRef[];
   onRefreshAuthUser: () => Promise<User | null>;
   onRefreshPrivateAccount: () => Promise<void>;
   onGoToProfile: () => void;
   onGoToPrivacy: () => void;
+  onOpenReportBug?: () => void;
+  onOpenQuests?: () => void;
   onLogout: () => void;
 }) {
+  const { settings } = useOrbitSettings();
   const [subView, setSubView] = useState<'overview' | 'verifyEmail' | 'password'>('overview');
+  const [myContributor, setMyContributor] = useState<BugContributorItem | null>(null);
+  const [badgeModalOpen, setBadgeModalOpen] = useState(false);
+  const [selectedBadgeId, setSelectedBadgeId] = useState<OrbitBadgeId>(
+    profile.betaCohort === 'founding_beta' ? 'founding_beta' : 'open_beta'
+  );
 
   const [revealEmail, setRevealEmail] = useState(false);
   const [revealBirthDate, setRevealBirthDate] = useState(false);
@@ -280,6 +302,38 @@ export function OrbitMyAccountView({
     return 'Beta 2026';
   }, [profile.createdAt, user.metadata.creationTime]);
 
+  useEffect(() => {
+    if (!profile.uid) return;
+    const unsub = onSnapshot(
+      doc(db, 'orbitStats', 'beta', 'contributors', profile.uid),
+      (snap) => {
+        setMyContributor(snap.exists() ? (snap.data() as BugContributorItem) : null);
+      },
+      () => undefined
+    );
+    return () => unsub();
+  }, [profile.uid]);
+
+  const earnedBadges = useMemo(
+    () =>
+      resolveUserOrbitBadges({
+        profile,
+        settings,
+        contributor: myContributor,
+        joinedServers,
+      }),
+    [profile, settings, myContributor, joinedServers]
+  );
+
+  const openBadgeShowcase = (badgeId?: OrbitBadgeId) => {
+    setSelectedBadgeId(
+      badgeId ||
+        earnedBadges[0] ||
+        (profile.betaCohort === 'founding_beta' ? 'founding_beta' : 'open_beta')
+    );
+    setBadgeModalOpen(true);
+  };
+
   const handleCopyUid = () => {
     void navigator.clipboard?.writeText(profile.uid);
     setCopiedId(true);
@@ -306,6 +360,10 @@ export function OrbitMyAccountView({
           avatarId: profile.avatarId,
           status: profile.status,
           bio: profile.bio,
+          customAvatarUrl: profile.customAvatarUrl,
+          displayNameStyle: profile.displayNameStyle,
+          avatarFrame: profile.avatarFrame,
+          avatarDecoration: profile.avatarDecoration,
         });
         setEditingField(null);
         setFieldNotice({ type: 'success', text: 'Görünen adın güncellendi.' });
@@ -344,6 +402,10 @@ export function OrbitMyAccountView({
           avatarId: profile.avatarId,
           status: profile.status,
           bio: profile.bio,
+          customAvatarUrl: profile.customAvatarUrl,
+          displayNameStyle: profile.displayNameStyle,
+          avatarFrame: profile.avatarFrame,
+          avatarDecoration: profile.avatarDecoration,
         });
         setEditingField(null);
         setFieldNotice({ type: 'success', text: 'Kullanıcı adın güncellendi.' });
@@ -879,17 +941,19 @@ export function OrbitMyAccountView({
               className="absolute inset-0 w-full h-full object-cover"
             />
           )}
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-transparent"
+          />
           <div className="absolute top-2.5 right-3 flex items-center gap-1.5">
-            <div className="rounded-[var(--orb-radius-sm)] bg-[var(--orb-bg-dock)]/85 backdrop-blur-xs shadow-[var(--orb-shadow-1)]">
-              <Badge tone={user.emailVerified ? 'success' : 'warning'} size="sm">
-                {user.emailVerified ? 'Doğrulanmış Hesap' : 'E-posta Onayı Bekliyor'}
-              </Badge>
-            </div>
+            <Badge tone={user.emailVerified ? 'success' : 'warning'} size="sm">
+              {user.emailVerified ? 'Doğrulanmış Hesap' : 'E-posta Onayı Bekliyor'}
+            </Badge>
           </div>
         </div>
         <div className="px-4 sm:px-5 pb-4 -mt-8 relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div className="flex items-end gap-3.5 min-w-0">
-            <div className="relative rounded-full p-1 bg-[var(--orb-bg-dock)] shadow-[var(--orb-shadow-2)] shrink-0">
+            <div className="relative rounded-[var(--orb-radius-xl)] p-1 bg-[var(--orb-bg-primary)] shadow-[var(--orb-shadow-2)] shrink-0">
               <OrbitAvatar
                 avatarId={profile.avatarId}
                 customUrl={profile.customAvatarUrl}
@@ -901,23 +965,51 @@ export function OrbitMyAccountView({
               <span
                 title={ORBIT_STATUS_META[profile.status].label}
                 aria-label={`Durum: ${ORBIT_STATUS_META[profile.status].label}`}
-                className={`absolute bottom-1 right-1 w-3.5 h-3.5 rounded-full border-2 border-[var(--orb-bg-dock)] ${
+                className={`absolute bottom-1 right-1 w-3.5 h-3.5 rounded-full border-2 border-[var(--orb-bg-primary)] ${
                   ORBIT_STATUS_META[profile.status].dotClass
                 }`}
               />
             </div>
-            <div className="pb-0.5 min-w-0 space-y-0.5">
-              <p className="text-base font-bold text-[var(--orb-text-primary)] truncate">
-                {profile.displayName}
-              </p>
+            <div className="pb-0.5 min-w-0 space-y-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <p className="text-base font-bold text-[var(--orb-text-primary)] truncate">
+                  <OrbitDisplayName
+                    name={profile.displayName}
+                    styleId={profile.displayNameStyle}
+                  />
+                </p>
+                {profile.isNova && (
+                  <Badge tone="accent" size="sm">
+                    NOVA
+                  </Badge>
+                )}
+              </div>
               <p className="text-xs font-mono text-[var(--orb-text-muted)] truncate">
                 @{profile.username} ·{' '}
                 {profile.betaCohort === 'founding_beta' ? 'Kurucu Beta' : 'Açık Beta'}
               </p>
+              {earnedBadges.length > 0 && (
+                <div className="pt-0.5">
+                  <OrbitBadgeStrip
+                    badgeIds={earnedBadges}
+                    maxVisible={7}
+                    size="xs"
+                    onSelectBadge={(id) => openBadgeShowcase(id)}
+                  />
+                </div>
+              )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={Award}
+              onClick={() => openBadgeShowcase()}
+            >
+              Rozetler ({earnedBadges.length})
+            </Button>
             <Button
               variant="secondary"
               size="sm"
@@ -933,11 +1025,22 @@ export function OrbitMyAccountView({
         </div>
       </Card>
 
+      <OrbitBetaBadgeModal
+        open={badgeModalOpen}
+        cohort={profile.betaCohort || 'open_beta'}
+        holderName={profile.displayName}
+        initialBadgeId={selectedBadgeId}
+        earnedBadgeIds={earnedBadges}
+        onNavigateToReport={onOpenReportBug}
+        onNavigateToQuests={onOpenQuests}
+        onClose={() => setBadgeModalOpen(false)}
+      />
+
       {/* Hesap Bilgileri */}
       <div className="space-y-2">
         <div className="px-1 flex items-center justify-between gap-2">
           <div>
-            <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
+            <p className="text-xs font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
               Hesap Bilgileri
             </p>
             <p className="text-[11px] text-[var(--orb-text-subtle)]">
@@ -1192,7 +1295,7 @@ export function OrbitMyAccountView({
       {/* Güvenlik & Giriş Yöntemleri */}
       <div className="space-y-2">
         <div className="px-1">
-          <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
+          <p className="text-xs font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
             Güvenlik ve Giriş Yöntemleri
           </p>
           <p className="text-[11px] text-[var(--orb-text-subtle)]">
@@ -1305,7 +1408,7 @@ export function OrbitMyAccountView({
 
       {/* Hesap Durumu & Gizlilik */}
       <div className="space-y-2">
-        <p className="px-1 text-xs font-semibold text-[var(--orb-text-muted)]">
+        <p className="px-1 text-xs font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
           Hesap Durumu ve Gizlilik
         </p>
         <Card padding="none" surface="dock" className="overflow-hidden">
@@ -1336,7 +1439,7 @@ export function OrbitMyAccountView({
       {/* Hesap Yönetimi */}
       <div className="space-y-2">
         <div className="px-1">
-          <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
+          <p className="text-xs font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
             Hesap Yönetimi
           </p>
           <p className="text-[11px] text-[var(--orb-text-subtle)]">
@@ -1384,7 +1487,7 @@ export function OrbitMyAccountView({
           if (!dangerBusy) setDangerModal(null);
         }}
         size="sm"
-        title={dangerModal === 'delete' ? 'Hesabı Sil' : 'Hesabı Devre Dışı Bırak'}
+        title={dangerModal === 'delete' ? 'HESABI SİL' : 'HESABI DEVRE DIŞI BIRAK'}
       >
         <form onSubmit={handleConfirmDangerAction} className="space-y-4">
           <p className="text-xs text-[var(--orb-text-muted)] leading-relaxed">
@@ -1397,7 +1500,7 @@ export function OrbitMyAccountView({
             <div className="relative">
               <Input
                 type={showDangerPwd ? 'text' : 'password'}
-                placeholder="Şifre"
+                placeholder="ŞİFRE"
                 aria-label="Şifre"
                 value={dangerPassword}
                 onChange={(e) => setDangerPassword(e.target.value)}

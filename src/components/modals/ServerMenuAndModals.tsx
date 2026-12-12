@@ -8,7 +8,6 @@ import {
   CalendarPlus,
   Camera,
   Check,
-  CheckCheck,
   Clock,
   Copy,
   Edit3,
@@ -41,6 +40,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
+export { ChannelsAndRolesModal } from './ChannelsAndRolesModal';
 import {
   Badge,
   Button,
@@ -57,7 +57,9 @@ import {
   Tabs,
   Textarea,
 } from '../../design-system';
+import { useOrbitSettings } from '../../context/SettingsContext';
 import { auth } from '../../lib/firebase';
+import { writeLocalBadgeProgress } from '../../lib/orbitBadges';
 import {
   compressAvatarFileToDataUrl,
   compressBannerFileToDataUrl,
@@ -122,7 +124,12 @@ import {
   validateNickname,
   validateServerName,
 } from '../../lib/orbitValidation';
-import { OrbitAvatar, OrbitDisplayName, OrbitNameplateBackdrop } from '../OrbitBrand';
+import {
+  OrbitAvatar,
+  OrbitDisplayName,
+  OrbitNameplateBackdrop,
+  OrbitVerifiedBadge,
+} from '../OrbitBrand';
 
 async function prepareCustomEmojiDataUrl(file: File): Promise<string> {
   const compressed = await compressImageFileToDataUrl(file);
@@ -225,7 +232,7 @@ export function ServerMenuSheet({
   };
 
   const handleCopyInvite = () => {
-    const link = `https://orbit.chat/davet/${server.inviteCode}`;
+    const link = `https://orbitsohbet.com/davet/${server.inviteCode}`;
     void navigator.clipboard?.writeText(link);
     setCopiedInvite(true);
     window.setTimeout(() => setCopiedInvite(false), 1800);
@@ -296,8 +303,12 @@ export function ServerMenuSheet({
           </div>
           <div className="min-w-0 space-y-1 pt-1">
             <h2 className="text-base font-bold text-[var(--orb-text-primary)] truncate inline-flex items-center gap-1.5 max-w-full">
-              {server.isVerified && (
-                <Icon icon={BadgeCheck} size="sm" tone="accent" className="shrink-0" />
+              {(server.isVerified || server.id === 'orbit-resmi') && (
+                <OrbitVerifiedBadge
+                  variant={server.id === 'orbit-resmi' ? 'official' : 'partner'}
+                  size="sm"
+                  showLabel={server.id === 'orbit-resmi'}
+                />
               )}
               <span className="truncate">{server.name}</span>
             </h2>
@@ -389,12 +400,9 @@ export function ServerMenuSheet({
             onMarkAllRead();
             onClose();
           }}
-          className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center gap-3 cursor-pointer transition-colors"
+          className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] cursor-pointer transition-colors"
         >
-          <span className="w-5 h-5 flex items-center justify-center shrink-0">
-            <Icon icon={CheckCheck} size="md" tone="success" />
-          </span>
-          <span className="truncate">Okunmuş Olarak İşaretle</span>
+          Okunmuş Olarak İşaretle
         </button>
         <button
           type="button"
@@ -402,12 +410,9 @@ export function ServerMenuSheet({
             onClose();
             onOpenBrowseChannels();
           }}
-          className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center gap-3 cursor-pointer transition-colors"
+          className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] cursor-pointer transition-colors"
         >
-          <span className="w-5 h-5 flex items-center justify-center shrink-0">
-            <Icon icon={Search} size="md" tone="muted" />
-          </span>
-          <span className="truncate">Kanallara Göz At</span>
+          Kanallar ve Roller
         </button>
       </div>
 
@@ -419,14 +424,10 @@ export function ServerMenuSheet({
               onClose();
               onOpenRoleManager();
             }}
-            className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center gap-3 cursor-pointer transition-colors"
+            className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between cursor-pointer transition-colors"
           >
-            <span className="w-5 h-5 flex items-center justify-center shrink-0">
-              <Icon icon={Shield} size="md" tone="accent" />
-            </span>
-            <span className="truncate">
-              {canManageRoles ? 'Roller & İzinleri Yönet' : 'Sunucu Rollerini Gör'}
-            </span>
+            <span>{canManageRoles ? 'Roller & İzinleri Yönet' : 'Sunucu Rollerini Gör'}</span>
+            <Icon icon={Shield} size="md" tone="accent" />
           </button>
         )}
         {canManageChannels && (
@@ -437,12 +438,10 @@ export function ServerMenuSheet({
                 onClose();
                 onOpenCreateChannel();
               }}
-              className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center gap-3 cursor-pointer transition-colors"
+              className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between cursor-pointer transition-colors"
             >
-              <span className="w-5 h-5 flex items-center justify-center shrink-0">
-                <Icon icon={Plus} size="md" tone="muted" />
-              </span>
-              <span className="truncate">Kanal Oluştur</span>
+              <span>Kanal Oluştur</span>
+              <Icon icon={Plus} size="md" tone="muted" />
             </button>
             <button
               type="button"
@@ -450,12 +449,10 @@ export function ServerMenuSheet({
                 onClose();
                 onOpenCreateCategory();
               }}
-              className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center gap-3 cursor-pointer transition-colors"
+              className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between cursor-pointer transition-colors"
             >
-              <span className="w-5 h-5 flex items-center justify-center shrink-0">
-                <Icon icon={FolderPlus} size="md" tone="muted" />
-              </span>
-              <span className="truncate">Kategori Oluştur</span>
+              <span>Kategori Oluştur</span>
+              <Icon icon={FolderPlus} size="md" tone="muted" />
             </button>
           </>
         )}
@@ -465,12 +462,10 @@ export function ServerMenuSheet({
             onClose();
             onOpenCreateEvent();
           }}
-          className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center gap-3 cursor-pointer transition-colors"
+          className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between cursor-pointer transition-colors"
         >
-          <span className="w-5 h-5 flex items-center justify-center shrink-0">
-            <Icon icon={CalendarPlus} size="md" tone="muted" />
-          </span>
-          <span className="truncate">Etkinlik Oluştur</span>
+          <span>Etkinlik Oluştur</span>
+          <Icon icon={CalendarPlus} size="md" tone="muted" />
         </button>
       </div>
 
@@ -481,12 +476,9 @@ export function ServerMenuSheet({
             onClose();
             onOpenServerProfileEdit();
           }}
-          className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center gap-3 cursor-pointer transition-colors"
+          className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] cursor-pointer transition-colors"
         >
-          <span className="w-5 h-5 flex items-center justify-center shrink-0">
-            <Icon icon={Edit3} size="md" tone="muted" />
-          </span>
-          <span className="truncate">Sunucu Başına Profilini Düzenle</span>
+          Sunucu Başına Profilini Düzenle
         </button>
         <Switch
           label="Tüm Kanalları Göster"
@@ -516,23 +508,19 @@ export function ServerMenuSheet({
             onClose();
             onOpenSafetyReport();
           }}
-          className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center gap-3 cursor-pointer transition-colors"
+          className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between cursor-pointer transition-colors"
         >
-          <span className="w-5 h-5 flex items-center justify-center shrink-0">
-            <Icon icon={ShieldAlert} size="md" tone="warning" />
-          </span>
-          <span className="truncate">Sunucuyu Bildir &amp; Güvenlik</span>
+          <span>Sunucuyu Bildir &amp; Güvenlik</span>
+          <Icon icon={ShieldAlert} size="md" tone="warning" />
         </button>
         {!isOwner && (
           <button
             type="button"
             onClick={() => setLeaveConfirmOpen((v) => !v)}
-            className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-semibold text-[var(--orb-danger-text)] hover:bg-[var(--orb-danger-soft)] flex items-center gap-3 cursor-pointer transition-colors"
+            className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-semibold text-[var(--orb-danger-text)] hover:bg-[var(--orb-danger-soft)] flex items-center justify-between cursor-pointer transition-colors"
           >
-            <span className="w-5 h-5 flex items-center justify-center shrink-0">
-              <Icon icon={LogOut} size="md" tone="danger" />
-            </span>
-            <span className="truncate">Sunucudan Ayrıl</span>
+            <span>Sunucudan Ayrıl</span>
+            <Icon icon={LogOut} size="md" tone="danger" />
           </button>
         )}
       </div>
@@ -580,29 +568,25 @@ export function ServerMenuSheet({
                 onToast?.(`Sunucu ID kopyalandı: ${server.id}`);
                 onClose();
               }}
-              className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center gap-3 cursor-pointer transition-colors"
+              className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between cursor-pointer transition-colors"
             >
-              <span className="w-5 h-5 flex items-center justify-center shrink-0">
-                <Icon icon={Copy} size="sm" tone="muted" />
-              </span>
-              <span className="truncate">Sunucu ID&apos;sini Kopyala</span>
+              <span>Sunucu ID&apos;sini Kopyala</span>
+              <Icon icon={Copy} size="sm" tone="muted" />
             </button>
             <button
               type="button"
               onClick={() => {
-                const iconUrl = `https://orbit.chat/sunucu/${server.id}/ikon?preset=${encodeURIComponent(
+                const iconUrl = `https://orbitsohbet.com/sunucu/${server.id}/ikon?preset=${encodeURIComponent(
                   server.iconColor
                 )}`;
                 void navigator.clipboard?.writeText(iconUrl);
                 onToast?.('Sunucu simgesi görseli bağlantısı kopyalandı.');
                 onClose();
               }}
-              className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center gap-3 cursor-pointer transition-colors"
+              className="min-h-[44px] w-full px-4 py-2.5 text-left text-sm font-medium text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between cursor-pointer transition-colors"
             >
-              <span className="w-5 h-5 flex items-center justify-center shrink-0">
-                <Icon icon={Link2} size="sm" tone="muted" />
-              </span>
-              <span className="truncate">Sunucu Simgesi Görseli Bağlantısını Kopyala</span>
+              <span>Sunucu Simgesi Görseli Bağlantısını Kopyala</span>
+              <Icon icon={Link2} size="sm" tone="muted" />
             </button>
           </div>
         </div>
@@ -1241,7 +1225,7 @@ export function ServerSettingsModal({
         expiresInHours: Number(expiresHours) || 0,
         maxUses: Number(maxUsesOpt) || 0,
       });
-      void navigator.clipboard?.writeText(`https://orbit.chat/davet/${created.code}`);
+      void navigator.clipboard?.writeText(`https://orbitsohbet.com/davet/${created.code}`);
       onToast(`Özel davet oluşturuldu ve kopyalandı: ${created.code}`);
     } catch {
       setError('Özel davet bağlantısı oluşturulamadı.');
@@ -1838,7 +1822,7 @@ export function ServerSettingsModal({
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-mono text-[var(--orb-accent-text)] truncate">
-                  https://orbit.chat/davet/{server.inviteCode}
+                  https://orbitsohbet.com/davet/{server.inviteCode}
                 </span>
                 <Button
                   size="sm"
@@ -1846,7 +1830,7 @@ export function ServerSettingsModal({
                   leftIcon={copied ? Check : Copy}
                   onClick={() => {
                     void navigator.clipboard?.writeText(
-                      `https://orbit.chat/davet/${server.inviteCode}`
+                      `https://orbitsohbet.com/davet/${server.inviteCode}`
                     );
                     setCopied(true);
                     window.setTimeout(() => setCopied(false), 1600);
@@ -1956,7 +1940,7 @@ export function ServerSettingsModal({
                             size="sm"
                             onClick={() => {
                               void navigator.clipboard?.writeText(
-                                `https://orbit.chat/davet/${inv.code}`
+                                `https://orbitsohbet.com/davet/${inv.code}`
                               );
                               onToast(`Kopyalandı: ${inv.code}`);
                             }}
@@ -2171,121 +2155,6 @@ export function ServerSettingsModal({
   );
 }
 
-export function BrowseChannelsModal({
-  open,
-  channels,
-  categories,
-  favoriteChannelIds,
-  onClose,
-  onSelectChannel,
-  onToggleFavorite,
-}: {
-  open: boolean;
-  channels: ServerChannelItem[];
-  categories: ServerCategoryItem[];
-  favoriteChannelIds: string[];
-  onClose: () => void;
-  onSelectChannel: (channelId: string) => void;
-  onToggleFavorite: (channelId: string) => void;
-}) {
-  const [search, setSearch] = useState('');
-
-  useEffect(() => {
-    if (!open) return;
-    setSearch('');
-  }, [open]);
-
-  if (!open) return null;
-
-  const filtered = channels.filter(
-    (c) =>
-      !search.trim() ||
-      c.name.toLowerCase().includes(search.toLowerCase()) ||
-      c.topic.toLowerCase().includes(search.toLowerCase())
-  );
-
-  return (
-    <Modal open={open} onClose={onClose} size="lg" title="Kanallara Göz At">
-      <div className="space-y-3">
-        <Input
-          leftIcon={Search}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Kanal adı veya konu ara..."
-          aria-label="Kanal ara"
-        />
-
-        <div className="bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] rounded-[var(--orb-radius-xl)] divide-y divide-[var(--orb-divider)] overflow-hidden">
-          {filtered.length === 0 ? (
-            <p className="py-8 text-center text-xs text-[var(--orb-text-muted)]">
-              Eşleşen kanal bulunamadı.
-            </p>
-          ) : (
-            filtered.map((ch) => {
-              const cat = categories.find((c) => c.id === ch.categoryId);
-              const isFav = favoriteChannelIds.includes(ch.id);
-              const chIcon =
-                ch.type === 'announcement'
-                  ? Megaphone
-                  : ch.type === 'voice'
-                    ? Volume2
-                    : ch.type === 'rules'
-                      ? ScrollText
-                      : ch.type === 'forum'
-                        ? MessagesSquare
-                        : ch.type === 'media'
-                          ? ImageIcon
-                          : Hash;
-              const chTone =
-                ch.type === 'announcement'
-                  ? 'warning'
-                  : ch.type === 'voice'
-                    ? 'success'
-                    : ch.type === 'rules'
-                      ? 'info'
-                      : 'accent';
-
-              return (
-                <div
-                  key={ch.id}
-                  className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-[var(--orb-bg-hover)] transition-colors"
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSelectChannel(ch.id);
-                      onClose();
-                    }}
-                    className="min-h-[44px] flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
-                  >
-                    <Icon icon={chIcon} size="md" tone={chTone} />
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-[var(--orb-text-primary)] truncate">
-                        {ch.name}
-                      </p>
-                      <p className="text-[11px] text-[var(--orb-text-muted)] truncate">
-                        {cat ? `${cat.name} · ` : ''}
-                        {ch.topic || 'Konu eklenmemiş'}
-                      </p>
-                    </div>
-                  </button>
-                  <IconButton
-                    icon={Star}
-                    label={isFav ? 'Favorilerden çıkar' : 'Favorilere ekle'}
-                    size="sm"
-                    active={isFav}
-                    onClick={() => onToggleFavorite(ch.id)}
-                    className={isFav ? 'text-[var(--orb-warning-text)]' : ''}
-                  />
-                </div>
-              );
-            })
-          )}
-        </div>
-      </div>
-    </Modal>
-  );
-}
 
 const CHANNEL_OVERRIDE_PERMS: {
   key: OrbitPermissionKey;
@@ -3296,14 +3165,14 @@ export function ChannelSettingsModal({
               </p>
               <div className="bg-[var(--orb-bg-surface)] border border-[var(--orb-border-subtle)] rounded-[var(--orb-radius-md)] p-2.5 flex items-center justify-between gap-2">
                 <span className="font-mono text-xs text-[var(--orb-accent-text)] truncate select-all">
-                  https://orbit.chat/kanal/{channel.serverId}/{channel.id}
+                  https://orbitsohbet.com/kanal/{channel.serverId}/{channel.id}
                 </span>
                 <Button
                   size="sm"
                   variant="secondary"
                   onClick={() => {
                     void navigator.clipboard?.writeText(
-                      `https://orbit.chat/kanal/${channel.serverId}/${channel.id}`
+                      `https://orbitsohbet.com/kanal/${channel.serverId}/${channel.id}`
                     );
                     setCopiedRef(true);
                     window.setTimeout(() => setCopiedRef(false), 1600);
@@ -3332,13 +3201,13 @@ export function ChannelSettingsModal({
             </p>
             <div className="bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] rounded-[var(--orb-radius-md)] p-3 flex items-center justify-between gap-2">
               <span className="font-mono text-xs text-[var(--orb-accent-text)] select-all truncate">
-                https://orbit.chat/davet/{inviteCode}
+                https://orbitsohbet.com/davet/{inviteCode}
               </span>
               <Button
                 size="sm"
                 variant="primary"
                 onClick={() => {
-                  void navigator.clipboard?.writeText(`https://orbit.chat/davet/${inviteCode}`);
+                  void navigator.clipboard?.writeText(`https://orbitsohbet.com/davet/${inviteCode}`);
                   setCopiedInvite(true);
                   window.setTimeout(() => setCopiedInvite(false), 1600);
                 }}
@@ -3633,6 +3502,7 @@ export function ServerBoostModal({
   onToast: (msg: string) => void;
   onOpenWallet?: () => void;
 }) {
+  const { updateSettings } = useOrbitSettings();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -3661,8 +3531,24 @@ export function ServerBoostModal({
         currentBoostLevel: server.boostLevel,
         isNova: profile.isNova,
       });
+      const updatedProgress = writeLocalBadgeProgress(profile.uid, {
+        boostedServerIds: [server.id],
+      });
+      writeLocalBadgeProgress(profile.uid, {
+        boostedCount: updatedProgress.boostedCount + 1,
+      });
+      void updateSettings((prev) => ({
+        ...prev,
+        advanced: {
+          ...prev.advanced,
+          boostedServerIds: Array.from(
+            new Set([...(prev.advanced.boostedServerIds || []), server.id])
+          ),
+          boostedCount: (prev.advanced.boostedCount || 0) + 1,
+        },
+      }));
       onToast(
-        `${server.name} Seviye ${res.nextBoostLevel} Takviyeye yükseltildi (-${res.cost} ORBS).`
+        `${server.name} Seviye ${res.nextBoostLevel} Takviyeye yükseltildi (-${res.cost} ORBS). Orbit Takviyecisi rozetin aktif!`
       );
       onClose();
     } catch (err) {

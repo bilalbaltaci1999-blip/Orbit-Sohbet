@@ -192,16 +192,14 @@ service cloud.firestore {
 
     function isValidSavedBookmark(data, userId, bookmarkId) {
       return data.keys().hasAll(['id', 'ownerUid', 'sourceType', 'messageId', 'authorName', 'contentPreview', 'createdAt'])
-        && data.keys().hasOnly(['id', 'ownerUid', 'sourceType', 'serverId', 'channelId', 'channelName', 'threadId', 'groupId', 'groupName', 'messageId', 'authorName', 'contentPreview', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'sourceType', 'serverId', 'channelId', 'channelName', 'threadId', 'messageId', 'authorName', 'contentPreview', 'createdAt'])
         && data.id is string && data.id == bookmarkId && isValidId(data.id)
         && data.ownerUid is string && data.ownerUid == userId && data.ownerUid == request.auth.uid
-        && data.sourceType is string && data.sourceType in ['channel', 'dm', 'group']
+        && data.sourceType is string && data.sourceType in ['channel', 'dm']
         && (!('serverId' in data) || isValidId(data.serverId))
         && (!('channelId' in data) || isValidId(data.channelId))
         && (!('channelName' in data) || (data.channelName is string && data.channelName.size() <= 48))
         && (!('threadId' in data) || isValidId(data.threadId))
-        && (!('groupId' in data) || isValidId(data.groupId))
-        && (!('groupName' in data) || (data.groupName is string && data.groupName.size() <= 48))
         && data.messageId is string && isValidId(data.messageId)
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 32
         && data.contentPreview is string && data.contentPreview.size() >= 1 && data.contentPreview.size() <= 200
@@ -210,16 +208,14 @@ service cloud.firestore {
 
     function isValidMessageReminder(data, userId, reminderId) {
       return data.keys().hasAll(['id', 'ownerUid', 'sourceType', 'messageId', 'authorName', 'contentPreview', 'remindAtMs', 'completed', 'createdAt'])
-        && data.keys().hasOnly(['id', 'ownerUid', 'sourceType', 'serverId', 'channelId', 'channelName', 'threadId', 'groupId', 'groupName', 'messageId', 'authorName', 'contentPreview', 'customNote', 'remindAtMs', 'completed', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'sourceType', 'serverId', 'channelId', 'channelName', 'threadId', 'messageId', 'authorName', 'contentPreview', 'customNote', 'remindAtMs', 'completed', 'createdAt'])
         && data.id is string && data.id == reminderId && isValidId(data.id)
         && data.ownerUid is string && data.ownerUid == userId && data.ownerUid == request.auth.uid
-        && data.sourceType is string && data.sourceType in ['channel', 'dm', 'group']
+        && data.sourceType is string && data.sourceType in ['channel', 'dm']
         && (!('serverId' in data) || isValidId(data.serverId))
         && (!('channelId' in data) || isValidId(data.channelId))
         && (!('channelName' in data) || (data.channelName is string && data.channelName.size() <= 48))
         && (!('threadId' in data) || isValidId(data.threadId))
-        && (!('groupId' in data) || isValidId(data.groupId))
-        && (!('groupName' in data) || (data.groupName is string && data.groupName.size() <= 48))
         && data.messageId is string && isValidId(data.messageId)
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 32
         && data.contentPreview is string && data.contentPreview.size() >= 1 && data.contentPreview.size() <= 200
@@ -238,7 +234,7 @@ service cloud.firestore {
           'id', 'recipientUid', 'senderUid', 'senderName', 'senderUsername',
           'senderAvatarId', 'senderCustomAvatarUrl', 'type', 'title', 'body',
           'dedupeKey', 'read', 'serverId', 'serverName', 'channelId', 'channelName',
-          'groupId', 'groupName', 'dmThreadId', 'messageId', 'emoji', 'targetUrl', 'createdAt', 'updatedAt'
+          'dmThreadId', 'messageId', 'emoji', 'targetUrl', 'createdAt', 'updatedAt'
         ])
         && data.id is string && data.id == notificationId && isValidId(data.id)
         && data.recipientUid is string && data.recipientUid == userId && isValidId(data.recipientUid)
@@ -248,7 +244,7 @@ service cloud.firestore {
         && data.senderAvatarId is string && data.senderAvatarId in ['eclipse', 'horizon', 'acoustics', 'monogram']
         && (!('senderCustomAvatarUrl' in data) || isValidImageUrlOrEmpty(data.senderCustomAvatarUrl, 180000))
         && data.type is string && data.type in [
-          'dm', 'group_message', 'channel_message', 'reply', 'reaction', 'friend_add',
+          'dm', 'channel_message', 'reply', 'reaction', 'friend_add',
           'friend_accept', 'mention', 'announcement', 'event', 'voice_call', 'admin_notice'
         ]
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
@@ -259,8 +255,6 @@ service cloud.firestore {
         && (!('serverName' in data) || (data.serverName is string && data.serverName.size() <= 48))
         && (!('channelId' in data) || isValidId(data.channelId))
         && (!('channelName' in data) || (data.channelName is string && data.channelName.size() <= 48))
-        && (!('groupId' in data) || isValidId(data.groupId))
-        && (!('groupName' in data) || (data.groupName is string && data.groupName.size() <= 48))
         && (!('dmThreadId' in data) || isValidId(data.dmThreadId))
         && (!('messageId' in data) || isValidId(data.messageId))
         && (!('emoji' in data) || (data.emoji is string && data.emoji.size() <= 32))
@@ -660,142 +654,6 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    function isGroupMember(groupId) {
-      return isSignedIn()
-        && exists(/databases/$(database)/documents/groupChats/$(groupId))
-        && request.auth.uid in get(/databases/$(database)/documents/groupChats/$(groupId)).data.memberUids;
-    }
-
-    function isValidGroupChat(data, groupId) {
-      return data.keys().hasAll(['id', 'name', 'initials', 'iconColor', 'ownerUid', 'memberUids', 'memberProfiles', 'lastMessage', 'lastSenderUid', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly([
-          'id', 'name', 'initials', 'iconColor', 'photoUrl', 'ownerUid',
-          'memberUids', 'memberProfiles', 'lastMessage', 'lastSenderUid', 'createdAt', 'updatedAt'
-        ])
-        && data.id is string && data.id == groupId && isValidId(data.id)
-        && data.name is string && data.name.size() >= 2 && data.name.size() <= 48
-        && data.initials is string && data.initials.size() >= 1 && data.initials.size() <= 4
-        && data.iconColor is string && data.iconColor.size() <= 32
-        && (!('photoUrl' in data) || isValidImageUrlOrEmpty(data.photoUrl, 180000))
-        && data.ownerUid is string && isValidId(data.ownerUid)
-        && data.memberUids is list
-        && data.memberUids.size() >= 1 && data.memberUids.size() <= 25
-        && data.ownerUid in data.memberUids
-        && data.memberProfiles is map
-        && data.lastMessage is string && data.lastMessage.size() <= 240
-        && data.lastSenderUid is string && data.lastSenderUid.size() <= 128
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidGroupMessage(data, groupId, messageId) {
-      return data.keys().hasAll(['id', 'groupId', 'memberUids', 'authorUid', 'authorName', 'authorAvatarId', 'content', 'isSpoiler', 'reactions', 'createdAt'])
-        && data.keys().hasOnly([
-          'id', 'groupId', 'memberUids', 'authorUid', 'authorName', 'authorUsername',
-          'authorAvatarId', 'authorCustomAvatarUrl', 'content', 'attachmentType',
-          'attachmentUrl', 'attachmentName', 'attachmentDurationSec', 'attachmentWaveform',
-          'replyTargetId', 'replyPreview', 'forwardedFrom', 'isSpoiler', 'reactions',
-          'reactionUsers', 'editedAt', 'createdAt'
-        ])
-        && data.id is string && data.id == messageId && isValidId(data.id)
-        && data.groupId is string && data.groupId == groupId
-        && data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 25
-        && data.authorUid is string && isValidId(data.authorUid)
-        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 32
-        && (!('authorUsername' in data) || (data.authorUsername is string && data.authorUsername.size() <= 24))
-        && data.authorAvatarId is string && data.authorAvatarId in ['eclipse', 'horizon', 'acoustics', 'monogram']
-        && (!('authorCustomAvatarUrl' in data) || isValidImageUrlOrEmpty(data.authorCustomAvatarUrl, 180000))
-        && data.content is string && data.content.size() <= 2000
-        && (data.content.size() >= 1 || ('attachmentUrl' in data && data.attachmentUrl is string && data.attachmentUrl.size() >= 1))
-        && (!('attachmentType' in data) || (data.attachmentType is string && data.attachmentType in ['image', 'gif', 'voice']))
-        && (!('attachmentUrl' in data) || (data.attachmentUrl is string && data.attachmentUrl.size() >= 1 && data.attachmentUrl.size() <= 320000))
-        && (!('attachmentName' in data) || (data.attachmentName is string && data.attachmentName.size() <= 120))
-        && (!('attachmentDurationSec' in data) || (data.attachmentDurationSec is int && data.attachmentDurationSec >= 0 && data.attachmentDurationSec <= 120))
-        && (!('attachmentWaveform' in data) || (data.attachmentWaveform is list && data.attachmentWaveform.size() <= 48))
-        && (!('replyTargetId' in data) || (data.replyTargetId is string && data.replyTargetId.size() <= 128))
-        && (!('replyPreview' in data) || (data.replyPreview is string && data.replyPreview.size() <= 180))
-        && (!('forwardedFrom' in data) || (data.forwardedFrom is string && data.forwardedFrom.size() <= 120))
-        && data.isSpoiler is bool
-        && data.reactions is map
-        && (!('reactionUsers' in data) || data.reactionUsers is map)
-        && (!('editedAt' in data) || data.editedAt is timestamp)
-        && data.createdAt is timestamp;
-    }
-
-    function isRtcScopeAuthorized(data) {
-      return isSignedIn() && (
-        (data.roomType == 'voice_channel' && ('serverId' in data) && isServerMember(data.serverId))
-        || (data.roomType == 'group_call' && ('groupId' in data) && isGroupMember(data.groupId))
-        || (
-          data.roomType == 'dm_call'
-          && ('dmThreadId' in data)
-          && exists(/databases/$(database)/documents/dmThreads/$(data.dmThreadId))
-          && request.auth.uid in get(/databases/$(database)/documents/dmThreads/$(data.dmThreadId)).data.participantUids
-        )
-      );
-    }
-
-    function isRtcRoomMember(roomId) {
-      return isSignedIn()
-        && exists(/databases/$(database)/documents/rtcRooms/$(roomId))
-        && isRtcScopeAuthorized(get(/databases/$(database)/documents/rtcRooms/$(roomId)).data);
-    }
-
-    function isValidRtcRoom(data, roomId) {
-      return data.keys().hasAll(['roomId', 'roomType', 'createdBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly([
-          'roomId', 'roomType', 'serverId', 'channelId', 'groupId', 'dmThreadId',
-          'createdBy', 'createdAt', 'updatedAt'
-        ])
-        && data.roomId is string && data.roomId == roomId && isValidId(data.roomId)
-        && data.roomType is string && data.roomType in ['voice_channel', 'group_call', 'dm_call']
-        && (!('serverId' in data) || isValidId(data.serverId))
-        && (!('channelId' in data) || isValidId(data.channelId))
-        && (!('groupId' in data) || isValidId(data.groupId))
-        && (!('dmThreadId' in data) || isValidId(data.dmThreadId))
-        && data.createdBy is string && isValidId(data.createdBy)
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidRtcParticipant(data, roomId, participantUid) {
-      return data.keys().hasAll(['uid', 'roomId', 'roomType', 'displayName', 'avatarId', 'muted', 'deafened', 'speaking', 'screenSharing', 'joinedAtMs', 'updatedAt'])
-        && data.keys().hasOnly([
-          'uid', 'roomId', 'roomType', 'serverId', 'channelId', 'groupId', 'dmThreadId',
-          'displayName', 'avatarId', 'customAvatarUrl', 'muted', 'deafened', 'speaking',
-          'screenSharing', 'joinedAtMs', 'updatedAt'
-        ])
-        && data.uid is string && data.uid == participantUid && isValidId(data.uid)
-        && data.roomId is string && data.roomId == roomId
-        && data.roomType is string && data.roomType in ['voice_channel', 'group_call', 'dm_call']
-        && (!('serverId' in data) || isValidId(data.serverId))
-        && (!('channelId' in data) || isValidId(data.channelId))
-        && (!('groupId' in data) || isValidId(data.groupId))
-        && (!('dmThreadId' in data) || isValidId(data.dmThreadId))
-        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 32
-        && data.avatarId is string && data.avatarId in ['eclipse', 'horizon', 'acoustics', 'monogram']
-        && (!('customAvatarUrl' in data) || isValidImageUrlOrEmpty(data.customAvatarUrl, 180000))
-        && data.muted is bool
-        && data.deafened is bool
-        && data.speaking is bool
-        && data.screenSharing is bool
-        && data.joinedAtMs is int && data.joinedAtMs >= 0
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidRtcSignal(data, roomId, signalId) {
-      return data.keys().hasAll(['id', 'roomId', 'fromUid', 'toUid', 'type', 'createdAt'])
-        && data.keys().hasOnly(['id', 'roomId', 'fromUid', 'toUid', 'type', 'sdp', 'candidate', 'createdAt'])
-        && data.id is string && data.id == signalId && isValidId(data.id)
-        && data.roomId is string && data.roomId == roomId
-        && data.fromUid is string && data.fromUid == request.auth.uid && isValidId(data.fromUid)
-        && data.toUid is string && data.toUid != request.auth.uid && isValidId(data.toUid)
-        && data.type is string && data.type in ['offer', 'answer', 'ice', 'bye']
-        && (!('sdp' in data) || (data.sdp is string && data.sdp.size() <= 65000))
-        && (!('candidate' in data) || (data.candidate is string && data.candidate.size() <= 4096))
-        && data.createdAt is timestamp;
-    }
-
     function isValidBetaCohortStats(data, statId) {
       return data.keys().hasAll(['id', 'totalUsers', 'foundingBetaCount', 'openBetaCount', 'updatedAt'])
         && data.keys().hasOnly(['id', 'totalUsers', 'foundingBetaCount', 'openBetaCount', 'updatedAt'])
@@ -832,6 +690,97 @@ service cloud.firestore {
         && data.lastReportTitle is string && data.lastReportTitle.size() >= 3 && data.lastReportTitle.size() <= 80
         && data.awardedAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidDmCall(data, callId) {
+      return data.keys().hasAll([
+          'id', 'threadId', 'callerUid', 'calleeUid', 'participantUids',
+          'callerName', 'callerAvatarId', 'calleeName', 'calleeAvatarId',
+          'mode', 'status', 'callerMuted', 'calleeMuted',
+          'callerVideoEnabled', 'calleeVideoEnabled', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'threadId', 'callerUid', 'calleeUid', 'participantUids',
+          'callerName', 'callerAvatarId', 'callerCustomAvatarUrl',
+          'calleeName', 'calleeAvatarId', 'calleeCustomAvatarUrl',
+          'mode', 'status', 'offerSdp', 'answerSdp', 'callerOfferEpoch', 'calleeAnswerEpoch',
+          'callerMuted', 'calleeMuted', 'callerVideoEnabled', 'calleeVideoEnabled',
+          'endedByUid', 'endedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == callId && isValidId(data.id)
+        && data.threadId is string && isValidId(data.threadId)
+        && data.callerUid is string && isValidId(data.callerUid)
+        && data.calleeUid is string && isValidId(data.calleeUid)
+        && data.callerUid != data.calleeUid
+        && data.participantUids is list && data.participantUids.size() == 2
+        && data.participantUids[0] is string && data.participantUids[1] is string
+        && data.participantUids[0] != data.participantUids[1]
+        && data.callerUid in data.participantUids
+        && data.calleeUid in data.participantUids
+        && request.auth.uid in data.participantUids
+        && data.callerName is string && data.callerName.size() >= 1 && data.callerName.size() <= 32
+        && data.callerAvatarId is string && data.callerAvatarId in ['eclipse', 'horizon', 'acoustics', 'monogram']
+        && (!('callerCustomAvatarUrl' in data) || isValidImageUrlOrEmpty(data.callerCustomAvatarUrl, 180000))
+        && data.calleeName is string && data.calleeName.size() >= 1 && data.calleeName.size() <= 32
+        && data.calleeAvatarId is string && data.calleeAvatarId in ['eclipse', 'horizon', 'acoustics', 'monogram']
+        && (!('calleeCustomAvatarUrl' in data) || isValidImageUrlOrEmpty(data.calleeCustomAvatarUrl, 180000))
+        && data.mode is string && data.mode in ['voice', 'video']
+        && data.status is string && data.status in ['ringing', 'active', 'ended', 'rejected', 'missed']
+        && (!('offerSdp' in data) || (data.offerSdp is string && data.offerSdp.size() <= 65536))
+        && (!('answerSdp' in data) || (data.answerSdp is string && data.answerSdp.size() <= 65536))
+        && (!('callerOfferEpoch' in data) || (data.callerOfferEpoch is int && data.callerOfferEpoch >= 0 && data.callerOfferEpoch <= 100000))
+        && (!('calleeAnswerEpoch' in data) || (data.calleeAnswerEpoch is int && data.calleeAnswerEpoch >= 0 && data.calleeAnswerEpoch <= 100000))
+        && data.callerMuted is bool
+        && data.calleeMuted is bool
+        && data.callerVideoEnabled is bool
+        && data.calleeVideoEnabled is bool
+        && (!('endedByUid' in data) || (data.endedByUid is string && data.endedByUid.size() <= 128))
+        && (!('endedAtMs' in data) || (data.endedAtMs is int && data.endedAtMs >= 0))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDmCallCandidate(data, callId, candidateId) {
+      return data.keys().hasAll(['id', 'callId', 'participantUids', 'senderUid', 'targetUid', 'epoch', 'candidateJson', 'createdAt'])
+        && data.keys().hasOnly(['id', 'callId', 'participantUids', 'senderUid', 'targetUid', 'epoch', 'candidateJson', 'createdAt'])
+        && data.id is string && data.id == candidateId && isValidId(data.id)
+        && data.callId is string && data.callId == callId && isValidId(data.callId)
+        && data.participantUids is list && data.participantUids.size() == 2
+        && data.participantUids[0] is string && data.participantUids[1] is string
+        && data.participantUids[0] != data.participantUids[1]
+        && data.senderUid is string && data.senderUid == request.auth.uid && data.senderUid in data.participantUids
+        && data.targetUid is string && isValidId(data.targetUid) && data.targetUid in data.participantUids && data.targetUid != data.senderUid
+        && data.epoch is int && data.epoch >= 0 && data.epoch <= 100000
+        && data.candidateJson is string && data.candidateJson.size() >= 2 && data.candidateJson.size() <= 4096
+        && data.createdAt is timestamp;
+    }
+
+    function isValidVoicePeer(data, serverId, channelId, peerUid) {
+      return data.keys().hasAll(['uid', 'serverId', 'channelId', 'sessionId', 'audioEnabled', 'videoEnabled', 'screenEnabled', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'serverId', 'channelId', 'sessionId', 'audioEnabled', 'videoEnabled', 'screenEnabled', 'updatedAt'])
+        && data.uid is string && data.uid == peerUid && isValidId(data.uid)
+        && data.serverId is string && data.serverId == serverId
+        && data.channelId is string && data.channelId == channelId
+        && data.sessionId is string && isValidId(data.sessionId)
+        && data.audioEnabled is bool
+        && data.videoEnabled is bool
+        && data.screenEnabled is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVoiceSignal(data, serverId, channelId, signalId) {
+      return data.keys().hasAll(['id', 'serverId', 'channelId', 'fromUid', 'toUid', 'fromSessionId', 'toSessionId', 'kind', 'payloadJson', 'createdAt'])
+        && data.keys().hasOnly(['id', 'serverId', 'channelId', 'fromUid', 'toUid', 'fromSessionId', 'toSessionId', 'kind', 'payloadJson', 'createdAt'])
+        && data.id is string && data.id == signalId && isValidId(data.id)
+        && data.serverId is string && data.serverId == serverId
+        && data.channelId is string && data.channelId == channelId
+        && data.fromUid is string && data.fromUid == request.auth.uid && isValidId(data.fromUid)
+        && data.toUid is string && isValidId(data.toUid) && data.toUid != data.fromUid
+        && data.fromSessionId is string && isValidId(data.fromSessionId)
+        && data.toSessionId is string && isValidId(data.toSessionId)
+        && data.kind is string && data.kind in ['offer', 'answer', 'ice']
+        && data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 65536
+        && data.createdAt is timestamp;
     }
 
     // Public Orbit Profile (No PII)
@@ -1207,6 +1156,11 @@ service cloud.firestore {
               && existing().role != 'owner'
               && incoming().role in ['admin', 'member']
               && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'roleIds'])
+            ) || (
+              isServerOwner(serverId)
+              && existing().role == 'owner'
+              && incoming().role == 'owner'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['roleIds'])
             )
           );
 
@@ -1378,6 +1332,59 @@ service cloud.firestore {
               && (existing().authorUid == request.auth.uid || isServerAdminOrOwner(serverId));
           }
         }
+
+        // Voice Channel WebRTC Peers
+        match /voicePeers/{peerUid} {
+          allow get: if isSignedIn() && isValidId(serverId) && isValidId(channelId) && isValidId(peerUid) && isServerMember(serverId);
+          allow list: if isSignedIn() && isServerMember(serverId);
+
+          allow create, update: if isVerifiedUser()
+            && isValidId(serverId)
+            && isValidId(channelId)
+            && isValidId(peerUid)
+            && peerUid == request.auth.uid
+            && isServerMember(serverId)
+            && isValidVoicePeer(incoming(), serverId, channelId, peerUid)
+            && incoming().updatedAt == request.time;
+
+          allow delete: if isVerifiedUser()
+            && isValidId(serverId)
+            && isValidId(channelId)
+            && isValidId(peerUid)
+            && isServerMember(serverId)
+            && (peerUid == request.auth.uid || isServerAdminOrOwner(serverId));
+        }
+
+        // Voice Channel WebRTC Peer-to-Peer Signaling
+        match /voiceSignals/{signalId} {
+          allow get: if isSignedIn()
+            && isValidId(serverId)
+            && isValidId(channelId)
+            && isValidId(signalId)
+            && isServerMember(serverId)
+            && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid);
+
+          allow list: if isSignedIn()
+            && isServerMember(serverId)
+            && (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid);
+
+          allow create: if isVerifiedUser()
+            && isValidId(serverId)
+            && isValidId(channelId)
+            && isValidId(signalId)
+            && isServerMember(serverId)
+            && isValidVoiceSignal(incoming(), serverId, channelId, signalId)
+            && incoming().createdAt == request.time;
+
+          allow update: if false;
+
+          allow delete: if isVerifiedUser()
+            && isValidId(serverId)
+            && isValidId(channelId)
+            && isValidId(signalId)
+            && isServerMember(serverId)
+            && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid);
+        }
       }
 
       // Server Events
@@ -1537,164 +1544,52 @@ service cloud.firestore {
       }
     }
 
-    // Group Chats (#13)
-    match /groupChats/{groupId} {
-      allow get: if isSignedIn() && isValidId(groupId) && (resource == null || request.auth.uid in existing().memberUids);
-      allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+    // 1-to-1 Voice & Video Calls (WebRTC Signaling)
+    match /dmCalls/{callId} {
+      allow get: if isSignedIn() && isValidId(callId) && (resource == null || request.auth.uid in existing().participantUids);
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participantUids;
 
       allow create: if isVerifiedUser()
-        && isValidId(groupId)
-        && isValidGroupChat(incoming(), groupId)
-        && incoming().ownerUid == request.auth.uid
-        && request.auth.uid in incoming().memberUids
-        && incoming().memberUids.size() >= 2
+        && isValidId(callId)
+        && isValidDmCall(incoming(), callId)
+        && incoming().callerUid == request.auth.uid
+        && incoming().status == 'ringing'
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
       allow update: if isVerifiedUser()
-        && isValidId(groupId)
-        && request.auth.uid in existing().memberUids
-        && isValidGroupChat(incoming(), groupId)
+        && isValidId(callId)
+        && request.auth.uid in existing().participantUids
+        && isValidDmCall(incoming(), callId)
         && incoming().id == existing().id
+        && incoming().threadId == existing().threadId
+        && incoming().callerUid == existing().callerUid
+        && incoming().calleeUid == existing().calleeUid
+        && incoming().participantUids == existing().participantUids
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (
-          (
-            existing().ownerUid == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'name', 'initials', 'iconColor', 'photoUrl', 'ownerUid',
-              'memberUids', 'memberProfiles', 'lastMessage', 'lastSenderUid', 'updatedAt'
-            ])
-          ) || (
-            incoming().ownerUid == existing().ownerUid
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'lastMessage', 'lastSenderUid', 'memberProfiles', 'updatedAt'
-            ])
-            && incoming().memberUids == existing().memberUids
-          ) || (
-            incoming().ownerUid == existing().ownerUid
-            && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'memberProfiles', 'updatedAt'])
-            && incoming().memberUids.hasAll(existing().memberUids)
-            && incoming().memberUids.size() <= 25
-          ) || (
-            incoming().ownerUid == existing().ownerUid
-            && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'memberProfiles', 'updatedAt'])
-            && !(request.auth.uid in incoming().memberUids)
-            && existing().memberUids.hasAll(incoming().memberUids)
-            && incoming().memberUids.size() == existing().memberUids.size() - 1
-          )
-        );
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'mode', 'status', 'offerSdp', 'answerSdp', 'callerOfferEpoch', 'calleeAnswerEpoch',
+          'callerMuted', 'calleeMuted', 'callerVideoEnabled', 'calleeVideoEnabled',
+          'endedByUid', 'endedAtMs', 'updatedAt'
+        ]);
 
-      allow delete: if isVerifiedUser()
-        && isValidId(groupId)
-        && (existing().ownerUid == request.auth.uid && existing().memberUids.size() <= 1);
+      allow delete: if isVerifiedUser() && isValidId(callId) && request.auth.uid in existing().participantUids;
 
-      match /messages/{messageId} {
-        allow get: if isSignedIn() && isValidId(groupId) && isValidId(messageId) && isGroupMember(groupId);
-        allow list: if isSignedIn() && isGroupMember(groupId);
+      match /candidates/{candidateId} {
+        allow get: if isSignedIn() && isValidId(callId) && isValidId(candidateId) && request.auth.uid in existing().participantUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.participantUids;
 
         allow create: if isVerifiedUser()
-          && isValidId(groupId)
-          && isValidId(messageId)
-          && isGroupMember(groupId)
-          && isValidGroupMessage(incoming(), groupId, messageId)
-          && incoming().authorUid == request.auth.uid
-          && incoming().createdAt == request.time;
-
-        allow update: if isVerifiedUser()
-          && isValidId(groupId)
-          && isValidId(messageId)
-          && isGroupMember(groupId)
-          && isValidGroupMessage(incoming(), groupId, messageId)
-          && incoming().id == existing().id
-          && incoming().groupId == existing().groupId
-          && incoming().authorUid == existing().authorUid
-          && incoming().createdAt == existing().createdAt
-          && (
-            (
-              existing().authorUid == request.auth.uid
-              && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'editedAt', 'reactions', 'reactionUsers'])
-            ) || (
-              incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'reactionUsers'])
-            )
-          );
-
-        allow delete: if isVerifiedUser()
-          && isValidId(groupId)
-          && isValidId(messageId)
-          && isGroupMember(groupId)
-          && (existing().authorUid == request.auth.uid || get(/databases/$(database)/documents/groupChats/$(groupId)).data.ownerUid == request.auth.uid);
-      }
-    }
-
-    // WebRTC Voice & Screen-Share Signaling Rooms (#14, #15)
-    match /rtcRooms/{roomId} {
-      allow get: if isSignedIn() && isValidId(roomId) && (resource == null || isRtcScopeAuthorized(existing()));
-      allow list: if false;
-
-      allow create: if isVerifiedUser()
-        && isValidId(roomId)
-        && isValidRtcRoom(incoming(), roomId)
-        && isRtcScopeAuthorized(incoming())
-        && incoming().createdBy == request.auth.uid
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-
-      allow update: if isVerifiedUser()
-        && isValidId(roomId)
-        && isValidRtcRoom(incoming(), roomId)
-        && isRtcScopeAuthorized(existing())
-        && incoming().roomId == existing().roomId
-        && incoming().roomType == existing().roomType
-        && incoming().createdBy == existing().createdBy
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt']);
-
-      allow delete: if false;
-
-      match /participants/{participantUid} {
-        allow get: if isSignedIn() && isValidId(roomId) && isValidId(participantUid) && isRtcRoomMember(roomId);
-        allow list: if isSignedIn() && isRtcRoomMember(roomId);
-
-        allow create, update: if isVerifiedUser()
-          && isValidId(roomId)
-          && isValidId(participantUid)
-          && participantUid == request.auth.uid
-          && isRtcRoomMember(roomId)
-          && isValidRtcParticipant(incoming(), roomId, participantUid)
-          && incoming().updatedAt == request.time;
-
-        allow delete: if isVerifiedUser()
-          && isValidId(roomId)
-          && isValidId(participantUid)
-          && participantUid == request.auth.uid;
-      }
-
-      match /signals/{signalId} {
-        allow get: if isSignedIn()
-          && isValidId(roomId)
-          && isValidId(signalId)
-          && isRtcRoomMember(roomId)
-          && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid);
-
-        allow list: if isSignedIn()
-          && isRtcRoomMember(roomId)
-          && (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid);
-
-        allow create: if isVerifiedUser()
-          && isValidId(roomId)
-          && isValidId(signalId)
-          && isRtcRoomMember(roomId)
-          && isValidRtcSignal(incoming(), roomId, signalId)
-          && incoming().createdAt == request.time;
+          && isValidId(callId)
+          && isValidId(candidateId)
+          && isValidDmCallCandidate(incoming(), callId, candidateId)
+          && incoming().createdAt == request.time
+          && get(/databases/$(database)/documents/dmCalls/$(callId)).data.participantUids == incoming().participantUids;
 
         allow update: if false;
 
-        allow delete: if isVerifiedUser()
-          && isValidId(roomId)
-          && isValidId(signalId)
-          && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid);
+        allow delete: if isVerifiedUser() && isValidId(callId) && isValidId(candidateId) && request.auth.uid in existing().participantUids;
       }
     }
 

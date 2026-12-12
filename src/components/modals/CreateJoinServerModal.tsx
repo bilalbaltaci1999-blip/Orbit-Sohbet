@@ -453,7 +453,7 @@ export function CreateJoinServerModal({
                   leftIcon={Link2}
                   value={inviteInput}
                   onChange={(e) => setInviteInput(e.target.value)}
-                  placeholder="https://orbit.chat/davet/TESTSQUAD"
+                  placeholder="https://orbitsohbet.com/davet/TESTSQUAD"
                 />
                 <p className="text-[11px] text-[var(--orb-text-muted)] leading-relaxed">
                   Örnek kodlar:{' '}

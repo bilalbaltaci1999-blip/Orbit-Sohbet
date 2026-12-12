@@ -1,17 +1,19 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import firebaseConfig from '../../firebase-applet-config.json';
 import {
   cleanFirebaseEnvValue,
   resolveFirebaseClientConfig,
   type FirebaseClientConfigInput,
 } from './firebaseConfig';
-import { orbitClientConfig } from './orbitConfig';
 
 export { cleanFirebaseEnvValue, resolveFirebaseClientConfig, type FirebaseClientConfigInput };
 
-const resolvedFirebaseConfig = orbitClientConfig.firebaseOptions;
-const resolvedDatabaseId = orbitClientConfig.databaseId;
+const env =
+  (import.meta as unknown as { env?: Record<string, string | undefined> }).env || {};
+const { firebaseOptions: resolvedFirebaseConfig, databaseId: resolvedDatabaseId } =
+  resolveFirebaseClientConfig(env, firebaseConfig);
 
 export const resolvedFirebaseProjectId = resolvedFirebaseConfig.projectId;
 export const resolvedFirebaseMessagingSenderId = resolvedFirebaseConfig.messagingSenderId;

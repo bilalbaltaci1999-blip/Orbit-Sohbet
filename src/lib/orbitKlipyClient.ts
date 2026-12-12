@@ -1,6 +1,4 @@
-import { buildOrbitApiUrl } from './apiBase';
 import { auth } from './firebase';
-import { resolveOrbitApiUrl } from './orbitApi';
 import type { KlipyGifSearchResponse } from './orbitKlipy';
 
 export interface KlipyFetchOptions {
@@ -43,7 +41,7 @@ async function requestKlipyProxy(
   }
 
   try {
-    const res = await fetch(buildOrbitApiUrl(url), {
+    const res = await fetch(url, {
       method: 'GET',
       headers,
       signal,
@@ -107,10 +105,7 @@ export async function fetchKlipyTrendingGifs(
   if (options.refresh) {
     params.set('refresh', '1');
   }
-  return requestKlipyProxy(
-    resolveOrbitApiUrl(`/api/gifs/trending?${params.toString()}`),
-    options.signal
-  );
+  return requestKlipyProxy(`/api/gifs/trending?${params.toString()}`, options.signal);
 }
 
 export async function fetchKlipySearchGifs(
@@ -124,8 +119,5 @@ export async function fetchKlipySearchGifs(
     page: String(page),
     per_page: String(perPage),
   });
-  return requestKlipyProxy(
-    resolveOrbitApiUrl(`/api/gifs/search?${params.toString()}`),
-    options.signal
-  );
+  return requestKlipyProxy(`/api/gifs/search?${params.toString()}`, options.signal);
 }

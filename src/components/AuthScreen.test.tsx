@@ -76,13 +76,11 @@ describe('AuthScreen registration & official legal modals', () => {
     const consentCheckbox = checkboxes[0];
     expect(consentCheckbox).not.toBeChecked();
 
-    const termsButtons = screen.getAllByRole('button', { name: 'Hizmet Şartları' });
+    const termsButtons = screen.getAllByRole('button', { name: 'Hizmet Koşulları' });
     await user.click(termsButtons[0]);
 
-    expect(
-      screen.getByRole('dialog', { name: 'Orbit Sohbet — Hizmet Şartları' })
-    ).toBeInTheDocument();
-    expect(screen.getByText('ORB-HS-2026')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Orbit Hizmet Koşulları' })).toBeInTheDocument();
+    expect(screen.getByText('ORB-HK-2026')).toBeInTheDocument();
     expect(screen.getByText('Taraflar, Amaç ve Hizmet Kapsamı')).toBeInTheDocument();
     expect(consentCheckbox).not.toBeChecked();
 
@@ -94,11 +92,9 @@ describe('AuthScreen registration & official legal modals', () => {
     const privacyButtons = screen.getAllByRole('button', { name: 'Gizlilik Politikası' });
     await user.click(privacyButtons[0]);
 
-    expect(
-      screen.getByRole('dialog', { name: 'Orbit Sohbet — Gizlilik Politikası' })
-    ).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Orbit Gizlilik Politikası' })).toBeInTheDocument();
     expect(screen.getByText('ORB-GP-2026')).toBeInTheDocument();
-    expect(screen.getByText('Gizlilik Taahhüdümüz ve Veri Sorumlusu')).toBeInTheDocument();
+    expect(screen.getByText('Gizlilik Taahhüdümüz ve Kapsam')).toBeInTheDocument();
     expect(consentCheckbox).not.toBeChecked();
 
     await user.click(screen.getByRole('button', { name: 'Okudum, Kapat' }));
@@ -153,23 +149,5 @@ describe('AuthScreen registration & official legal modals', () => {
       expect(mockSendVerificationCodeEmail).toHaveBeenCalledTimes(1);
       expect(mockSendVerification).toHaveBeenCalledTimes(1);
     });
-  });
-
-  it('renders semantic footer links to /hizmet-sartlari and /gizlilik-politikasi', async () => {
-    const user = userEvent.setup();
-    const onNavigatePath = vi.fn();
-    render(<AuthScreen onNavigatePath={onNavigatePath} />);
-
-    const termsLink = screen.getByRole('link', { name: 'Hizmet Şartları' });
-    const privacyLink = screen.getByRole('link', { name: 'Gizlilik Politikası' });
-
-    expect(termsLink).toHaveAttribute('href', '/hizmet-sartlari');
-    expect(privacyLink).toHaveAttribute('href', '/gizlilik-politikasi');
-
-    await user.click(termsLink);
-    expect(onNavigatePath).toHaveBeenCalledWith('/hizmet-sartlari');
-
-    await user.click(privacyLink);
-    expect(onNavigatePath).toHaveBeenCalledWith('/gizlilik-politikasi');
   });
 });

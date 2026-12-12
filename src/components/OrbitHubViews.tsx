@@ -9,7 +9,6 @@ import {
 import {
   AlertCircle,
   Award,
-  BadgeCheck,
   Check,
   CheckCircle2,
   Coins,
@@ -37,7 +36,12 @@ import {
   Input,
   Textarea,
 } from '../design-system';
+import { useOrbitSettings } from '../context/SettingsContext';
 import { db } from '../lib/firebase';
+import {
+  resolveUserOrbitBadges,
+  writeLocalBadgeProgress,
+} from '../lib/orbitBadges';
 import {
   deleteBetaFeedback,
   joinServerViaInvite,
@@ -57,7 +61,8 @@ import {
   ORBIT_LIMITS,
   validateFeedbackInput,
 } from '../lib/orbitValidation';
-import { OrbitAvatar, OrbitBetaEmblem } from './OrbitBrand';
+import { OrbitAvatar, OrbitBetaEmblem, OrbitVerifiedBadge } from './OrbitBrand';
+import { OrbitBadgePill } from './OrbitBadges';
 import { OrbitEmptyState, OrbitSearchEmptyState } from './OrbitStateViews';
 import { OrbitBetaBadgeModal } from './modals/OrbitBetaBadgeModal';
 
@@ -69,10 +74,10 @@ const SHOP_FRAMES = [
 ];
 
 const SHOP_BANNERS = [
-  { id: 'nebula', name: 'Derin Nebula', grad: 'from-indigo-600 via-violet-700 to-purple-900', price: 0 },
-  { id: 'azure', name: 'Okyanus Ufku', grad: 'from-sky-500 via-blue-600 to-indigo-800', price: 450 },
-  { id: 'aurora', name: 'Kuzey Işıkları', grad: 'from-emerald-500 via-teal-600 to-cyan-800', price: 700 },
-  { id: 'gold', name: 'Güneş Tutulması', grad: 'from-amber-400 via-orange-500 to-rose-700', price: 850 },
+  { id: 'nebula', name: 'Derin Nebula', grad: 'from-indigo-700 via-violet-700 to-slate-900', price: 0 },
+  { id: 'azure', name: 'Okyanus Ufku', grad: 'from-sky-500 via-blue-700 to-slate-900', price: 450 },
+  { id: 'aurora', name: 'Kuzey Işıkları', grad: 'from-emerald-600 via-teal-700 to-indigo-950', price: 700 },
+  { id: 'gold', name: 'Güneş Tutulması', grad: 'from-amber-500 via-orange-600 to-slate-900', price: 850 },
 ];
 
 const QUEST_LIST = [
@@ -97,6 +102,7 @@ export function OrbitHubViews({
   profile,
   joinedServerIds,
   onEnterServer,
+  onSelectMode,
   onOpenMobileMenu,
   onOpenCredits,
 }: {
@@ -104,17 +110,21 @@ export function OrbitHubViews({
   profile: UserPublicProfile;
   joinedServerIds: string[];
   onEnterServer: (serverId: string) => void;
+  onSelectMode?: (mode: 'quests' | 'shop' | 'wallet' | 'beta') => void;
   onOpenMobileMenu?: () => void;
   onOpenCredits?: () => void;
 }) {
+  const { settings, updateSettings } = useOrbitSettings();
   const [discoverServers, setDiscoverServers] = useState<OrbitServer[]>([]);
   const [discoverSearch, setDiscoverSearch] = useState('');
   const [claimedQuests, setClaimedQuests] = useState<string[]>(() => {
     try {
       const saved = window.localStorage.getItem(`orbit_claimed_quests_${profile.uid}`);
-      return saved ? (JSON.parse(saved) as string[]) : [];
+      const localList = saved ? (JSON.parse(saved) as string[]) : [];
+      const settingsList = settings.advanced.completedQuests || [];
+      return Array.from(new Set([...localList, ...settingsList]));
     } catch {
-      return [];
+      return settings.advanced.completedQuests || [];
     }
   });
   const [shopNotice, setShopNotice] = useState<string | null>(null);
@@ -135,11 +145,13 @@ export function OrbitHubViews({
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(`orbit_claimed_quests_${profile.uid}`);
-      setClaimedQuests(saved ? (JSON.parse(saved) as string[]) : []);
+      const localList = saved ? (JSON.parse(saved) as string[]) : [];
+      const settingsList = settings.advanced.completedQuests || [];
+      setClaimedQuests(Array.from(new Set([...localList, ...settingsList])));
     } catch {
-      setClaimedQuests([]);
+      setClaimedQuests(settings.advanced.completedQuests || []);
     }
-  }, [profile.uid]);
+  }, [profile.uid, settings.advanced.completedQuests]);
 
   useEffect(() => {
     if (mode !== 'discover') return;
@@ -147,14 +159,7 @@ export function OrbitHubViews({
     const unsub = onSnapshot(
       q,
       (snap) => {
-        const seen = new Set<string>();
-        const list: OrbitServer[] = [];
-        for (const d of snap.docs) {
-          if (seen.has(d.id)) continue;
-          seen.add(d.id);
-          list.push({ ...(d.data() as OrbitServer), id: d.id });
-        }
-        setDiscoverServers(list);
+        setDiscoverServers(snap.docs.map((d) => d.data() as OrbitServer));
       },
       (err) => {
         console.error('Discover servers listener error:', err);
@@ -176,13 +181,10 @@ export function OrbitHubViews({
     const unsub = onSnapshot(
       q,
       (snap) => {
-        const seen = new Set<string>();
-        const list: BetaFeedbackItem[] = [];
-        for (const d of snap.docs) {
-          if (seen.has(d.id)) continue;
-          seen.add(d.id);
-          list.push({ ...(d.data() as Omit<BetaFeedbackItem, 'id'>), id: d.id });
-        }
+        const list = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<BetaFeedbackItem, 'id'>),
+        }));
         list.sort((a, b) => (b.createdAt?.toMillis() || 0) - (a.createdAt?.toMillis() || 0));
         setMyFeedback(list);
       },
@@ -255,13 +257,21 @@ export function OrbitHubViews({
       await updateUserEconomyOrCosmetic(profile.uid, {
         orbsBalance: currentOrbs + reward,
       });
-      const next = [...claimedQuests, questId];
+      const next = Array.from(new Set([...claimedQuests, questId]));
       setClaimedQuests(next);
-      try {
-        window.localStorage.setItem(`orbit_claimed_quests_${profile.uid}`, JSON.stringify(next));
-      } catch {
-        // ignore storage quota errors
-      }
+      writeLocalBadgeProgress(profile.uid, { completedQuests: next });
+      void updateSettings((prev) => ({
+        ...prev,
+        advanced: {
+          ...prev.advanced,
+          completedQuests: Array.from(
+            new Set([...(prev.advanced.completedQuests || []), ...next])
+          ),
+        },
+      }));
+      setShopNotice(
+        `+${reward} ORBS kazanıldı! Animasyonlu "Görev Tamamlandı" Orbit rozetin profilinde aktif edildi.`
+      );
     } catch {
       setShopNotice('Görev ödülü alınamadı. Lütfen tekrar dene.');
     }
@@ -339,7 +349,39 @@ export function OrbitHubViews({
         </Badge>
       </header>
 
-      <div className="flex-1 overflow-y-auto orbit-scroll p-5 sm:p-8">
+      {mode !== 'discover' && onSelectMode && (
+        <div className="px-4 sm:px-8 pt-3 pb-1 border-b border-[var(--orb-divider)] bg-[var(--orb-bg-sidebar)]/50 shrink-0">
+          <div className="max-w-4xl mx-auto flex items-center gap-1.5 overflow-x-auto orbit-scroll pb-2">
+            {(
+              [
+                { id: 'quests' as const, label: 'Görevler', icon: Target },
+                { id: 'shop' as const, label: 'Mağaza', icon: ShoppingBag },
+                { id: 'wallet' as const, label: 'ORBS Cüzdanı', icon: Wallet },
+                { id: 'beta' as const, label: 'Beta Merkezi', icon: Trophy },
+              ]
+            ).map((tab) => {
+              const active = mode === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => onSelectMode(tab.id)}
+                  className={`min-h-[34px] px-3 py-1.5 rounded-[var(--orb-radius-md)] inline-flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[var(--orb-accent)] text-[var(--orb-text-on-accent)] shadow-[var(--orb-shadow-1)]'
+                      : 'bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)]'
+                  }`}
+                >
+                  <Icon icon={tab.icon} size="xs" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <div className="flex-1 overflow-y-auto orbit-scroll p-5 sm:p-8 pb-24 lg:pb-8">
         <div className="max-w-4xl mx-auto space-y-6">
           {mode === 'discover' && (() => {
             const q = discoverSearch.trim().toLowerCase();
@@ -442,8 +484,11 @@ export function OrbitHubViews({
                                 </div>
                                 <div className="min-w-0 pb-0.5">
                                   <h3 className="text-base font-bold text-[var(--orb-text-primary)] truncate inline-flex items-center gap-1.5 max-w-full">
-                                    {srv.isVerified && (
-                                      <Icon icon={BadgeCheck} size="sm" tone="accent" className="shrink-0" />
+                                    {(srv.isVerified || srv.id === 'orbit-resmi') && (
+                                      <OrbitVerifiedBadge
+                                        variant={srv.id === 'orbit-resmi' ? 'official' : 'partner'}
+                                        size="sm"
+                                      />
                                     )}
                                     <span className="truncate">{srv.name}</span>
                                   </h3>
@@ -504,14 +549,26 @@ export function OrbitHubViews({
 
           {mode === 'quests' && (
             <>
-              <div className="space-y-1">
-                <h2 className="text-xl font-bold text-[var(--orb-text-primary)]">
-                  Görevler ve ORBS Ödülleri
-                </h2>
-                <p className="text-sm text-[var(--orb-text-muted)]">
-                  Beta görevlerini tamamlayarak mağazada profil görünümü açmak için ORBS kazan.
-                </p>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <h2 className="text-xl font-bold text-[var(--orb-text-primary)]">
+                    Görevler ve ORBS Ödülleri
+                  </h2>
+                  <p className="text-sm text-[var(--orb-text-muted)]">
+                    Orbit görevlerini tamamlayarak ORBS kazan ve özel Görev Tamamlandı rozetini aç.
+                  </p>
+                </div>
+                <OrbitBadgePill
+                  badgeId="quest_completed"
+                  onClick={() => setBetaBadgeModalOpen(true)}
+                />
               </div>
+
+              {shopNotice && (
+                <div className="rounded-[var(--orb-radius-md)] border border-[var(--orb-border-subtle)] bg-[var(--orb-success-soft)] p-3 text-xs text-[var(--orb-success-text)]">
+                  {shopNotice}
+                </div>
+              )}
 
               <Card padding="none" surface="surface" className="divide-y divide-[var(--orb-divider)] overflow-hidden">
                 {QUEST_LIST.map((q) => {
@@ -879,6 +936,12 @@ export function OrbitHubViews({
         open={betaBadgeModalOpen}
         cohort={profile.betaCohort || 'open_beta'}
         holderName={profile.displayName}
+        initialBadgeId={mode === 'quests' ? 'quest_completed' : undefined}
+        earnedBadgeIds={resolveUserOrbitBadges({
+          profile,
+          settings,
+        })}
+        onNavigateToQuests={() => onSelectMode?.('quests')}
         onClose={() => setBetaBadgeModalOpen(false)}
       />
     </div>

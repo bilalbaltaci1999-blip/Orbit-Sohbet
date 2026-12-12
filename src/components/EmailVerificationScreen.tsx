@@ -1,32 +1,27 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { sendEmailVerification } from 'firebase/auth';
 import {
   AlertCircle,
-  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  KeyRound,
   LogOut,
-  MailCheck,
   RefreshCw,
   Send,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useAuth } from '../context/AuthContext';
-import { Button, Card, Icon } from '../design-system';
+import { Button, Card, Icon, Input } from '../design-system';
 import { sendVerificationCodeEmail, verifyEmailCode } from '../lib/orbitSmtp';
 import { validateSixDigitVerificationCode } from '../lib/orbitSmtpTemplates';
 import { translateFirebaseAuthError } from '../lib/orbitValidation';
-import authLoungeBackdropImg from '../assets/images/auth_lounge_backdrop_1796933244319.jpg';
-import { OrbitWordmark } from './OrbitBrand';
-
-const EASE_OUT = [0.16, 1, 0.3, 1] as const;
+import { OrbitalGeometryRings, OrbitWordmark } from './OrbitBrand';
+import { OrbitFoxMascot } from './OrbitFoxMascot';
 
 export function EmailVerificationScreen() {
   const { user, refreshAuthUser, logout, verificationNotice, setVerificationNotice } = useAuth();
   const [code, setCode] = useState('');
-  const [otpFocused, setOtpFocused] = useState(false);
-  const otpInputRef = useRef<HTMLInputElement | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [checkingLink, setCheckingLink] = useState(false);
   const [resendingCode, setResendingCode] = useState(false);
@@ -59,6 +54,7 @@ export function EmailVerificationScreen() {
     return () => window.clearInterval(timer);
   }, [cooldown]);
 
+  // Send an initial 6-digit code once if a returning unverified user opens this screen directly
   useEffect(() => {
     if (!user || user.emailVerified || verificationNotice) return;
     const storageKey = `orbit_otp_autosent_${user.uid}`;
@@ -91,7 +87,7 @@ export function EmailVerificationScreen() {
           .catch(() => {
             setFeedback({
               type: 'info',
-              text: 'Aşağıdaki "Doğrulama Bağlantısı Gönder" butonunu kullanarak hesabını doğrulayabilirsin.',
+              text: 'Aşağıdaki "Firebase Doğrulama Bağlantısı Gönder" butonunu kullanarak hesabını doğrulayabilirsin.',
             });
           });
       } else if (res.code === 'send_failed') {
@@ -215,7 +211,7 @@ export function EmailVerificationScreen() {
       await sendEmailVerification(user);
       setFeedback({
         type: 'info',
-        text: 'Doğrulama bağlantısı gönderildi. E-postadaki bağlantıya tıkladıktan sonra kontrol edin.',
+        text: 'Firebase doğrulama bağlantısı gönderildi. E-postadaki bağlantıya tıkladıktan sonra kontrol edin.',
       });
     } catch (err) {
       const translated = translateFirebaseAuthError(err);
@@ -233,7 +229,7 @@ export function EmailVerificationScreen() {
       if (refreshed && !refreshed.emailVerified) {
         setFeedback({
           type: 'info',
-          text: 'E-posta adresiniz henüz doğrulanmamış görünüyor. Kodu girebilir veya bağlantıya tıkladıktan sonra tekrar deneyebilirsiniz.',
+          text: 'E-posta adresiniz henüz doğrulanmamış görünüyor. 6 haneli kodu girebilir veya bağlantıya tıkladıktan sonra tekrar kontrol edebilirsiniz.',
         });
       }
     } catch (err) {
@@ -244,60 +240,42 @@ export function EmailVerificationScreen() {
     }
   };
 
-  const digits = Array.from({ length: 6 }, (_, i) => code[i] || '');
-  const activeSlot = Math.min(code.length, 5);
-
   return (
-    <div className="relative min-h-screen overflow-x-hidden bg-[var(--orb-bg-primary)] text-[var(--orb-text-primary)] flex flex-col items-center justify-center px-4 py-8 sm:p-6">
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
-        <img
-          src={authLoungeBackdropImg}
-          alt=""
-          referrerPolicy="no-referrer"
-          className="w-full h-full object-cover object-center opacity-50 scale-[1.02]"
-        />
-        <div className="absolute inset-0 bg-[linear-gradient(180deg,color-mix(in_srgb,var(--orb-bg-primary)_68%,transparent)_0%,color-mix(in_srgb,var(--orb-bg-primary)_52%,transparent)_45%,var(--orb-bg-primary)_100%)]" />
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_75%_65%_at_50%_45%,transparent_15%,color-mix(in_srgb,var(--orb-bg-primary)_86%,transparent)_82%)]" />
-        <div className="absolute inset-x-0 top-0 h-[360px] bg-[radial-gradient(ellipse_60%_50%_at_50%_0%,var(--orb-accent-soft)_0%,transparent_75%)] opacity-60" />
-      </div>
+    <div className="min-h-screen bg-[var(--orb-bg-primary)] text-[var(--orb-text-primary)] flex flex-col justify-between p-6 sm:p-10 relative overflow-hidden">
+      <OrbitalGeometryRings className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[720px] h-[720px] opacity-40" />
 
-      <main className="relative z-10 w-full max-w-[456px] mx-auto">
+      <header className="max-w-5xl w-full mx-auto flex items-center justify-between relative z-10">
+        <OrbitWordmark />
+        <Button variant="secondary" size="sm" leftIcon={LogOut} onClick={() => void logout()}>
+          Çıkış Yap
+        </Button>
+      </header>
+
+      <main className="max-w-md w-full mx-auto my-auto relative z-10">
         <motion.div
-          initial={{ opacity: 0, y: 10 }}
+          initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2, ease: EASE_OUT }}
+          transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
         >
-          <Card
-            elevation={3}
-            padding="lg"
-            surface="surface"
-            className="p-5 sm:p-8 space-y-5 bg-[var(--orb-bg-surface)]/92 backdrop-blur-xl border border-[var(--orb-border-subtle)] shadow-[var(--orb-shadow-4)]"
-          >
-            <div className="flex items-center justify-between gap-3 pb-1">
-              <OrbitWordmark />
-              <Button
-                variant="ghost"
-                size="sm"
-                leftIcon={LogOut}
-                onClick={() => void logout()}
-                className="whitespace-nowrap shrink-0"
-              >
-                Çıkış Yap
-              </Button>
-            </div>
-            <div className="space-y-1.5 text-center">
-              <div className="w-11 h-11 mx-auto mb-2 rounded-[var(--orb-radius-lg)] bg-[var(--orb-accent-soft)] border border-[var(--orb-border-subtle)] flex items-center justify-center">
-                <Icon icon={MailCheck} size="md" tone="accent" />
+          <Card elevation={3} padding="lg" surface="surface" className="sm:p-8 space-y-5">
+            <div className="flex items-center gap-3.5">
+              <div className="p-2 rounded-[var(--orb-radius-xl)] bg-[var(--orb-accent-soft)] border border-[var(--orb-border-subtle)] shrink-0">
+                <OrbitFoxMascot
+                  pose={feedback?.type === 'info' ? 'happy' : 'curious'}
+                  size="sm"
+                />
               </div>
-              <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--orb-text-primary)] text-balance">
-                E-postanı doğrula
-              </h1>
-              <p className="text-xs sm:text-sm text-[var(--orb-text-muted)] leading-relaxed">
-                <span className="font-semibold text-[var(--orb-text-primary)] break-all">
-                  {user?.email}
-                </span>{' '}
-                adresine gönderilen 6 haneli kodu gir.
-              </p>
+              <div className="space-y-0.5 min-w-0">
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--orb-text-primary)]">
+                  E-posta adresini doğrula
+                </h1>
+                <p className="text-xs sm:text-sm text-[var(--orb-text-muted)] leading-relaxed">
+                  <span className="font-medium text-[var(--orb-text-primary)] break-all">
+                    {user?.email}
+                  </span>{' '}
+                  adresine gelen 6 haneli kodu gir.
+                </p>
+              </div>
             </div>
 
             <AnimatePresence>
@@ -306,7 +284,7 @@ export function EmailVerificationScreen() {
                   initial={{ opacity: 0, y: -4 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -4 }}
-                  transition={{ duration: 0.16, ease: EASE_OUT }}
+                  transition={{ duration: 0.16 }}
                   role="status"
                   className={`rounded-[var(--orb-radius-lg)] border border-[var(--orb-border-subtle)] p-3.5 text-xs sm:text-sm flex items-start gap-2.5 ${
                     feedback.type === 'error'
@@ -325,136 +303,63 @@ export function EmailVerificationScreen() {
               )}
             </AnimatePresence>
 
-            <form onSubmit={handleVerifyCode} className="space-y-4" noValidate>
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <label
-                    htmlFor="email-otp-code"
-                    className="block text-xs font-semibold text-[var(--orb-text-muted)]"
-                  >
-                    6 Haneli Doğrulama Kodu
-                  </label>
-                  <span className="font-mono text-xs text-[var(--orb-text-muted)] tabular-nums">
-                    {code.length}/6
-                  </span>
-                </div>
+            <form onSubmit={handleVerifyCode} className="space-y-3" noValidate>
+              <Input
+                id="email-otp-code"
+                label="6 Haneli Doğrulama Kodu"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                leftIcon={KeyRound}
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="••••••"
+                className="font-mono text-center text-lg tracking-[0.35em] font-bold"
+              />
 
-                <div
-                  onClick={() => otpInputRef.current?.focus()}
-                  className="relative cursor-text select-none"
-                >
-                  <input
-                    ref={otpInputRef}
-                    id="email-otp-code"
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    maxLength={6}
-                    aria-label="6 Haneli Doğrulama Kodu"
-                    value={code}
-                    onFocus={() => setOtpFocused(true)}
-                    onBlur={() => setOtpFocused(false)}
-                    onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    className="absolute inset-0 w-full h-full opacity-0 cursor-text z-10"
-                  />
+              <Button
+                type="submit"
+                variant="primary"
+                size="lg"
+                fullWidth
+                loading={verifying}
+                disabled={verifying || code.trim().length !== 6}
+              >
+                {verifying ? 'Doğrulanıyor...' : 'Kodu Doğrula ve Devam Et'}
+              </Button>
 
-                  <div className="grid grid-cols-7 items-center gap-1.5 sm:gap-2">
-                    {digits.slice(0, 3).map((digit, idx) => {
-                      const isCurrent = otpFocused && activeSlot === idx;
-                      return (
-                        <div
-                          key={idx}
-                          className={`h-12 sm:h-14 rounded-[var(--orb-radius-lg)] border flex items-center justify-center font-mono text-lg sm:text-xl font-bold tabular-nums transition-all ${
-                            isCurrent
-                              ? 'border-[var(--orb-focus-ring)] bg-[var(--orb-bg-elevated)] ring-2 ring-[var(--orb-accent-soft)] text-[var(--orb-text-primary)]'
-                              : digit
-                                ? 'border-[var(--orb-accent)]/60 bg-[var(--orb-bg-dock)] text-[var(--orb-text-primary)]'
-                                : 'border-[var(--orb-border-strong)] bg-[var(--orb-bg-input)] text-[var(--orb-text-subtle)]'
-                          }`}
-                        >
-                          {digit || (isCurrent ? '|' : '·')}
-                        </div>
-                      );
-                    })}
-
-                    <div
-                      aria-hidden="true"
-                      className="flex items-center justify-center text-[var(--orb-text-subtle)] font-mono text-base font-bold"
-                    >
-                      —
-                    </div>
-
-                    {digits.slice(3, 6).map((digit, offset) => {
-                      const idx = offset + 3;
-                      const isCurrent = otpFocused && activeSlot === idx;
-                      return (
-                        <div
-                          key={idx}
-                          className={`h-12 sm:h-14 rounded-[var(--orb-radius-lg)] border flex items-center justify-center font-mono text-lg sm:text-xl font-bold tabular-nums transition-all ${
-                            isCurrent
-                              ? 'border-[var(--orb-focus-ring)] bg-[var(--orb-bg-elevated)] ring-2 ring-[var(--orb-accent-soft)] text-[var(--orb-text-primary)]'
-                              : digit
-                                ? 'border-[var(--orb-accent)]/60 bg-[var(--orb-bg-dock)] text-[var(--orb-text-primary)]'
-                                : 'border-[var(--orb-border-strong)] bg-[var(--orb-bg-input)] text-[var(--orb-text-subtle)]'
-                          }`}
-                        >
-                          {digit || (isCurrent ? '|' : '·')}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-2.5">
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="lg"
-                  fullWidth
-                  leftIcon={code.trim().length === 6 ? Check : undefined}
-                  loading={verifying}
-                  disabled={verifying || code.trim().length !== 6}
-                >
-                  {verifying ? 'Doğrulanıyor...' : 'Doğrula ve Giriş Yap'}
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="lg"
-                  fullWidth
-                  leftIcon={Send}
-                  disabled={resendingCode || cooldown > 0}
-                  loading={resendingCode}
-                  onClick={handleResendCode}
-                  className="tabular-nums"
-                >
-                  {cooldown > 0
-                    ? `Yeni Kod Gönder (${cooldown} sn)`
-                    : resendingCode
-                      ? 'Kod Gönderiliyor...'
-                      : 'Yeni Kod Gönder'}
-                </Button>
-              </div>
+              <Button
+                type="button"
+                variant="secondary"
+                size="lg"
+                fullWidth
+                leftIcon={Send}
+                disabled={resendingCode || cooldown > 0}
+                loading={resendingCode}
+                onClick={handleResendCode}
+                className="tabular-nums"
+              >
+                {cooldown > 0
+                  ? `Yeni Kod Gönder (${cooldown} sn)`
+                  : resendingCode
+                    ? 'Kod Gönderiliyor...'
+                    : 'Yeni 6 Haneli Kod Gönder'}
+              </Button>
             </form>
 
-            <div className="pt-2 border-t border-[var(--orb-divider)] space-y-2">
+            <div className="pt-2 border-t border-[var(--orb-divider)] space-y-2.5">
               <button
                 type="button"
                 onClick={() => setShowLinkFallback((v) => !v)}
-                className="w-full min-h-[44px] py-1.5 flex items-center justify-between gap-2 text-left text-xs font-medium text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)] cursor-pointer"
+                className="w-full flex items-center justify-between text-xs font-medium text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)] cursor-pointer"
               >
-                <span>Doğrulama bağlantısı ile onayla</span>
-                <Icon
-                  icon={showLinkFallback ? ChevronUp : ChevronDown}
-                  size="xs"
-                  className="shrink-0"
-                />
+                <span>Kod gelmediyse veya bağlantı kullanmak istiyorsan</span>
+                <Icon icon={showLinkFallback ? ChevronUp : ChevronDown} size="xs" />
               </button>
 
               {showLinkFallback && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="space-y-2 pt-1">
                   <Button
                     type="button"
                     variant="secondary"
@@ -463,7 +368,7 @@ export function EmailVerificationScreen() {
                     loading={sendingLink}
                     onClick={handleSendFirebaseLink}
                   >
-                    {sendingLink ? 'Gönderiliyor...' : 'Bağlantı Gönder'}
+                    {sendingLink ? 'Bağlantı gönderiliyor...' : 'Firebase Doğrulama Bağlantısı Gönder'}
                   </Button>
                   <Button
                     type="button"
@@ -474,7 +379,7 @@ export function EmailVerificationScreen() {
                     leftIcon={RefreshCw}
                     onClick={handleCheckFirebaseLink}
                   >
-                    {checkingLink ? 'Kontrol ediliyor...' : 'Bağlantıyı Kontrol Et'}
+                    {checkingLink ? 'Kontrol ediliyor...' : 'Bağlantıya Tıkladım, Kontrol Et'}
                   </Button>
                 </div>
               )}
@@ -482,6 +387,8 @@ export function EmailVerificationScreen() {
           </Card>
         </motion.div>
       </main>
+
+      <div className="h-6" aria-hidden="true" />
     </div>
   );
 }

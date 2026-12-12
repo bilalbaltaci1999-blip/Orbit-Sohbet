@@ -26,6 +26,7 @@ export function useVoiceAudio({
 }: UseVoiceAudioOptions) {
   const [inputDevices, setInputDevices] = useState<VoiceDeviceOption[]>([]);
   const [outputDevices, setOutputDevices] = useState<VoiceDeviceOption[]>([]);
+  const [videoDevices, setVideoDevices] = useState<VoiceDeviceOption[]>([]);
   const [micLevel, setMicLevel] = useState(0);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
@@ -39,6 +40,7 @@ export function useVoiceAudio({
       const list = await navigator.mediaDevices.enumerateDevices();
       const inputs: VoiceDeviceOption[] = [];
       const outputs: VoiceDeviceOption[] = [];
+      const videos: VoiceDeviceOption[] = [];
 
       list.forEach((d) => {
         if (d.kind === 'audioinput') {
@@ -51,10 +53,16 @@ export function useVoiceAudio({
             deviceId: d.deviceId,
             label: d.label || `Hoparlör / Kulaklık ${outputs.length + 1}`,
           });
+        } else if (d.kind === 'videoinput') {
+          videos.push({
+            deviceId: d.deviceId,
+            label: d.label || `Kamera ${videos.length + 1}`,
+          });
         }
       });
       setInputDevices(inputs);
       setOutputDevices(outputs);
+      setVideoDevices(videos);
     } catch {
       // ignore enumeration errors on restricted browsers
     }
@@ -193,6 +201,7 @@ export function useVoiceAudio({
     isSpeaking,
     inputDevices,
     outputDevices,
+    videoDevices,
     micError,
     refreshDevices,
   };

@@ -1,6 +1,8 @@
-export type OrbitVoiceCueType =
-  | 'join'
-  | 'leave'
+export type OrbitVoiceSoundTheme = 'orbit' | 'soft' | 'classic';
+
+export type OrbitVoiceSoundCue =
+  | 'voice_join'
+  | 'voice_leave'
   | 'peer_join'
   | 'peer_leave'
   | 'mute'
@@ -8,156 +10,229 @@ export type OrbitVoiceCueType =
   | 'deafen'
   | 'undeafen';
 
-export interface VoiceCuePlayOptions {
-  enabled?: boolean;
-  outputVolume?: number;
-  deafened?: boolean;
+export interface VoiceSoundThemeOption {
+  value: OrbitVoiceSoundTheme;
+  label: string;
+  description: string;
 }
 
-interface CueNote {
+export const VOICE_SOUND_THEMES: VoiceSoundThemeOption[] = [
+  {
+    value: 'orbit',
+    label: 'Orbit Kozmik',
+    description: 'Parlak yükselen katılma akoru ve sıcak inen ayrılma tınısı',
+  },
+  {
+    value: 'soft',
+    label: 'Yumuşak Kristal',
+    description: 'Düşük parlaklıklı, sakin ve kulağı yormayan cam tınıları',
+  },
+  {
+    value: 'classic',
+    label: 'Klasik Stüdyo',
+    description: 'Net çift tonlu stüdyo sinyalleri',
+  },
+];
+
+interface SynthNote {
   freq: number;
-  endFreq?: number;
   offset: number;
   dur: number;
-  type: OscillatorType;
-  peakGain: number;
-}
-
-const VOICE_CUE_SEQUENCES: Record<OrbitVoiceCueType, readonly CueNote[]> = {
-  // Warm ascending Orbit join chime (E5 -> A5 -> C#6)
-  join: [
-    { freq: 659.25, offset: 0, dur: 0.11, type: 'triangle', peakGain: 0.11 },
-    { freq: 880.0, offset: 0.085, dur: 0.13, type: 'triangle', peakGain: 0.12 },
-    { freq: 1108.73, offset: 0.17, dur: 0.18, type: 'sine', peakGain: 0.1 },
-  ],
-  // Soft descending Orbit leave chime (A4 -> E4)
-  leave: [
-    { freq: 493.88, offset: 0, dur: 0.11, type: 'triangle', peakGain: 0.1 },
-    { freq: 329.63, offset: 0.095, dur: 0.2, type: 'sine', peakGain: 0.11 },
-  ],
-  // Subtle upward pop when a peer joins the room
-  peer_join: [
-    { freq: 698.46, offset: 0, dur: 0.075, type: 'sine', peakGain: 0.075 },
-    { freq: 987.77, offset: 0.065, dur: 0.12, type: 'sine', peakGain: 0.085 },
-  ],
-  // Subtle downward pop when a peer leaves the room
-  peer_leave: [
-    { freq: 783.99, offset: 0, dur: 0.075, type: 'sine', peakGain: 0.075 },
-    { freq: 523.25, offset: 0.065, dur: 0.13, type: 'sine', peakGain: 0.08 },
-  ],
-  mute: [
-    { freq: 440, endFreq: 310, offset: 0, dur: 0.085, type: 'sine', peakGain: 0.08 },
-  ],
-  unmute: [
-    { freq: 330, endFreq: 520, offset: 0, dur: 0.09, type: 'sine', peakGain: 0.085 },
-  ],
-  deafen: [
-    { freq: 523.25, offset: 0, dur: 0.065, type: 'triangle', peakGain: 0.08 },
-    { freq: 349.23, offset: 0.06, dur: 0.11, type: 'sine', peakGain: 0.09 },
-  ],
-  undeafen: [
-    { freq: 349.23, offset: 0, dur: 0.065, type: 'sine', peakGain: 0.08 },
-    { freq: 587.33, offset: 0.06, dur: 0.12, type: 'triangle', peakGain: 0.09 },
-  ],
-};
-
-export function shouldPlayOrbitVoiceCue(
-  cue: OrbitVoiceCueType,
-  options?: VoiceCuePlayOptions
-): boolean {
-  if (options?.enabled === false) return false;
-  // When deafened, suppress incoming room peer events, but still confirm user's own actions (leave/undeafen/etc.)
-  if (options?.deafened && (cue === 'peer_join' || cue === 'peer_leave')) {
-    return false;
-  }
-  const volume = options?.outputVolume ?? 72;
-  if (Number.isFinite(volume) && volume <= 0) return false;
-  return true;
-}
-
-export function diffVoiceRoomPeers(
-  prevPeerUids: ReadonlySet<string>,
-  nextParticipantUids: readonly string[],
-  selfUid: string
-): {
-  nextPeerUids: Set<string>;
-  joinedUids: string[];
-  leftUids: string[];
-} {
-  const nextPeerUids = new Set<string>();
-  for (const uid of nextParticipantUids) {
-    if (uid && uid !== selfUid) {
-      nextPeerUids.add(uid);
-    }
-  }
-  const joinedUids: string[] = [];
-  const leftUids: string[] = [];
-
-  for (const uid of nextPeerUids) {
-    if (!prevPeerUids.has(uid)) {
-      joinedUids.push(uid);
-    }
-  }
-  for (const uid of prevPeerUids) {
-    if (!nextPeerUids.has(uid)) {
-      leftUids.push(uid);
-    }
-  }
-
-  return { nextPeerUids, joinedUids, leftUids };
+  gain: number;
+  wave?: OscillatorType;
+  harmonicFreq?: number;
+  harmonicGain?: number;
 }
 
 let cachedVoiceAudioCtx: AudioContext | null = null;
 
-export function playOrbitVoiceCue(
-  cue: OrbitVoiceCueType,
-  options?: VoiceCuePlayOptions
-): boolean {
-  if (!shouldPlayOrbitVoiceCue(cue, options)) return false;
-  if (typeof window === 'undefined') return false;
-
+function getSharedAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
   try {
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return false;
-
+    if (!AudioCtx) return null;
     if (!cachedVoiceAudioCtx || cachedVoiceAudioCtx.state === 'closed') {
       cachedVoiceAudioCtx = new AudioCtx();
     }
-    const ctx = cachedVoiceAudioCtx;
-    if (ctx.state === 'suspended') {
-      void ctx.resume().catch(() => undefined);
+    if (cachedVoiceAudioCtx.state === 'suspended') {
+      void cachedVoiceAudioCtx.resume().catch(() => undefined);
     }
+    return cachedVoiceAudioCtx;
+  } catch {
+    return null;
+  }
+}
 
-    const volPct = Math.max(0, Math.min(100, options?.outputVolume ?? 72));
-    const volumeScale = Math.max(0.25, volPct / 100);
-    const now = ctx.currentTime;
-    const notes = VOICE_CUE_SEQUENCES[cue];
+export function getVoiceCueNotes(
+  cue: OrbitVoiceSoundCue,
+  theme: OrbitVoiceSoundTheme = 'orbit'
+): SynthNote[] {
+  if (cue === 'voice_join') {
+    if (theme === 'soft') {
+      return [
+        { freq: 440, offset: 0, dur: 0.14, gain: 0.14, wave: 'sine' },
+        { freq: 554.37, offset: 0.075, dur: 0.16, gain: 0.16, wave: 'sine' },
+        { freq: 659.25, offset: 0.15, dur: 0.24, gain: 0.18, wave: 'sine', harmonicFreq: 1318.5, harmonicGain: 0.04 },
+      ];
+    }
+    if (theme === 'classic') {
+      return [
+        { freq: 523.25, offset: 0, dur: 0.1, gain: 0.16, wave: 'triangle' },
+        { freq: 783.99, offset: 0.09, dur: 0.2, gain: 0.2, wave: 'triangle' },
+      ];
+    }
+    // 'orbit' cosmic ascending major-9th chime
+    return [
+      { freq: 523.25, offset: 0, dur: 0.13, gain: 0.15, wave: 'sine', harmonicFreq: 1046.5, harmonicGain: 0.04 },
+      { freq: 659.25, offset: 0.068, dur: 0.14, gain: 0.17, wave: 'sine', harmonicFreq: 1318.5, harmonicGain: 0.045 },
+      { freq: 783.99, offset: 0.136, dur: 0.18, gain: 0.19, wave: 'triangle', harmonicFreq: 1567.98, harmonicGain: 0.05 },
+      { freq: 1174.66, offset: 0.205, dur: 0.26, gain: 0.15, wave: 'sine' },
+    ];
+  }
+
+  if (cue === 'voice_leave') {
+    if (theme === 'soft') {
+      return [
+        { freq: 587.33, offset: 0, dur: 0.13, gain: 0.15, wave: 'sine' },
+        { freq: 440, offset: 0.085, dur: 0.16, gain: 0.14, wave: 'sine' },
+        { freq: 329.63, offset: 0.17, dur: 0.24, gain: 0.12, wave: 'sine' },
+      ];
+    }
+    if (theme === 'classic') {
+      return [
+        { freq: 659.25, offset: 0, dur: 0.1, gain: 0.16, wave: 'triangle' },
+        { freq: 392.0, offset: 0.09, dur: 0.21, gain: 0.16, wave: 'triangle' },
+      ];
+    }
+    // 'orbit' warm descending resolution
+    return [
+      { freq: 783.99, offset: 0, dur: 0.12, gain: 0.16, wave: 'triangle' },
+      { freq: 587.33, offset: 0.075, dur: 0.14, gain: 0.15, wave: 'sine' },
+      { freq: 392.0, offset: 0.15, dur: 0.24, gain: 0.14, wave: 'sine', harmonicFreq: 196.0, harmonicGain: 0.04 },
+    ];
+  }
+
+  if (cue === 'peer_join') {
+    return [
+      { freq: 587.33, offset: 0, dur: 0.09, gain: 0.09, wave: 'sine' },
+      { freq: 880.0, offset: 0.065, dur: 0.14, gain: 0.1, wave: 'sine' },
+    ];
+  }
+
+  if (cue === 'peer_leave') {
+    return [
+      { freq: 698.46, offset: 0, dur: 0.09, gain: 0.085, wave: 'sine' },
+      { freq: 466.16, offset: 0.07, dur: 0.14, gain: 0.08, wave: 'sine' },
+    ];
+  }
+
+  if (cue === 'mute') {
+    return [
+      { freq: 440, offset: 0, dur: 0.065, gain: 0.11, wave: 'sine' },
+      { freq: 329.63, offset: 0.045, dur: 0.08, gain: 0.09, wave: 'sine' },
+    ];
+  }
+
+  if (cue === 'unmute') {
+    return [
+      { freq: 392.0, offset: 0, dur: 0.06, gain: 0.1, wave: 'sine' },
+      { freq: 523.25, offset: 0.045, dur: 0.09, gain: 0.11, wave: 'sine' },
+    ];
+  }
+
+  if (cue === 'deafen') {
+    return [
+      { freq: 349.23, offset: 0, dur: 0.075, gain: 0.11, wave: 'triangle' },
+      { freq: 246.94, offset: 0.055, dur: 0.1, gain: 0.1, wave: 'sine' },
+    ];
+  }
+
+  // 'undeafen'
+  return [
+    { freq: 392.0, offset: 0, dur: 0.07, gain: 0.1, wave: 'sine' },
+    { freq: 587.33, offset: 0.05, dur: 0.11, gain: 0.12, wave: 'triangle' },
+  ];
+}
+
+export function playOrbitVoiceSound(
+  cue: OrbitVoiceSoundCue,
+  options?: {
+    volumePct?: number;
+    theme?: OrbitVoiceSoundTheme;
+    enabled?: boolean;
+  }
+): void {
+  if (options?.enabled === false) return;
+  const ctx = getSharedAudioContext();
+  if (!ctx) return;
+
+  const volumeScale = Math.max(0.05, Math.min(1, ((options?.volumePct ?? 85) / 100) * 0.85));
+  const theme = options?.theme ?? 'orbit';
+  const notes = getVoiceCueNotes(cue, theme);
+  const now = ctx.currentTime;
+
+  try {
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(theme === 'soft' ? 2400 : 4200, now);
+    filter.connect(ctx.destination);
 
     for (const note of notes) {
+      const startAt = now + note.offset;
+      const stopAt = startAt + note.dur;
+      const peak = Math.max(0.005, note.gain * volumeScale);
+
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      const startTime = now + note.offset;
-      const peak = Math.max(0.005, note.peakGain * volumeScale);
-
-      osc.type = note.type;
-      osc.frequency.setValueAtTime(note.freq, startTime);
-      if (note.endFreq) {
-        osc.frequency.exponentialRampToValueAtTime(note.endFreq, startTime + note.dur);
-      }
-
-      gain.gain.setValueAtTime(0.0001, startTime);
-      gain.gain.exponentialRampToValueAtTime(peak, startTime + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.0001, startTime + note.dur);
+      osc.type = note.wave ?? 'sine';
+      osc.frequency.setValueAtTime(note.freq, startAt);
+      gain.gain.setValueAtTime(0.0001, startAt);
+      gain.gain.exponentialRampToValueAtTime(peak, startAt + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.0001, stopAt);
 
       osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(startTime);
-      osc.stop(startTime + note.dur + 0.025);
+      gain.connect(filter);
+      osc.start(startAt);
+      osc.stop(stopAt + 0.02);
+
+      if (note.harmonicFreq && note.harmonicGain) {
+        const harmOsc = ctx.createOscillator();
+        const harmGain = ctx.createGain();
+        const harmPeak = Math.max(0.002, note.harmonicGain * volumeScale);
+        harmOsc.type = 'sine';
+        harmOsc.frequency.setValueAtTime(note.harmonicFreq, startAt);
+        harmGain.gain.setValueAtTime(0.0001, startAt);
+        harmGain.gain.exponentialRampToValueAtTime(harmPeak, startAt + 0.012);
+        harmGain.gain.exponentialRampToValueAtTime(0.0001, stopAt);
+        harmOsc.connect(harmGain);
+        harmGain.connect(filter);
+        harmOsc.start(startAt);
+        harmOsc.stop(stopAt + 0.02);
+      }
     }
-    return true;
   } catch {
-    return false;
+    // Ignore autoplay/device restriction errors gracefully
+  }
+}
+
+export function playOrbitSoundboardTone(freq: number, volumePct: number): void {
+  const ctx = getSharedAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(Math.max(0.02, (volumePct / 100) * 0.18), now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.3);
+  } catch {
+    // Ignore Web Audio errors on restricted devices
   }
 }

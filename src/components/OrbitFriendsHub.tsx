@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { Timestamp } from 'firebase/firestore';
 import {
   Ban,
   Bookmark,
@@ -60,6 +61,7 @@ export function OrbitFriendsHub({
   onOpenMobileMenu,
   onOpenBookmarksDrawer,
   onOpenExplore,
+  onInviteToServers,
   onToast,
 }: {
   profile: UserPublicProfile;
@@ -74,6 +76,7 @@ export function OrbitFriendsHub({
   onOpenMobileMenu?: () => void;
   onOpenBookmarksDrawer?: () => void;
   onOpenExplore?: () => void;
+  onInviteToServers?: (target: UserPublicProfile) => void;
   onToast?: (msg: string) => void;
 }) {
   const [activeTab, setActiveTab] = useState<OrbitFriendsTabId>(initialTab);
@@ -583,7 +586,7 @@ export function OrbitFriendsHub({
                       Kişisel Profil Bağlantın
                     </p>
                     <p className="text-xs font-mono text-[var(--orb-text-muted)] truncate">
-                      https://orbit.chat/kullanici/{profile.username}
+                      https://orbitsohbet.com/kullanici/{profile.username}
                     </p>
                   </div>
                   <Button
@@ -593,7 +596,7 @@ export function OrbitFriendsHub({
                     leftIcon={copiedInvite ? Check : Link2}
                     onClick={() => {
                       void navigator.clipboard?.writeText(
-                        `https://orbit.chat/kullanici/${profile.username}`
+                        `https://orbitsohbet.com/kullanici/${profile.username}`
                       );
                       setCopiedInvite(true);
                       onToast?.('Profil bağlantısı kopyalandı.');
@@ -760,6 +763,31 @@ export function OrbitFriendsHub({
                           icon: User,
                           onSelect: () => onOpenUserProfile(item.targetUid),
                         },
+                        ...(onInviteToServers && activeTab !== 'blocked' && activeTab !== 'ignored'
+                          ? [
+                              {
+                                id: 'invite-servers',
+                                label: 'Sunuculara Davet Et',
+                                icon: UserPlus,
+                                onSelect: () => {
+                                  const resolvedTarget: UserPublicProfile = {
+                                    uid: item.targetUid,
+                                    username: p?.username || username,
+                                    displayName: p?.displayName || displayName,
+                                    avatarId: p?.avatarId || 'eclipse',
+                                    customAvatarUrl: p?.customAvatarUrl,
+                                    avatarFrame: p?.avatarFrame,
+                                    status,
+                                    bio: p?.bio || '',
+                                    orbsBalance: p?.orbsBalance ?? 0,
+                                    createdAt: p?.createdAt || Timestamp.now(),
+                                    updatedAt: p?.updatedAt || Timestamp.now(),
+                                  };
+                                  onInviteToServers(resolvedTarget);
+                                },
+                              },
+                            ]
+                          : []),
                         ...(activeTab !== 'blocked' && activeTab !== 'ignored'
                           ? [
                               {

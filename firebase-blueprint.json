@@ -483,13 +483,11 @@
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128 },
         "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "sourceType": { "type": "string", "enum": ["channel", "dm", "group"] },
+        "sourceType": { "type": "string", "enum": ["channel", "dm"] },
         "serverId": { "type": "string", "maxLength": 128 },
         "channelId": { "type": "string", "maxLength": 128 },
         "channelName": { "type": "string", "maxLength": 48 },
         "threadId": { "type": "string", "maxLength": 128 },
-        "groupId": { "type": "string", "maxLength": 128 },
-        "groupName": { "type": "string", "maxLength": 48 },
         "messageId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "authorName": { "type": "string", "minLength": 1, "maxLength": 32 },
         "contentPreview": { "type": "string", "minLength": 1, "maxLength": 200 },
@@ -504,13 +502,11 @@
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128 },
         "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "sourceType": { "type": "string", "enum": ["channel", "dm", "group"] },
+        "sourceType": { "type": "string", "enum": ["channel", "dm"] },
         "serverId": { "type": "string", "maxLength": 128 },
         "channelId": { "type": "string", "maxLength": 128 },
         "channelName": { "type": "string", "maxLength": 48 },
         "threadId": { "type": "string", "maxLength": 128 },
-        "groupId": { "type": "string", "maxLength": 128 },
-        "groupName": { "type": "string", "maxLength": 48 },
         "messageId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "authorName": { "type": "string", "minLength": 1, "maxLength": 32 },
         "contentPreview": { "type": "string", "minLength": 1, "maxLength": 200 },
@@ -643,7 +639,6 @@
           "type": "string",
           "enum": [
             "dm",
-            "group_message",
             "channel_message",
             "reply",
             "reaction",
@@ -664,8 +659,6 @@
         "serverName": { "type": "string", "maxLength": 48 },
         "channelId": { "type": "string", "maxLength": 128 },
         "channelName": { "type": "string", "maxLength": 48 },
-        "groupId": { "type": "string", "maxLength": 128 },
-        "groupName": { "type": "string", "maxLength": 48 },
         "dmThreadId": { "type": "string", "maxLength": 128 },
         "messageId": { "type": "string", "maxLength": 128 },
         "emoji": { "type": "string", "maxLength": 32 },
@@ -691,112 +684,93 @@
       },
       "required": ["id", "uid", "token", "platform", "userAgent", "permission", "createdAt", "updatedAt"]
     },
-    "GroupChat": {
-      "title": "GroupChat",
-      "description": "Multi-member group chat bounded to 1..25 verified Orbit members.",
+    "DmCall": {
+      "title": "DmCall",
+      "description": "1-to-1 WebRTC voice and video call signaling session between two Orbit users.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "name": { "type": "string", "minLength": 2, "maxLength": 48 },
-        "initials": { "type": "string", "minLength": 1, "maxLength": 4 },
-        "iconColor": { "type": "string", "maxLength": 32 },
-        "photoUrl": { "type": "string", "maxLength": 180000 },
-        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "memberUids": { "type": "array" },
-        "memberProfiles": { "type": "object" },
-        "lastMessage": { "type": "string", "maxLength": 240 },
-        "lastSenderUid": { "type": "string", "maxLength": 128 },
+        "threadId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "callerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "calleeUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "participantUids": { "type": "array" },
+        "callerName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "callerAvatarId": { "type": "string", "enum": ["eclipse", "horizon", "acoustics", "monogram"] },
+        "callerCustomAvatarUrl": { "type": "string", "maxLength": 180000 },
+        "calleeName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "calleeAvatarId": { "type": "string", "enum": ["eclipse", "horizon", "acoustics", "monogram"] },
+        "calleeCustomAvatarUrl": { "type": "string", "maxLength": 180000 },
+        "mode": { "type": "string", "enum": ["voice", "video"] },
+        "status": { "type": "string", "enum": ["ringing", "active", "ended", "rejected", "missed"] },
+        "offerSdp": { "type": "string", "maxLength": 65536 },
+        "answerSdp": { "type": "string", "maxLength": 65536 },
+        "callerOfferEpoch": { "type": "integer" },
+        "calleeAnswerEpoch": { "type": "integer" },
+        "callerMuted": { "type": "boolean" },
+        "calleeMuted": { "type": "boolean" },
+        "callerVideoEnabled": { "type": "boolean" },
+        "calleeVideoEnabled": { "type": "boolean" },
+        "endedByUid": { "type": "string", "maxLength": 128 },
+        "endedAtMs": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["id", "name", "initials", "iconColor", "ownerUid", "memberUids", "memberProfiles", "lastMessage", "lastSenderUid", "createdAt", "updatedAt"]
+      "required": [
+        "id", "threadId", "callerUid", "calleeUid", "participantUids",
+        "callerName", "callerAvatarId", "calleeName", "calleeAvatarId",
+        "mode", "status", "callerMuted", "calleeMuted",
+        "callerVideoEnabled", "calleeVideoEnabled", "createdAt", "updatedAt"
+      ]
     },
-    "GroupMessage": {
-      "title": "GroupMessage",
-      "description": "Real-time message inside an Orbit group chat.",
+    "DmCallCandidate": {
+      "title": "DmCallCandidate",
+      "description": "ICE candidate packet exchanged by participants of a 1-to-1 DmCall.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "groupId": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "memberUids": { "type": "array" },
-        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "authorName": { "type": "string", "minLength": 1, "maxLength": 32 },
-        "authorUsername": { "type": "string", "maxLength": 24 },
-        "authorAvatarId": { "type": "string", "enum": ["eclipse", "horizon", "acoustics", "monogram"] },
-        "authorCustomAvatarUrl": { "type": "string", "maxLength": 180000 },
-        "content": { "type": "string", "maxLength": 2000 },
-        "attachmentType": { "type": "string", "enum": ["image", "gif", "voice"] },
-        "attachmentUrl": { "type": "string", "maxLength": 320000 },
-        "attachmentName": { "type": "string", "maxLength": 120 },
-        "attachmentDurationSec": { "type": "integer" },
-        "attachmentWaveform": { "type": "array" },
-        "replyTargetId": { "type": "string", "maxLength": 128 },
-        "replyPreview": { "type": "string", "maxLength": 180 },
-        "forwardedFrom": { "type": "string", "maxLength": 120 },
-        "isSpoiler": { "type": "boolean" },
-        "reactions": { "type": "object" },
-        "reactionUsers": { "type": "object" },
-        "editedAt": { "type": "string", "format": "date-time" },
+        "callId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "participantUids": { "type": "array" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "epoch": { "type": "integer" },
+        "candidateJson": { "type": "string", "minLength": 2, "maxLength": 4096 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["id", "groupId", "memberUids", "authorUid", "authorName", "authorAvatarId", "content", "isSpoiler", "reactions", "createdAt"]
+      "required": ["id", "callId", "participantUids", "senderUid", "targetUid", "epoch", "candidateJson", "createdAt"]
     },
-    "RtcRoom": {
-      "title": "RtcRoom",
-      "description": "WebRTC signaling coordination room scoped to a server voice channel, group chat, or DM thread.",
-      "type": "object",
-      "properties": {
-        "roomId": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "roomType": { "type": "string", "enum": ["voice_channel", "group_call", "dm_call"] },
-        "serverId": { "type": "string", "maxLength": 128 },
-        "channelId": { "type": "string", "maxLength": 128 },
-        "groupId": { "type": "string", "maxLength": 128 },
-        "dmThreadId": { "type": "string", "maxLength": 128 },
-        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["roomId", "roomType", "createdBy", "createdAt", "updatedAt"]
-    },
-    "RtcParticipant": {
-      "title": "RtcParticipant",
-      "description": "Active call participant state including mic, deafen, speaking, and screen-share status.",
+    "VoicePeer": {
+      "title": "VoicePeer",
+      "description": "Active WebRTC mesh media state for a member in a server voice channel.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "roomId": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "roomType": { "type": "string", "enum": ["voice_channel", "group_call", "dm_call"] },
-        "serverId": { "type": "string", "maxLength": 128 },
-        "channelId": { "type": "string", "maxLength": 128 },
-        "groupId": { "type": "string", "maxLength": 128 },
-        "dmThreadId": { "type": "string", "maxLength": 128 },
-        "displayName": { "type": "string", "minLength": 1, "maxLength": 32 },
-        "avatarId": { "type": "string", "enum": ["eclipse", "horizon", "acoustics", "monogram"] },
-        "customAvatarUrl": { "type": "string", "maxLength": 180000 },
-        "muted": { "type": "boolean" },
-        "deafened": { "type": "boolean" },
-        "speaking": { "type": "boolean" },
-        "screenSharing": { "type": "boolean" },
-        "joinedAtMs": { "type": "integer" },
+        "serverId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "channelId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sessionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "audioEnabled": { "type": "boolean" },
+        "videoEnabled": { "type": "boolean" },
+        "screenEnabled": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["uid", "roomId", "roomType", "displayName", "avatarId", "muted", "deafened", "speaking", "screenSharing", "joinedAtMs", "updatedAt"]
+      "required": ["uid", "serverId", "channelId", "sessionId", "audioEnabled", "videoEnabled", "screenEnabled", "updatedAt"]
     },
-    "RtcSignal": {
-      "title": "RtcSignal",
-      "description": "Peer-to-peer WebRTC SDP offer/answer or ICE candidate message addressed to a single peer in a room.",
+    "VoiceSignal": {
+      "title": "VoiceSignal",
+      "description": "Peer-to-peer WebRTC SDP/ICE signal routed within a server voice channel.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "roomId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "serverId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "channelId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "fromUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "toUid": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "type": { "type": "string", "enum": ["offer", "answer", "ice", "bye"] },
-        "sdp": { "type": "string", "maxLength": 65000 },
-        "candidate": { "type": "string", "maxLength": 4096 },
+        "fromSessionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "toSessionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["offer", "answer", "ice"] },
+        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 65536 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["id", "roomId", "fromUid", "toUid", "type", "createdAt"]
+      "required": ["id", "serverId", "channelId", "fromUid", "toUid", "fromSessionId", "toSessionId", "kind", "payloadJson", "createdAt"]
     }
   },
   "firestore": {
@@ -884,6 +858,14 @@
       "schema": { "$ref": "#/entities/ThreadMessage" },
       "description": "Threaded replies attached to a parent channel message."
     },
+    "/servers/{serverId}/channels/{channelId}/voicePeers/{peerUid}": {
+      "schema": { "$ref": "#/entities/VoicePeer" },
+      "description": "Active WebRTC participants in a server voice channel."
+    },
+    "/servers/{serverId}/channels/{channelId}/voiceSignals/{signalId}": {
+      "schema": { "$ref": "#/entities/VoiceSignal" },
+      "description": "Ephemeral WebRTC signaling messages for server voice channels."
+    },
     "/servers/{serverId}/events/{eventId}": {
       "schema": { "$ref": "#/entities/ServerEvent" },
       "description": "Scheduled server events."
@@ -908,25 +890,13 @@
       "schema": { "$ref": "#/entities/DmMessage" },
       "description": "Real-time messages inside a direct message thread."
     },
-    "/groupChats/{groupId}": {
-      "schema": { "$ref": "#/entities/GroupChat" },
-      "description": "Multi-member group chat spaces."
+    "/dmCalls/{callId}": {
+      "schema": { "$ref": "#/entities/DmCall" },
+      "description": "1-to-1 WebRTC voice and video call sessions."
     },
-    "/groupChats/{groupId}/messages/{messageId}": {
-      "schema": { "$ref": "#/entities/GroupMessage" },
-      "description": "Real-time messages inside a group chat."
-    },
-    "/rtcRooms/{roomId}": {
-      "schema": { "$ref": "#/entities/RtcRoom" },
-      "description": "WebRTC voice call and screen-share signaling room."
-    },
-    "/rtcRooms/{roomId}/participants/{participantUid}": {
-      "schema": { "$ref": "#/entities/RtcParticipant" },
-      "description": "Active voice/screen-share participant states inside an RTC room."
-    },
-    "/rtcRooms/{roomId}/signals/{signalId}": {
-      "schema": { "$ref": "#/entities/RtcSignal" },
-      "description": "Peer-to-peer WebRTC SDP and ICE candidate signaling documents."
+    "/dmCalls/{callId}/candidates/{candidateId}": {
+      "schema": { "$ref": "#/entities/DmCallCandidate" },
+      "description": "ICE candidates exchanged within a 1-to-1 call."
     },
     "/safetyReports/{reportId}": {
       "schema": { "$ref": "#/entities/SafetyReport" },

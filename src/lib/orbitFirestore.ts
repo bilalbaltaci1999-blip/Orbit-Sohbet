@@ -15,14 +15,11 @@ import {
   increment,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
-import { resolveOrbitApiUrl } from './orbitApi';
 import {
   createDefaultOrbitSettings,
   getServerTemplatePreset,
   type BetaFeedbackCategory,
   type ChannelPermissionOverride,
-  type DmParticipantMeta,
-  type JoinedServerRef,
   type OrbitAttachmentType,
   type OrbitAuthProvider,
   type OrbitAvatarId,
@@ -34,9 +31,7 @@ import {
   type OrbitPushPlatform,
   type OrbitServer,
   type OrbitServerTemplateId,
-  type OrbitThemeMode,
   type OrbitUserSettings,
-  type RtcRoomType,
   type SafetyReportCategory,
   type SafetyReportTargetType,
   type ServerInviteItem,
@@ -132,30 +127,13 @@ export async function fetchPrivateAccount(uid: string): Promise<UserPrivateAccou
   }
 }
 
-function buildCoreOrbitSettingsPayload(
-  settings: OrbitUserSettings,
-  updatedAtValue: unknown
-): Record<string, unknown> {
-  return {
-    uid: settings.uid,
-    appearance: settings.appearance,
-    voice: settings.voice,
-    chat: settings.chat,
-    typing: settings.typing,
-    notifications: settings.notifications,
-    appIcon: settings.appIcon,
-    advanced: settings.advanced,
-    updatedAt: updatedAtValue,
-  };
-}
-
 export async function fetchOrInitUserSettings(uid: string): Promise<OrbitUserSettings> {
   const path = `users/${uid}/private/settings`;
   const ref = doc(db, 'users', uid, 'private', 'settings');
-  const defaults = createDefaultOrbitSettings(uid);
   try {
     const snap = await getDoc(ref);
     if (snap.exists()) {
+      const defaults = createDefaultOrbitSettings(uid);
       const data = snap.data() as Partial<OrbitUserSettings>;
       return {
         ...defaults,
@@ -171,30 +149,13 @@ export async function fetchOrInitUserSettings(uid: string): Promise<OrbitUserSet
         advanced: { ...defaults.advanced, ...(data.advanced || {}) },
       };
     }
-    try {
-      await setDoc(ref, {
-        ...defaults,
-        updatedAt: serverTimestamp(),
-      });
-      return defaults;
-    } catch (writeErr) {
-      if (isPermissionDeniedError(writeErr)) {
-        try {
-          await setDoc(ref, buildCoreOrbitSettingsPayload(defaults, serverTimestamp()));
-          return defaults;
-        } catch (coreWriteErr) {
-          if (isPermissionDeniedError(coreWriteErr)) {
-            return defaults;
-          }
-          handleFirestoreError(coreWriteErr, OperationType.WRITE, path);
-        }
-      }
-      handleFirestoreError(writeErr, OperationType.WRITE, path);
-    }
+    const defaults = createDefaultOrbitSettings(uid);
+    await setDoc(ref, {
+      ...defaults,
+      updatedAt: serverTimestamp(),
+    });
+    return defaults;
   } catch (error) {
-    if (isPermissionDeniedError(error)) {
-      return defaults;
-    }
     handleFirestoreError(error, OperationType.GET, path);
   }
 }
@@ -220,14 +181,6 @@ export async function saveUserSettings(settings: OrbitUserSettings): Promise<voi
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
-    if (isPermissionDeniedError(error)) {
-      try {
-        await setDoc(ref, buildCoreOrbitSettingsPayload(settings, serverTimestamp()));
-        return;
-      } catch (coreErr) {
-        handleFirestoreError(coreErr, OperationType.WRITE, path);
-      }
-    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
@@ -239,250 +192,79 @@ export interface CreateOrbitAccountInput {
   displayName: string;
   birthDate: string;
   avatarId: OrbitAvatarId;
-  customAvatarUrl?: string;
-  customBannerUrl?: string;
-  bannerStyle?: string;
-  themeMode?: OrbitThemeMode;
   bio: string;
   betaCohort: OrbitBetaCohort;
   inviteCode: string;
   authProvider: OrbitAuthProvider;
 }
 
-type AccountUserPayloadTier = 'full' | 'legacyExtended' | 'coreV1' | 'strictMinimal';
-type AccountSettingsMode = 'full' | 'core' | 'none';
-
 export async function createOrbitAccountRecords(
   input: CreateOrbitAccountInput
 ): Promise<void> {
+  const batch = writeBatch(db);
+  const now = serverTimestamp();
+
   const userRef = doc(db, 'users', input.uid);
   const privateRef = doc(db, 'users', input.uid, 'private', 'account');
   const settingsRef = doc(db, 'users', input.uid, 'private', 'settings');
   const usernameRef = doc(db, 'usernames', input.username);
 
-  const [existingUserSnap, existingPrivateSnap, existingSettingsSnap, existingUsernameSnap] =
-    await Promise.all([
-      getDoc(userRef).catch(() => null),
-      getDoc(privateRef).catch(() => null),
-      getDoc(settingsRef).catch(() => null),
-      getDoc(usernameRef).catch(() => null),
-    ]);
+  batch.set(usernameRef, {
+    uid: input.uid,
+    username: input.username,
+    createdAt: now,
+  });
 
-  if (existingUserSnap?.exists()) {
-    return;
-  }
+  batch.set(userRef, {
+    uid: input.uid,
+    username: input.username,
+    displayName: input.displayName.trim(),
+    displayNameStyle: 'default',
+    avatarId: input.avatarId,
+    customAvatarUrl: '',
+    customBannerUrl: '',
+    status: 'online' as OrbitPresenceStatus,
+    bio: input.bio.trim(),
+    betaCohort: input.betaCohort,
+    pronouns: '',
+    bannerStyle: 'nebula',
+    avatarFrame: input.betaCohort === 'founding_beta' ? 'nova_gold' : 'orbit_pulse',
+    orbsBalance: input.betaCohort === 'founding_beta' ? 2500 : 1200,
+    isNova: input.betaCohort === 'founding_beta',
+    customStatus: '',
+    customStatusEmoji: '',
+    customStatusExpiresAtMs: 0,
+    nameplateStyle: 'none',
+    profileEffect: 'none',
+    avatarDecoration: 'none',
+    serverTagServerId: '',
+    serverTagLabel: '',
+    boardNote: 'Orbit Beta topluluklarına hoş geldiniz.',
+    connections: [],
+    createdAt: now,
+    updatedAt: now,
+  });
 
-  let shouldClaimUsername = true;
-  if (existingUsernameSnap?.exists()) {
-    const claimedUid = existingUsernameSnap.data()?.uid;
-    if (claimedUid === input.uid) {
-      shouldClaimUsername = false;
-    } else {
-      throw new Error('USERNAME_TAKEN');
-    }
-  }
+  batch.set(privateRef, {
+    uid: input.uid,
+    email: input.email,
+    birthDate: input.birthDate,
+    authProvider: input.authProvider,
+    inviteCode: input.inviteCode,
+    acceptedTermsAt: now,
+    createdAt: now,
+    updatedAt: now,
+  });
 
-  const resolveAuthTokenEmail = async (forceRefresh: boolean): Promise<string> => {
-    const currentUser = auth.currentUser;
-    if (currentUser && currentUser.uid === input.uid) {
-      try {
-        if (forceRefresh) {
-          await currentUser.getIdToken(true);
-        }
-        const tokenRes = await currentUser.getIdTokenResult();
-        if (typeof tokenRes.claims?.email === 'string' && tokenRes.claims.email.trim()) {
-          return tokenRes.claims.email.trim();
-        }
-      } catch {
-        // Fallback to user.email / input.email
-      }
-      if (currentUser.email?.trim()) {
-        return currentUser.email.trim();
-      }
-    }
-    return input.email.trim();
-  };
-
-  let resolvedEmail = await resolveAuthTokenEmail(false);
-  const rawDisplay = input.displayName.trim().slice(0, 32);
-  const cleanDisplayName = rawDisplay.length >= 2 ? rawDisplay : 'Orbit Üyesi';
-  const cleanBio = input.bio.trim().slice(0, 160);
-  const cleanBirthDate = /^\d{4}-\d{2}-\d{2}$/.test(input.birthDate)
-    ? input.birthDate
-    : '2000-01-01';
-  const cleanInviteCode = input.inviteCode.trim().slice(0, 24);
-  const cleanBannerStyle = (input.bannerStyle || 'nebula').slice(0, 32);
-  const cleanAvatarUrl = sanitizeRuleSafeImageUrl(input.customAvatarUrl, 180000);
-  const cleanBannerUrl = sanitizeRuleSafeImageUrl(input.customBannerUrl, 220000);
-  const avatarFrame = input.betaCohort === 'founding_beta' ? 'nova_gold' : 'orbit_pulse';
-  const orbsBalance = input.betaCohort === 'founding_beta' ? 2500 : 1200;
-  const isNova = input.betaCohort === 'founding_beta';
-
-  const baseDefaultSettings = createDefaultOrbitSettings(input.uid);
-  const effectiveDefaultSettings: OrbitUserSettings = input.themeMode
-    ? {
-        ...baseDefaultSettings,
-        appearance: {
-          ...baseDefaultSettings.appearance,
-          sameAsDevice: false,
-          theme: input.themeMode,
-        },
-      }
-    : baseDefaultSettings;
-
-  const buildUserPayload = (tier: AccountUserPayloadTier, now: unknown): Record<string, unknown> => {
-    const strictMinimal: Record<string, unknown> = {
-      uid: input.uid,
-      username: input.username,
-      displayName: cleanDisplayName,
-      avatarId: input.avatarId,
-      status: 'online' as OrbitPresenceStatus,
-      bio: cleanBio,
-      betaCohort: input.betaCohort,
-      createdAt: now,
-      updatedAt: now,
-    };
-    if (tier === 'strictMinimal') return strictMinimal;
-
-    const coreV1: Record<string, unknown> = {
-      ...strictMinimal,
-      pronouns: '',
-      bannerStyle: cleanBannerStyle,
-      avatarFrame,
-      orbsBalance,
-      isNova,
-    };
-    if (tier === 'coreV1') return coreV1;
-
-    const legacyExtended: Record<string, unknown> = {
-      ...coreV1,
-      customAvatarUrl: cleanAvatarUrl,
-      customBannerUrl: cleanBannerUrl,
-      customStatus: '',
-      customStatusEmoji: '',
-      customStatusExpiresAtMs: 0,
-      nameplateStyle: 'none',
-      profileEffect: 'none',
-      avatarDecoration: 'none',
-      boardNote: 'Orbit Beta topluluklarına hoş geldiniz.',
-      connections: [],
-    };
-    if (tier === 'legacyExtended') return legacyExtended;
-
-    return {
-      ...legacyExtended,
-      displayNameStyle: 'default',
-      serverTagServerId: '',
-      serverTagLabel: '',
-    };
-  };
-
-  const commitAccountBatch = async (
-    tier: AccountUserPayloadTier,
-    settingsMode: AccountSettingsMode,
-    includePrivate: boolean
-  ): Promise<void> => {
-    const batch = writeBatch(db);
-    const now = serverTimestamp();
-
-    if (shouldClaimUsername) {
-      batch.set(usernameRef, {
-        uid: input.uid,
-        username: input.username,
-        createdAt: now,
-      });
-    }
-
-    batch.set(userRef, buildUserPayload(tier, now));
-
-    if (includePrivate && !existingPrivateSnap?.exists()) {
-      batch.set(privateRef, {
-        uid: input.uid,
-        email: resolvedEmail,
-        birthDate: cleanBirthDate,
-        authProvider: input.authProvider,
-        inviteCode: cleanInviteCode,
-        acceptedTermsAt: now,
-        createdAt: now,
-        updatedAt: now,
-      });
-    }
-
-    if (settingsMode !== 'none' && !existingSettingsSnap?.exists()) {
-      batch.set(
-        settingsRef,
-        settingsMode === 'full'
-          ? { ...effectiveDefaultSettings, updatedAt: now }
-          : buildCoreOrbitSettingsPayload(effectiveDefaultSettings, now)
-      );
-    }
-
-    await batch.commit();
-  };
-
-  const backfillOptionalSubdocs = async (
-    ranSettingsMode: AccountSettingsMode,
-    ranIncludePrivate: boolean
-  ): Promise<void> => {
-    const now = serverTimestamp();
-    if (!ranIncludePrivate && !existingPrivateSnap?.exists()) {
-      await setDoc(privateRef, {
-        uid: input.uid,
-        email: resolvedEmail,
-        birthDate: cleanBirthDate,
-        authProvider: input.authProvider,
-        inviteCode: cleanInviteCode,
-        acceptedTermsAt: now,
-        createdAt: now,
-        updatedAt: now,
-      }).catch(() => undefined);
-    }
-    if (ranSettingsMode === 'none' && !existingSettingsSnap?.exists()) {
-      await setDoc(
-        settingsRef,
-        buildCoreOrbitSettingsPayload(effectiveDefaultSettings, now)
-      ).catch(() => undefined);
-    }
-  };
+  batch.set(settingsRef, {
+    ...createDefaultOrbitSettings(input.uid),
+    updatedAt: now,
+  });
 
   try {
-    await commitAccountBatch('full', 'full', true);
-    return;
-  } catch (initialError) {
-    if (!isPermissionDeniedError(initialError)) {
-      handleFirestoreError(initialError, OperationType.WRITE, `users/${input.uid}`);
-    }
-
-    resolvedEmail = await resolveAuthTokenEmail(true);
-
-    const fallbackPlan: Array<{
-      tier: AccountUserPayloadTier;
-      settingsMode: AccountSettingsMode;
-      includePrivate: boolean;
-    }> = [
-      { tier: 'full', settingsMode: 'full', includePrivate: true },
-      { tier: 'legacyExtended', settingsMode: 'core', includePrivate: true },
-      { tier: 'coreV1', settingsMode: 'core', includePrivate: true },
-      { tier: 'strictMinimal', settingsMode: 'core', includePrivate: true },
-      { tier: 'strictMinimal', settingsMode: 'none', includePrivate: true },
-      { tier: 'strictMinimal', settingsMode: 'none', includePrivate: false },
-    ];
-
-    let lastError: unknown = initialError;
-    for (const step of fallbackPlan) {
-      try {
-        await commitAccountBatch(step.tier, step.settingsMode, step.includePrivate);
-        await backfillOptionalSubdocs(step.settingsMode, step.includePrivate);
-        return;
-      } catch (stepErr) {
-        lastError = stepErr;
-        if (!isPermissionDeniedError(stepErr)) {
-          handleFirestoreError(stepErr, OperationType.WRITE, `users/${input.uid}`);
-        }
-      }
-    }
-
-    handleFirestoreError(lastError, OperationType.WRITE, `users/${input.uid}`);
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `users/${input.uid}`);
   }
 }
 
@@ -1154,24 +936,31 @@ export async function ensureOrbitStarterHubs(profile: UserPublicProfile): Promis
     const officialRef = doc(db, 'servers', officialServerId);
     const now = serverTimestamp();
 
+    const officialDesc =
+      'Resmi Orbit topluluk merkezi: duyurular, kurallar, geri bildirim ve canlı ses sahneleri.';
+
     if (!officialSnap.exists()) {
       const batch = writeBatch(db);
       const catInfoId = 'cat-bilgilendirme';
       const catGenelId = 'cat-genel-alan';
+      const catSesId = 'cat-ses-sahne';
 
       batch.set(officialRef, {
         id: officialServerId,
         name: 'Orbit Resmi Topluluğu',
         initials: 'OR',
         iconColor: 'from-violet-600 to-indigo-700',
+        bannerStyle: 'nebula',
         template: 'community',
         ownerUid: profile.uid,
         isDiscoverable: true,
         isVerified: true,
-        boostLevel: 2,
+        verificationLevel: 'low',
+        defaultNotifications: 'mentions',
+        boostLevel: 3,
         memberCount: 3,
         onlineCount: 2,
-        description: 'Orbit Beta topluluk merkezi, duyurular, kurallar ve canlı ses odaları.',
+        description: officialDesc,
         inviteCode: 'ORBITRESMI',
         createdAt: now,
         updatedAt: now,
@@ -1183,6 +972,7 @@ export async function ensureOrbitStarterHubs(profile: UserPublicProfile): Promis
         serverName: 'Orbit Resmi Topluluğu',
         serverInitials: 'OR',
         iconColor: 'from-violet-600 to-indigo-700',
+        bannerStyle: 'nebula',
         template: 'community',
         verified: true,
         onlineCount: 2,
@@ -1207,29 +997,37 @@ export async function ensureOrbitStarterHubs(profile: UserPublicProfile): Promis
         joinedAt: now,
       });
 
-      batch.set(doc(db, 'servers', officialServerId, 'categories', catGenelId), {
-        id: catGenelId,
+      batch.set(doc(db, 'servers', officialServerId, 'categories', catInfoId), {
+        id: catInfoId,
         serverId: officialServerId,
-        name: 'Genel Alan',
+        name: 'Bilgilendirme',
         position: 0,
         createdAt: now,
       });
 
-      batch.set(doc(db, 'servers', officialServerId, 'categories', catInfoId), {
-        id: catInfoId,
+      batch.set(doc(db, 'servers', officialServerId, 'categories', catGenelId), {
+        id: catGenelId,
         serverId: officialServerId,
-        name: '📌 - Bilgilendirme - 📌',
+        name: 'Topluluk Alanı',
         position: 1,
         createdAt: now,
       });
 
-      batch.set(doc(db, 'servers', officialServerId, 'channels', 'ch-genel-sohbet'), {
-        id: 'ch-genel-sohbet',
+      batch.set(doc(db, 'servers', officialServerId, 'categories', catSesId), {
+        id: catSesId,
         serverId: officialServerId,
-        categoryId: catGenelId,
-        name: 'genel-sohbet',
-        topic: 'Orbit Beta topluluğu ile tanış ve sohbet et.',
-        type: 'text',
+        name: 'Ses ve Sahne',
+        position: 2,
+        createdAt: now,
+      });
+
+      batch.set(doc(db, 'servers', officialServerId, 'channels', 'ch-kurallar'), {
+        id: 'ch-kurallar',
+        serverId: officialServerId,
+        categoryId: catInfoId,
+        name: 'kurallar',
+        topic: 'Orbit Resmi Topluluğu davranış kuralları ve güvenlik ilkeleri.',
+        type: 'rules',
         position: 0,
         isPrivate: false,
         createdBy: profile.uid,
@@ -1240,11 +1038,53 @@ export async function ensureOrbitStarterHubs(profile: UserPublicProfile): Promis
       batch.set(doc(db, 'servers', officialServerId, 'channels', 'ch-duyurular'), {
         id: 'ch-duyurular',
         serverId: officialServerId,
-        categoryId: catGenelId,
+        categoryId: catInfoId,
         name: 'duyurular',
-        topic: 'Resmi Orbit sürüm notları ve beta duyuruları.',
+        topic: 'Resmi Orbit sürüm notları, yenilikler ve sistem duyuruları.',
         type: 'announcement',
         position: 1,
+        isPrivate: false,
+        createdBy: profile.uid,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      batch.set(doc(db, 'servers', officialServerId, 'channels', 'ch-genel-sohbet'), {
+        id: 'ch-genel-sohbet',
+        serverId: officialServerId,
+        categoryId: catGenelId,
+        name: 'genel-sohbet',
+        topic: 'Orbit topluluğu ile tanış, sohbet et ve /yardim ile Orbit Botu dene.',
+        type: 'text',
+        position: 0,
+        isPrivate: false,
+        createdBy: profile.uid,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      batch.set(doc(db, 'servers', officialServerId, 'channels', 'ch-geri-bildirim'), {
+        id: 'ch-geri-bildirim',
+        serverId: officialServerId,
+        categoryId: catGenelId,
+        name: 'geri-bildirim',
+        topic: 'Özellik istekleri, öneriler ve hata bildirimleri için forum başlıkları.',
+        type: 'forum',
+        position: 1,
+        isPrivate: false,
+        createdBy: profile.uid,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      batch.set(doc(db, 'servers', officialServerId, 'channels', 'ch-medya-vitrin'), {
+        id: 'ch-medya-vitrin',
+        serverId: officialServerId,
+        categoryId: catGenelId,
+        name: 'medya-vitrin',
+        topic: 'Topluluk ekran görüntüleri, tasarımlar ve yaratıcı paylaşımlar.',
+        type: 'media',
+        position: 2,
         isPrivate: false,
         createdBy: profile.uid,
         createdAt: now,
@@ -1254,27 +1094,69 @@ export async function ensureOrbitStarterHubs(profile: UserPublicProfile): Promis
       batch.set(doc(db, 'servers', officialServerId, 'channels', 'ch-sesli-sohbet'), {
         id: 'ch-sesli-sohbet',
         serverId: officialServerId,
-        categoryId: catGenelId,
-        name: 'Sesli Sohbet',
+        categoryId: catSesId,
+        name: 'Sesli Lobi',
         topic: 'Krisp gürültü azaltmalı açık topluluk ses odası.',
         type: 'voice',
-        position: 2,
+        position: 0,
         isPrivate: false,
         createdBy: profile.uid,
         createdAt: now,
         updatedAt: now,
       });
 
-      batch.set(doc(db, 'servers', officialServerId, 'channels', 'ch-kurallar'), {
-        id: 'ch-kurallar',
+      batch.set(doc(db, 'servers', officialServerId, 'channels', 'ch-topluluk-sahnesi'), {
+        id: 'ch-topluluk-sahnesi',
         serverId: officialServerId,
-        categoryId: catInfoId,
-        name: 'Kurallar',
-        topic: 'Topluluk davranış kuralları ve gizlilik ilkeleri.',
-        type: 'rules',
-        position: 0,
+        categoryId: catSesId,
+        name: 'Topluluk Sahnesi',
+        topic: 'Canlı yayınlar, topluluk buluşmaları ve soru-cevap etkinlikleri.',
+        type: 'voice',
+        position: 1,
         isPrivate: false,
         createdBy: profile.uid,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      batch.set(doc(db, 'servers', officialServerId, 'channels', 'ch-kurallar', 'messages', 'msg-bot-rules'), {
+        id: 'msg-bot-rules',
+        serverId: officialServerId,
+        channelId: 'ch-kurallar',
+        authorUid: profile.uid,
+        authorName: 'Orbit Bot',
+        authorUsername: 'orbit_bot',
+        authorAvatarId: 'acoustics',
+        content: [
+          '**Orbit Resmi Topluluğu · Temel Kurallar**',
+          '1. Saygılı iletişim: Hakaret, taciz, nefret söylemi ve hedef göstermeye izin verilmez.',
+          '2. Temiz akış: Spam, flood, izinsiz reklam ve doğrulanmamış davet bağlantıları yasaktır.',
+          '3. Kanal düzeni: Sohbetleri ilgili kanallarda sürdür; spoiler içeren görselleri işaretle.',
+          '4. Güvenlik: Hesap bilgilerini paylaşma; şüpheli durumları mesaj menüsünden bildir.',
+        ].join('\n'),
+        pinned: true,
+        isSpoiler: false,
+        reactions: { '✅': 4, '🛡️': 2 },
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      batch.set(doc(db, 'servers', officialServerId, 'channels', 'ch-duyurular', 'messages', 'msg-bot-announce'), {
+        id: 'msg-bot-announce',
+        serverId: officialServerId,
+        channelId: 'ch-duyurular',
+        authorUid: profile.uid,
+        authorName: 'Orbit Bot',
+        authorUsername: 'orbit_bot',
+        authorAvatarId: 'acoustics',
+        content: [
+          '**Orbit Resmi Sunucusu & Orbit Bot Yayında!**',
+          'Onaylı Resmi Orbit Topluluğu artık profesyonel kanal yapısı, canlı WebRTC ses/görüntü odaları ve etkileşimli **Orbit Bot** komutlarıyla hazır.',
+          'Komutları görmek için herhangi bir metin kanalında `/yardim` yazabilirsin.',
+        ].join('\n'),
+        pinned: true,
+        isSpoiler: false,
+        reactions: { '🚀': 5, '🪐': 3 },
         createdAt: now,
         updatedAt: now,
       });
@@ -1284,13 +1166,14 @@ export async function ensureOrbitStarterHubs(profile: UserPublicProfile): Promis
         serverId: officialServerId,
         channelId: 'ch-genel-sohbet',
         authorUid: profile.uid,
-        authorName: profile.displayName,
-        authorUsername: profile.username,
-        authorAvatarId: profile.avatarId,
-        content: 'Orbit Resmi Topluluğu açıldı! Kanal ayarlarını özelleştirebilir, yıldız simgesiyle Favorilere ekleyebilir veya Sesli Sohbet odasına bağlanabilirsiniz. :)',
+        authorName: 'Orbit Bot',
+        authorUsername: 'orbit_bot',
+        authorAvatarId: 'acoustics',
+        content:
+          'Orbit Resmi Topluluğuna hoş geldin! Sohbete katılabilir, yıldız simgesiyle favori kanallarını seçebilir veya `/yardim` yazarak **Orbit Bot** komutlarını (`/anket`, `/durum`, `/davet`, `/zar`) kullanabilirsin.',
         pinned: true,
         isSpoiler: false,
-        reactions: { '🪐': 3, '⚡': 2 },
+        reactions: { '🪐': 4, '⚡': 2 },
         createdAt: now,
         updatedAt: now,
       });
@@ -1305,6 +1188,41 @@ export async function ensureOrbitStarterHubs(profile: UserPublicProfile): Promis
         mentionable: false,
         hoist: false,
         isDefault: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      batch.set(doc(db, 'servers', officialServerId, 'roles', 'role-founder'), {
+        id: 'role-founder',
+        serverId: officialServerId,
+        name: 'Kurucu Beta',
+        color: '#818CF8',
+        position: 4,
+        permissions: DEFAULT_EVERYONE_PERMISSIONS,
+        mentionable: true,
+        hoist: true,
+        isDefault: false,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      batch.set(doc(db, 'servers', officialServerId, 'roles', 'role-mod'), {
+        id: 'role-mod',
+        serverId: officialServerId,
+        name: 'Moderatör',
+        color: '#34D399',
+        position: 7,
+        permissions: [
+          ...DEFAULT_EVERYONE_PERMISSIONS,
+          'manageMessages',
+          'pinMessages',
+          'deleteMessages',
+          'kickMembers',
+          'manageInvites',
+        ],
+        mentionable: true,
+        hoist: true,
+        isDefault: false,
         createdAt: now,
         updatedAt: now,
       });
@@ -1329,6 +1247,7 @@ export async function ensureOrbitStarterHubs(profile: UserPublicProfile): Promis
         name: 'Orbit Resmi Topluluğu',
         initials: 'OR',
         iconColor: 'from-violet-600 to-indigo-700',
+        bannerStyle: 'nebula',
         template: 'community',
         role: 'owner',
         isVerified: true,
@@ -1338,59 +1257,322 @@ export async function ensureOrbitStarterHubs(profile: UserPublicProfile): Promis
         hideMutedChannels: false,
         allowDms: true,
         allowMessageRequests: true,
-        favoriteChannelIds: ['ch-genel-sohbet'],
+        favoriteChannelIds: ['ch-genel-sohbet', 'ch-duyurular'],
         joinedAt: now,
         updatedAt: now,
       });
 
       await batch.commit();
-    } else if (!joinedSnap.exists() || !memberSnap.exists()) {
+    } else {
       const serverData = officialSnap.data() as OrbitServer;
-      const batch = writeBatch(db);
-      if (!memberSnap.exists()) {
-        batch.set(memberRef, {
-          uid: profile.uid,
-          serverId: officialServerId,
-          username: profile.username,
-          displayName: profile.displayName,
-          avatarId: profile.avatarId,
-          customAvatarUrl: profile.customAvatarUrl || '',
-          avatarFrame: profile.avatarFrame || 'orbit_pulse',
-          status: profile.status,
-          role: serverData.ownerUid === profile.uid ? 'owner' : 'member',
-          voiceChannelId: '',
-          voiceMuted: false,
-          voiceDeafened: false,
-          joinedAt: now,
-        });
-        batch.update(officialRef, {
-          memberCount: increment(1),
-          onlineCount: increment(1),
+      const isOfficialOwner = serverData.ownerUid === profile.uid;
+
+      if (!joinedSnap.exists() || !memberSnap.exists()) {
+        const batch = writeBatch(db);
+        if (!memberSnap.exists()) {
+          batch.set(memberRef, {
+            uid: profile.uid,
+            serverId: officialServerId,
+            username: profile.username,
+            displayName: profile.displayName,
+            avatarId: profile.avatarId,
+            customAvatarUrl: profile.customAvatarUrl || '',
+            avatarFrame: profile.avatarFrame || 'orbit_pulse',
+            status: profile.status,
+            role: isOfficialOwner ? 'owner' : 'member',
+            voiceChannelId: '',
+            voiceMuted: false,
+            voiceDeafened: false,
+            joinedAt: now,
+          });
+          batch.update(officialRef, {
+            memberCount: increment(1),
+            onlineCount: increment(1),
+            updatedAt: now,
+          });
+        }
+        if (!joinedSnap.exists()) {
+          batch.set(joinedRef, {
+            uid: profile.uid,
+            serverId: officialServerId,
+            name: serverData.name,
+            initials: serverData.initials,
+            iconColor: serverData.iconColor,
+            bannerStyle: serverData.bannerStyle || 'nebula',
+            template: serverData.template,
+            role: isOfficialOwner ? 'owner' : 'member',
+            isVerified: true,
+            unreadCount: 2,
+            muted: false,
+            showAllChannels: true,
+            hideMutedChannels: false,
+            allowDms: true,
+            allowMessageRequests: true,
+            favoriteChannelIds: ['ch-genel-sohbet', 'ch-duyurular'],
+            joinedAt: now,
+            updatedAt: now,
+          });
+        }
+        await batch.commit();
+      } else if (joinedSnap.exists() && joinedSnap.data()?.isVerified !== true) {
+        await updateDoc(joinedRef, {
+          isVerified: true,
           updatedAt: now,
-        });
+        }).catch(() => undefined);
       }
-      if (!joinedSnap.exists()) {
-        batch.set(joinedRef, {
-          uid: profile.uid,
-          serverId: officialServerId,
-          name: serverData.name,
-          initials: serverData.initials,
-          iconColor: serverData.iconColor,
-          template: serverData.template,
-          role: serverData.ownerUid === profile.uid ? 'owner' : 'member',
-          isVerified: serverData.isVerified,
-          unreadCount: 4,
-          muted: false,
-          showAllChannels: true,
-          hideMutedChannels: false,
-          allowDms: true,
-          allowMessageRequests: true,
-          favoriteChannelIds: ['ch-genel-sohbet'],
-          joinedAt: now,
-          updatedAt: now,
-        });
+
+      // Idempotent structural upgrade when official server owner signs in
+      if (isOfficialOwner) {
+        try {
+          const [catSnap, chSnap, roleSnap, rulesMsgSnap, annMsgSnap] = await Promise.all([
+            getDocs(collection(db, 'servers', officialServerId, 'categories')),
+            getDocs(collection(db, 'servers', officialServerId, 'channels')),
+            getDocs(collection(db, 'servers', officialServerId, 'roles')),
+            getDoc(doc(db, 'servers', officialServerId, 'channels', 'ch-kurallar', 'messages', 'msg-bot-rules')),
+            getDoc(doc(db, 'servers', officialServerId, 'channels', 'ch-duyurular', 'messages', 'msg-bot-announce')),
+          ]);
+
+          const catMap = new Map(catSnap.docs.map((d) => [d.id, d.data() as { name?: string; position?: number }]));
+          const chIds = new Set(chSnap.docs.map((d) => d.id));
+          const roleIds = new Set(roleSnap.docs.map((d) => d.id));
+          const upgradeBatch = writeBatch(db);
+          let hasUpgrades = false;
+
+          if (
+            (serverData.boostLevel || 0) < 3 ||
+            serverData.bannerStyle !== 'nebula' ||
+            serverData.verificationLevel !== 'low' ||
+            serverData.defaultNotifications !== 'mentions'
+          ) {
+            upgradeBatch.update(officialRef, {
+              boostLevel: Math.max(3, serverData.boostLevel || 3),
+              bannerStyle: 'nebula',
+              verificationLevel: 'low',
+              defaultNotifications: 'mentions',
+              description: officialDesc,
+              updatedAt: now,
+            });
+            hasUpgrades = true;
+          }
+
+          const infoCat = catMap.get('cat-bilgilendirme');
+          if (!infoCat) {
+            upgradeBatch.set(doc(db, 'servers', officialServerId, 'categories', 'cat-bilgilendirme'), {
+              id: 'cat-bilgilendirme',
+              serverId: officialServerId,
+              name: 'Bilgilendirme',
+              position: 0,
+              createdAt: now,
+            });
+            hasUpgrades = true;
+          } else if (infoCat.name !== 'Bilgilendirme' || infoCat.position !== 0) {
+            upgradeBatch.update(doc(db, 'servers', officialServerId, 'categories', 'cat-bilgilendirme'), {
+              name: 'Bilgilendirme',
+              position: 0,
+            });
+            hasUpgrades = true;
+          }
+
+          const genelCat = catMap.get('cat-genel-alan');
+          if (!genelCat) {
+            upgradeBatch.set(doc(db, 'servers', officialServerId, 'categories', 'cat-genel-alan'), {
+              id: 'cat-genel-alan',
+              serverId: officialServerId,
+              name: 'Topluluk Alanı',
+              position: 1,
+              createdAt: now,
+            });
+            hasUpgrades = true;
+          } else if (genelCat.name === 'Genel Alan' || genelCat.position !== 1) {
+            upgradeBatch.update(doc(db, 'servers', officialServerId, 'categories', 'cat-genel-alan'), {
+              name: 'Topluluk Alanı',
+              position: 1,
+            });
+            hasUpgrades = true;
+          }
+
+          if (!catMap.has('cat-ses-sahne')) {
+            upgradeBatch.set(doc(db, 'servers', officialServerId, 'categories', 'cat-ses-sahne'), {
+              id: 'cat-ses-sahne',
+              serverId: officialServerId,
+              name: 'Ses ve Sahne',
+              position: 2,
+              createdAt: now,
+            });
+            hasUpgrades = true;
+          }
+
+          const missingChannels: Array<{
+            id: string;
+            categoryId: string;
+            name: string;
+            topic: string;
+            type: OrbitChannelType;
+            position: number;
+          }> = [
+            {
+              id: 'ch-kurallar',
+              categoryId: 'cat-bilgilendirme',
+              name: 'kurallar',
+              topic: 'Orbit Resmi Topluluğu davranış kuralları ve güvenlik ilkeleri.',
+              type: 'rules',
+              position: 0,
+            },
+            {
+              id: 'ch-duyurular',
+              categoryId: 'cat-bilgilendirme',
+              name: 'duyurular',
+              topic: 'Resmi Orbit sürüm notları, yenilikler ve sistem duyuruları.',
+              type: 'announcement',
+              position: 1,
+            },
+            {
+              id: 'ch-geri-bildirim',
+              categoryId: 'cat-genel-alan',
+              name: 'geri-bildirim',
+              topic: 'Özellik istekleri, öneriler ve hata bildirimleri için forum başlıkları.',
+              type: 'forum',
+              position: 1,
+            },
+            {
+              id: 'ch-medya-vitrin',
+              categoryId: 'cat-genel-alan',
+              name: 'medya-vitrin',
+              topic: 'Topluluk ekran görüntüleri, tasarımlar ve yaratıcı paylaşımlar.',
+              type: 'media',
+              position: 2,
+            },
+            {
+              id: 'ch-topluluk-sahnesi',
+              categoryId: 'cat-ses-sahne',
+              name: 'Topluluk Sahnesi',
+              topic: 'Canlı yayınlar, topluluk buluşmaları ve soru-cevap etkinlikleri.',
+              type: 'voice',
+              position: 1,
+            },
+          ];
+
+          for (const chDef of missingChannels) {
+            if (!chIds.has(chDef.id)) {
+              upgradeBatch.set(doc(db, 'servers', officialServerId, 'channels', chDef.id), {
+                id: chDef.id,
+                serverId: officialServerId,
+                categoryId: chDef.categoryId,
+                name: chDef.name,
+                topic: chDef.topic,
+                type: chDef.type,
+                position: chDef.position,
+                isPrivate: false,
+                createdBy: profile.uid,
+                createdAt: now,
+                updatedAt: now,
+              });
+              hasUpgrades = true;
+            }
+          }
+
+          if (!roleIds.has('role-founder')) {
+            upgradeBatch.set(doc(db, 'servers', officialServerId, 'roles', 'role-founder'), {
+              id: 'role-founder',
+              serverId: officialServerId,
+              name: 'Kurucu Beta',
+              color: '#818CF8',
+              position: 4,
+              permissions: DEFAULT_EVERYONE_PERMISSIONS,
+              mentionable: true,
+              hoist: true,
+              isDefault: false,
+              createdAt: now,
+              updatedAt: now,
+            });
+            hasUpgrades = true;
+          }
+
+          if (!roleIds.has('role-mod')) {
+            upgradeBatch.set(doc(db, 'servers', officialServerId, 'roles', 'role-mod'), {
+              id: 'role-mod',
+              serverId: officialServerId,
+              name: 'Moderatör',
+              color: '#34D399',
+              position: 7,
+              permissions: [
+                ...DEFAULT_EVERYONE_PERMISSIONS,
+                'manageMessages',
+                'pinMessages',
+                'deleteMessages',
+                'kickMembers',
+                'manageInvites',
+              ],
+              mentionable: true,
+              hoist: true,
+              isDefault: false,
+              createdAt: now,
+              updatedAt: now,
+            });
+            hasUpgrades = true;
+          }
+
+          if (!rulesMsgSnap.exists()) {
+            upgradeBatch.set(
+              doc(db, 'servers', officialServerId, 'channels', 'ch-kurallar', 'messages', 'msg-bot-rules'),
+              {
+                id: 'msg-bot-rules',
+                serverId: officialServerId,
+                channelId: 'ch-kurallar',
+                authorUid: profile.uid,
+                authorName: 'Orbit Bot',
+                authorUsername: 'orbit_bot',
+                authorAvatarId: 'acoustics',
+                content: [
+                  '**Orbit Resmi Topluluğu · Temel Kurallar**',
+                  '1. Saygılı iletişim: Hakaret, taciz, nefret söylemi ve hedef göstermeye izin verilmez.',
+                  '2. Temiz akış: Spam, flood, izinsiz reklam ve doğrulanmamış davet bağlantıları yasaktır.',
+                  '3. Kanal düzeni: Sohbetleri ilgili kanallarda sürdür; spoiler içeren görselleri işaretle.',
+                  '4. Güvenlik: Hesap bilgilerini paylaşma; şüpheli durumları mesaj menüsünden bildir.',
+                ].join('\n'),
+                pinned: true,
+                isSpoiler: false,
+                reactions: { '✅': 4, '🛡️': 2 },
+                createdAt: now,
+                updatedAt: now,
+              }
+            );
+            hasUpgrades = true;
+          }
+
+          if (!annMsgSnap.exists()) {
+            upgradeBatch.set(
+              doc(db, 'servers', officialServerId, 'channels', 'ch-duyurular', 'messages', 'msg-bot-announce'),
+              {
+                id: 'msg-bot-announce',
+                serverId: officialServerId,
+                channelId: 'ch-duyurular',
+                authorUid: profile.uid,
+                authorName: 'Orbit Bot',
+                authorUsername: 'orbit_bot',
+                authorAvatarId: 'acoustics',
+                content: [
+                  '**Orbit Resmi Sunucusu & Orbit Bot Yayında!**',
+                  'Onaylı Resmi Orbit Topluluğu artık profesyonel kanal yapısı, canlı WebRTC ses/görüntü odaları ve etkileşimli **Orbit Bot** komutlarıyla hazır.',
+                  'Komutları görmek için herhangi bir metin kanalında `/yardim` yazabilirsin.',
+                ].join('\n'),
+                pinned: true,
+                isSpoiler: false,
+                reactions: { '🚀': 5, '🪐': 3 },
+                createdAt: now,
+                updatedAt: now,
+              }
+            );
+            hasUpgrades = true;
+          }
+
+          if (hasUpgrades) {
+            await upgradeBatch.commit();
+          }
+        } catch (upgradeErr) {
+          console.warn('Official server structure reconciliation skipped:', upgradeErr);
+        }
       }
-      await batch.commit();
     }
 
     // Seed discoverable community showcase (TEST Squadron) for Invite Preview & Explore if missing
@@ -1783,156 +1965,6 @@ export async function createServerInviteWithOptions(input: {
   }
 }
 
-export async function fetchServerSnapshotMap(
-  serverIds: string[]
-): Promise<Record<string, OrbitServer>> {
-  const uniqueIds = Array.from(new Set(serverIds.filter(Boolean))).slice(0, 25);
-  if (uniqueIds.length === 0) return {};
-  const entries = await Promise.all(
-    uniqueIds.map(async (srvId) => {
-      try {
-        const snap = await getDoc(doc(db, 'servers', srvId));
-        if (!snap.exists()) return null;
-        return [srvId, snap.data() as OrbitServer] as const;
-      } catch {
-        return null;
-      }
-    })
-  );
-  const map: Record<string, OrbitServer> = {};
-  for (const entry of entries) {
-    if (entry) map[entry[0]] = entry[1];
-  }
-  return map;
-}
-
-export async function sendServerInviteViaDm(input: {
-  sender: UserPublicProfile;
-  recipient: UserPublicProfile;
-  server?: OrbitServer | null;
-  serverRef?: JoinedServerRef | null;
-  expiresInHours?: number;
-  maxUses?: number;
-  customNote?: string;
-  existingCode?: string;
-}): Promise<{ code: string; inviteUrl: string; expiresAtMs: number }> {
-  const srvId = input.server?.id || input.serverRef?.serverId || '';
-  if (!srvId) {
-    throw new Error('Sunucu bilgisi bulunamadı.');
-  }
-
-  let resolvedServer = input.server || null;
-  if (!resolvedServer) {
-    try {
-      const snap = await getDoc(doc(db, 'servers', srvId));
-      if (snap.exists()) {
-        resolvedServer = snap.data() as OrbitServer;
-      }
-    } catch {
-      resolvedServer = null;
-    }
-  }
-
-  const fallbackRef = input.serverRef;
-  const effectiveServer: OrbitServer = resolvedServer || {
-    id: srvId,
-    name: fallbackRef?.name || 'Orbit Sunucusu',
-    initials: fallbackRef?.initials || 'OR',
-    iconColor: fallbackRef?.iconColor || 'from-indigo-600 to-violet-700',
-    iconUrl: fallbackRef?.iconUrl,
-    bannerStyle: fallbackRef?.bannerStyle,
-    bannerUrl: fallbackRef?.bannerUrl,
-    template: fallbackRef?.template || 'community',
-    ownerUid: fallbackRef?.role === 'owner' ? input.sender.uid : '',
-    isDiscoverable: false,
-    isVerified: Boolean(fallbackRef?.isVerified),
-    boostLevel: 0,
-    memberCount: 1,
-    onlineCount: 1,
-    description: '',
-    inviteCode: '',
-  };
-
-  const hours = input.expiresInHours !== undefined ? input.expiresInHours : 168; // 7 gün
-  const maxUses = input.maxUses !== undefined ? input.maxUses : 0;
-  let expiresAtMs = hours > 0 ? Date.now() + hours * 3600 * 1000 : 0;
-  let inviteCode = input.existingCode?.trim() || '';
-
-  if (!inviteCode) {
-    const canWriteServerInvite =
-      effectiveServer.ownerUid === input.sender.uid ||
-      fallbackRef?.role === 'owner' ||
-      fallbackRef?.role === 'admin';
-
-    if (canWriteServerInvite) {
-      const created = await createServerInviteWithOptions({
-        server: effectiveServer,
-        createdBy: input.sender.uid,
-        expiresInHours: hours,
-        maxUses,
-      });
-      inviteCode = created.code;
-      expiresAtMs = created.expiresAtMs || 0;
-    } else {
-      // Standard members create a scoped public invite index entry (7-day default)
-      const generatedCode = `ORB${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-      const cleanIconUrl = sanitizeRuleSafeImageUrl(effectiveServer.iconUrl, 180000);
-      const cleanBannerUrl = sanitizeRuleSafeImageUrl(effectiveServer.bannerUrl, 220000);
-      try {
-        await setDoc(doc(db, 'invites', generatedCode), {
-          code: generatedCode,
-          serverId: effectiveServer.id,
-          serverName: effectiveServer.name.trim().slice(0, 48) || 'Orbit Sunucusu',
-          serverInitials: effectiveServer.initials.slice(0, 4) || 'OR',
-          iconColor: effectiveServer.iconColor,
-          ...(cleanIconUrl ? { iconUrl: cleanIconUrl } : {}),
-          ...(effectiveServer.bannerStyle
-            ? { bannerStyle: effectiveServer.bannerStyle.slice(0, 32) }
-            : {}),
-          ...(cleanBannerUrl ? { bannerUrl: cleanBannerUrl } : {}),
-          template: effectiveServer.template,
-          verified: Boolean(effectiveServer.isVerified),
-          onlineCount: Math.max(0, Math.round(effectiveServer.onlineCount || 0)),
-          memberCount: Math.max(1, Math.round(effectiveServer.memberCount || 1)),
-          expiresAtMs,
-          maxUses,
-          usesCount: 0,
-          createdBy: input.sender.uid,
-          createdAt: serverTimestamp(),
-        });
-        inviteCode = generatedCode;
-      } catch {
-        inviteCode = effectiveServer.inviteCode || 'ORBITRESMI';
-        expiresAtMs = 0;
-      }
-    }
-  }
-
-  const inviteUrl = `https://orbit.chat/davet/${inviteCode}`;
-  const threadId = await createOrGetDmThread(input.sender, input.recipient);
-  const cleanNote = input.customNote?.trim();
-  const expiryText =
-    hours === 168
-      ? 'Davet 7 gün içinde geçersiz olacak.'
-      : hours > 0
-        ? `Davet ${hours >= 24 ? `${Math.round(hours / 24)} gün` : `${hours} saat`} geçerlidir.`
-        : 'Süresiz sunucu daveti.';
-  const msgLines = [
-    `Seni **${effectiveServer.name}** sunucusuna davet ettim!`,
-    ...(cleanNote ? [cleanNote] : []),
-    `${inviteUrl} · _${expiryText}_`,
-  ];
-
-  await sendDmMessage({
-    threadId,
-    participantUids: [input.sender.uid, input.recipient.uid].sort(),
-    profile: input.sender,
-    content: msgLines.join('\n'),
-  });
-
-  return { code: inviteCode, inviteUrl, expiresAtMs };
-}
-
 export async function revokeServerInvite(serverId: string, code: string): Promise<void> {
   const batch = writeBatch(db);
   batch.delete(doc(db, 'invites', code));
@@ -2174,8 +2206,8 @@ export async function createServerChannel(input: {
       id,
       serverId: input.serverId,
       categoryId: input.categoryId,
-      name: input.name.trim(),
-      topic: input.topic.trim(),
+      name: input.name.trim().slice(0, 48),
+      topic: input.topic.trim().slice(0, 1024),
       type: input.type,
       position: input.position,
       isPrivate: input.isPrivate,
@@ -2654,6 +2686,12 @@ export async function sendChannelMessage(input: {
   forwardedFrom?: string;
   isSpoiler?: boolean;
   attachment?: MessageAttachmentInput;
+  overrideAuthor?: {
+    displayName: string;
+    username: string;
+    avatarId: OrbitAvatarId;
+  };
+  initialReactions?: Record<string, number>;
   notificationContext?: {
     serverName?: string;
     channelName?: string;
@@ -2668,18 +2706,21 @@ export async function sendChannelMessage(input: {
   const clean = input.content.trim().slice(0, 2000);
   const mentions = extractMentions(clean);
   const path = `servers/${input.serverId}/channels/${input.channelId}/messages/${id}`;
+  const authorName = (input.overrideAuthor?.displayName || input.profile.displayName).trim().slice(0, 32);
+  const authorUsername = (input.overrideAuthor?.username || input.profile.username).trim().toLowerCase();
+  const authorAvatarId = input.overrideAuthor?.avatarId || input.profile.avatarId;
   const payload: Record<string, unknown> = {
     id,
     serverId: input.serverId,
     channelId: input.channelId,
     authorUid: input.profile.uid,
-    authorName: input.profile.displayName,
-    authorUsername: input.profile.username,
-    authorAvatarId: input.profile.avatarId,
+    authorName,
+    authorUsername,
+    authorAvatarId,
     content: clean,
     pinned: false,
     isSpoiler: Boolean(input.isSpoiler),
-    reactions: {},
+    reactions: input.initialReactions ? { ...input.initialReactions } : {},
     reactionUsers: {},
     createdAt: now,
     updatedAt: now,
@@ -3260,13 +3301,11 @@ export async function deleteDmMessage(threadId: string, messageId: string): Prom
 
 export async function saveUserBookmark(input: {
   ownerUid: string;
-  sourceType: 'channel' | 'dm' | 'group';
+  sourceType: 'channel' | 'dm';
   serverId?: string;
   channelId?: string;
   channelName?: string;
   threadId?: string;
-  groupId?: string;
-  groupName?: string;
   messageId: string;
   authorName: string;
   contentPreview: string;
@@ -3286,8 +3325,6 @@ export async function saveUserBookmark(input: {
   if (input.channelId) payload.channelId = input.channelId;
   if (input.channelName) payload.channelName = input.channelName.slice(0, 48);
   if (input.threadId) payload.threadId = input.threadId;
-  if (input.groupId) payload.groupId = input.groupId;
-  if (input.groupName) payload.groupName = input.groupName.slice(0, 48);
   try {
     await setDoc(doc(db, 'users', input.ownerUid, 'bookmarks', id), payload);
   } catch (error) {
@@ -3306,13 +3343,11 @@ export async function deleteUserBookmark(ownerUid: string, bookmarkId: string): 
 
 export async function createMessageReminder(input: {
   ownerUid: string;
-  sourceType: 'channel' | 'dm' | 'group';
+  sourceType: 'channel' | 'dm';
   serverId?: string;
   channelId?: string;
   channelName?: string;
   threadId?: string;
-  groupId?: string;
-  groupName?: string;
   messageId: string;
   authorName: string;
   contentPreview: string;
@@ -3339,8 +3374,6 @@ export async function createMessageReminder(input: {
   if (input.channelId) payload.channelId = input.channelId;
   if (input.channelName) payload.channelName = input.channelName.slice(0, 48);
   if (input.threadId) payload.threadId = input.threadId;
-  if (input.groupId) payload.groupId = input.groupId;
-  if (input.groupName) payload.groupName = input.groupName.slice(0, 48);
   try {
     await setDoc(doc(db, 'users', input.ownerUid, 'reminders', id), payload);
   } catch (error) {
@@ -3391,8 +3424,6 @@ export interface NotificationEmitDraft {
   serverName?: string;
   channelId?: string;
   channelName?: string;
-  groupId?: string;
-  groupName?: string;
   dmThreadId?: string;
   messageId?: string;
   emoji?: string;
@@ -3553,7 +3584,6 @@ export async function dispatchNotifications(
     const targetUrl = buildNotificationTargetUrl({
       type: draft.type,
       dmThreadId: draft.dmThreadId,
-      groupId: draft.groupId,
       serverId: draft.serverId,
       channelId: draft.channelId,
       messageId: draft.messageId,
@@ -3595,8 +3625,6 @@ export async function dispatchNotifications(
       if (draft.serverName) docPayload.serverName = draft.serverName.trim().slice(0, 48);
       if (draft.channelId) docPayload.channelId = sanitizeNotificationIdFragment(draft.channelId, 120);
       if (draft.channelName) docPayload.channelName = draft.channelName.trim().slice(0, 48);
-      if (draft.groupId) docPayload.groupId = sanitizeNotificationIdFragment(draft.groupId, 120);
-      if (draft.groupName) docPayload.groupName = draft.groupName.trim().slice(0, 48);
       if (draft.dmThreadId) docPayload.dmThreadId = sanitizeNotificationIdFragment(draft.dmThreadId, 120);
       if (draft.messageId) docPayload.messageId = sanitizeNotificationIdFragment(draft.messageId, 120);
       if (draft.emoji) docPayload.emoji = draft.emoji.trim().slice(0, 32);
@@ -3634,7 +3662,6 @@ export async function dispatchNotifications(
         item.targetUrl,
         item.draft.serverId || '',
         item.draft.channelId || '',
-        item.draft.groupId || '',
         item.draft.dmThreadId || '',
         item.draft.messageId || '',
       ].join('|');
@@ -3661,7 +3688,7 @@ export async function dispatchNotifications(
 
     await Promise.allSettled(
       Array.from(pushGroups.values()).map((grp) =>
-        fetch(resolveOrbitApiUrl('/api/notifications/push'), {
+        fetch('/api/notifications/push', {
           method: 'POST',
           keepalive: true,
           headers: {
@@ -3687,19 +3714,15 @@ export async function notifyMessageReaction(input: {
   serverName?: string;
   channelId?: string;
   channelName?: string;
-  groupId?: string;
-  groupName?: string;
   dmThreadId?: string;
 }): Promise<void> {
   if (!input.recipientUid || input.recipientUid === input.sender.uid) return;
   const cleanPreview = (input.messagePreview || 'Mesaj').trim().slice(0, 90);
-  const locationPrefix = input.groupName
-    ? `Grup: ${input.groupName}`
-    : input.dmThreadId
-      ? 'Direkt Mesaj'
-      : input.channelName
-        ? `#${input.channelName}`
-        : 'Kanal';
+  const locationPrefix = input.dmThreadId
+    ? 'Direkt Mesaj'
+    : input.channelName
+      ? `#${input.channelName}`
+      : 'Kanal';
   await dispatchNotifications(input.sender, [
     {
       recipientUid: input.recipientUid,
@@ -3711,8 +3734,6 @@ export async function notifyMessageReaction(input: {
       serverName: input.serverName,
       channelId: input.channelId,
       channelName: input.channelName,
-      groupId: input.groupId,
-      groupName: input.groupName,
       dmThreadId: input.dmThreadId,
       messageId: input.messageId,
       emoji: input.emoji,
@@ -3763,8 +3784,6 @@ export async function sendVoiceCallNotification(input: {
   sender: UserPublicProfile;
   recipientUid: string;
   dmThreadId?: string;
-  groupId?: string;
-  groupName?: string;
   serverId?: string;
   serverName?: string;
   channelId?: string;
@@ -3773,11 +3792,9 @@ export async function sendVoiceCallNotification(input: {
 }): Promise<void> {
   if (!input.recipientUid || input.recipientUid === input.sender.uid) return;
   const callKind = input.isVideo ? 'Görüntülü Arama' : 'Sesli Arama';
-  const body = input.groupId
-    ? `${input.sender.displayName}, "${input.groupName || 'Grup Sohbeti'}" içinde ${callKind.toLowerCase()} başlattı.`
-    : input.dmThreadId
-      ? `${input.sender.displayName} seni doğrudan ${callKind.toLowerCase()} ile arıyor.`
-      : `${input.sender.displayName} seni ${input.channelName || 'ses kanalına'} davet ediyor.`;
+  const body = input.dmThreadId
+    ? `${input.sender.displayName} seni doğrudan ${callKind.toLowerCase()} ile arıyor.`
+    : `${input.sender.displayName} seni ${input.channelName || 'ses kanalına'} davet ediyor.`;
   const timeWindow = String(Math.floor(Date.now() / 15_000));
   await dispatchNotifications(input.sender, [
     {
@@ -3786,7 +3803,7 @@ export async function sendVoiceCallNotification(input: {
       title: `${callKind} · ${input.sender.displayName}`,
       body,
       dedupeParts: [
-        input.groupId || input.dmThreadId || input.channelId || 'call',
+        input.dmThreadId || input.channelId || 'call',
         input.sender.uid,
         input.recipientUid,
         timeWindow,
@@ -3795,397 +3812,9 @@ export async function sendVoiceCallNotification(input: {
       serverName: input.serverName,
       channelId: input.channelId,
       channelName: input.channelName,
-      groupId: input.groupId,
-      groupName: input.groupName,
       dmThreadId: input.dmThreadId,
     },
   ]);
-}
-
-// ============================================================================
-// GROUP CHATS (#13)
-// ============================================================================
-
-function toParticipantMeta(profile: UserPublicProfile): DmParticipantMeta {
-  return {
-    uid: profile.uid,
-    username: profile.username,
-    displayName: resolveSafeMemberDisplayName(profile),
-    avatarId: profile.avatarId || 'eclipse',
-    customAvatarUrl: sanitizeRuleSafeImageUrl(profile.customAvatarUrl, 180000),
-    status: profile.status || 'online',
-    bannerStyle: profile.bannerStyle || 'nebula',
-    avatarFrame: profile.avatarFrame || 'orbit_pulse',
-  };
-}
-
-function buildGroupInitials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  if (words.length >= 2) {
-    return `${words[0][0] || 'G'}${words[1][0] || 'R'}`.toUpperCase().slice(0, 3);
-  }
-  return (name.trim().slice(0, 2) || 'GR').toUpperCase();
-}
-
-export async function createGroupChat(input: {
-  self: UserPublicProfile;
-  name: string;
-  members: UserPublicProfile[];
-  iconColor?: string;
-  photoUrl?: string;
-}): Promise<string> {
-  const groupId = `grp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-  const cleanName = input.name.trim().slice(0, 48);
-  const allMembers = [input.self, ...input.members];
-  const uniqueMap = new Map<string, DmParticipantMeta>();
-  for (const m of allMembers) {
-    if (m.uid && !uniqueMap.has(m.uid) && uniqueMap.size < 25) {
-      uniqueMap.set(m.uid, toParticipantMeta(m));
-    }
-  }
-  const memberUids = Array.from(uniqueMap.keys());
-  if (memberUids.length < 2) {
-    throw new Error('Grup kurmak için en az 1 arkadaşınızı seçmelisiniz.');
-  }
-  const memberProfiles: Record<string, DmParticipantMeta> = {};
-  for (const [uid, meta] of uniqueMap.entries()) {
-    memberProfiles[uid] = meta;
-  }
-
-  const now = serverTimestamp();
-  const payload: Record<string, unknown> = {
-    id: groupId,
-    name: cleanName,
-    initials: buildGroupInitials(cleanName),
-    iconColor: (input.iconColor || 'from-indigo-600 to-violet-700').slice(0, 32),
-    photoUrl: sanitizeRuleSafeImageUrl(input.photoUrl, 180000),
-    ownerUid: input.self.uid,
-    memberUids,
-    memberProfiles,
-    lastMessage: `${input.self.displayName} grubu oluşturdu.`,
-    lastSenderUid: input.self.uid,
-    createdAt: now,
-    updatedAt: now,
-  };
-
-  try {
-    await setDoc(doc(db, 'groupChats', groupId), payload);
-    return groupId;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `groupChats/${groupId}`);
-  }
-}
-
-export async function updateGroupChatInfo(input: {
-  groupId: string;
-  name: string;
-  photoUrl?: string;
-  iconColor?: string;
-}): Promise<void> {
-  const cleanName = input.name.trim().slice(0, 48);
-  const path = `groupChats/${input.groupId}`;
-  try {
-    await updateDoc(doc(db, 'groupChats', input.groupId), {
-      name: cleanName,
-      initials: buildGroupInitials(cleanName),
-      ...(input.photoUrl !== undefined
-        ? { photoUrl: sanitizeRuleSafeImageUrl(input.photoUrl, 180000) }
-        : {}),
-      ...(input.iconColor ? { iconColor: input.iconColor.slice(0, 32) } : {}),
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-export async function addGroupChatMembers(input: {
-  groupId: string;
-  currentMemberUids: string[];
-  currentProfiles: Record<string, DmParticipantMeta>;
-  newMembers: UserPublicProfile[];
-}): Promise<void> {
-  const nextProfiles: Record<string, DmParticipantMeta> = { ...input.currentProfiles };
-  const nextUids = new Set<string>(input.currentMemberUids);
-  for (const m of input.newMembers) {
-    if (!m.uid || nextUids.size >= 25) break;
-    nextUids.add(m.uid);
-    nextProfiles[m.uid] = toParticipantMeta(m);
-  }
-  const path = `groupChats/${input.groupId}`;
-  try {
-    await updateDoc(doc(db, 'groupChats', input.groupId), {
-      memberUids: Array.from(nextUids),
-      memberProfiles: nextProfiles,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-export async function removeGroupChatMember(input: {
-  groupId: string;
-  currentMemberUids: string[];
-  currentProfiles: Record<string, DmParticipantMeta>;
-  targetUid: string;
-}): Promise<void> {
-  const nextUids = input.currentMemberUids.filter((id) => id !== input.targetUid);
-  const nextProfiles = { ...input.currentProfiles };
-  delete nextProfiles[input.targetUid];
-  const path = `groupChats/${input.groupId}`;
-  try {
-    await updateDoc(doc(db, 'groupChats', input.groupId), {
-      memberUids: nextUids,
-      memberProfiles: nextProfiles,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-export async function leaveGroupChat(input: {
-  groupId: string;
-  currentMemberUids: string[];
-  currentProfiles: Record<string, DmParticipantMeta>;
-  selfUid: string;
-  ownerUid: string;
-}): Promise<void> {
-  const remainingUids = input.currentMemberUids.filter((id) => id !== input.selfUid);
-  const path = `groupChats/${input.groupId}`;
-  try {
-    if (remainingUids.length === 0) {
-      await deleteDoc(doc(db, 'groupChats', input.groupId));
-      return;
-    }
-    const nextProfiles = { ...input.currentProfiles };
-    delete nextProfiles[input.selfUid];
-    const nextOwnerUid = input.ownerUid === input.selfUid ? remainingUids[0] : input.ownerUid;
-    await updateDoc(doc(db, 'groupChats', input.groupId), {
-      memberUids: remainingUids,
-      memberProfiles: nextProfiles,
-      ownerUid: nextOwnerUid,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-export async function sendGroupMessage(input: {
-  groupId: string;
-  groupName: string;
-  memberUids: string[];
-  profile: UserPublicProfile;
-  content: string;
-  replyTargetId?: string;
-  replyPreview?: string;
-  forwardedFrom?: string;
-  isSpoiler?: boolean;
-  attachment?: MessageAttachmentInput;
-}): Promise<void> {
-  const msgId = `grm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-  const clean = input.content.trim().slice(0, 2000);
-  const now = serverTimestamp();
-  const batch = writeBatch(db);
-  const payload: Record<string, unknown> = {
-    id: msgId,
-    groupId: input.groupId,
-    memberUids: input.memberUids.slice(0, 25),
-    authorUid: input.profile.uid,
-    authorName: resolveSafeMemberDisplayName(input.profile),
-    authorUsername: input.profile.username,
-    authorAvatarId: input.profile.avatarId || 'eclipse',
-    content: clean,
-    isSpoiler: Boolean(input.isSpoiler),
-    reactions: {},
-    reactionUsers: {},
-    createdAt: now,
-  };
-  const customAvatar = sanitizeRuleSafeImageUrl(input.profile.customAvatarUrl, 180000);
-  if (customAvatar) {
-    payload.authorCustomAvatarUrl = customAvatar;
-  }
-  if (input.replyTargetId) payload.replyTargetId = input.replyTargetId.slice(0, 128);
-  if (input.replyPreview) payload.replyPreview = input.replyPreview.slice(0, 180);
-  if (input.forwardedFrom) payload.forwardedFrom = input.forwardedFrom.slice(0, 120);
-  if (input.attachment) {
-    payload.attachmentType = input.attachment.type;
-    payload.attachmentUrl = input.attachment.url.slice(0, 320000);
-    if (input.attachment.name) {
-      payload.attachmentName = input.attachment.name.trim().slice(0, 120);
-    }
-    if (typeof input.attachment.durationSec === 'number') {
-      payload.attachmentDurationSec = Math.max(0, Math.min(120, Math.round(input.attachment.durationSec)));
-    }
-    if (Array.isArray(input.attachment.waveform) && input.attachment.waveform.length > 0) {
-      payload.attachmentWaveform = input.attachment.waveform.slice(0, 48);
-    }
-  }
-
-  const preview = clean || buildAttachmentSummary(input.attachment) || 'Mesaj gönderdi';
-  batch.set(doc(db, 'groupChats', input.groupId, 'messages', msgId), payload);
-  batch.update(doc(db, 'groupChats', input.groupId), {
-    lastMessage: `${resolveSafeMemberDisplayName(input.profile)}: ${preview}`.slice(0, 220),
-    lastSenderUid: input.profile.uid,
-    updatedAt: now,
-  });
-
-  try {
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `groupChats/${input.groupId}`);
-  }
-
-  const recipients = input.memberUids.filter((uid) => uid && uid !== input.profile.uid).slice(0, 25);
-  if (recipients.length > 0) {
-    const drafts: NotificationEmitDraft[] = recipients.map((recipientUid) => ({
-      recipientUid,
-      type: 'group_message',
-      title: `${input.groupName} · ${resolveSafeMemberDisplayName(input.profile)}`,
-      body: preview,
-      dedupeParts: [msgId, recipientUid],
-      groupId: input.groupId,
-      groupName: input.groupName,
-      messageId: msgId,
-    }));
-    void dispatchNotifications(input.profile, drafts);
-  }
-}
-
-export async function editGroupMessage(input: {
-  groupId: string;
-  messageId: string;
-  content: string;
-}): Promise<void> {
-  const path = `groupChats/${input.groupId}/messages/${input.messageId}`;
-  try {
-    await updateDoc(doc(db, 'groupChats', input.groupId, 'messages', input.messageId), {
-      content: input.content.trim().slice(0, 2000),
-      editedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-export async function deleteGroupMessage(groupId: string, messageId: string): Promise<void> {
-  const path = `groupChats/${groupId}/messages/${messageId}`;
-  try {
-    await deleteDoc(doc(db, 'groupChats', groupId, 'messages', messageId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
-}
-
-export async function updateGroupMessageReactions(input: {
-  groupId: string;
-  messageId: string;
-  reactions: Record<string, number>;
-  reactionUsers?: Record<string, string[]>;
-}): Promise<void> {
-  const path = `groupChats/${input.groupId}/messages/${input.messageId}`;
-  try {
-    await updateDoc(doc(db, 'groupChats', input.groupId, 'messages', input.messageId), {
-      reactions: input.reactions,
-      ...(input.reactionUsers !== undefined ? { reactionUsers: input.reactionUsers } : {}),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-// ============================================================================
-// WEBRTC GROUP CALL & SCREEN SHARE SIGNALING (#14, #15)
-// ============================================================================
-
-export async function upsertRtcParticipant(input: {
-  roomId: string;
-  roomType: RtcRoomType;
-  serverId?: string;
-  channelId?: string;
-  groupId?: string;
-  dmThreadId?: string;
-  profile: UserPublicProfile;
-  muted: boolean;
-  deafened: boolean;
-  speaking: boolean;
-  screenSharing: boolean;
-  joinedAtMs: number;
-}): Promise<void> {
-  const roomRef = doc(db, 'rtcRooms', input.roomId);
-  const participantRef = doc(db, 'rtcRooms', input.roomId, 'participants', input.profile.uid);
-  const now = serverTimestamp();
-
-  const roomSnap = await getDoc(roomRef).catch(() => null);
-  if (!roomSnap || !roomSnap.exists()) {
-    const roomPayload: Record<string, unknown> = {
-      roomId: input.roomId,
-      roomType: input.roomType,
-      createdBy: input.profile.uid,
-      createdAt: now,
-      updatedAt: now,
-    };
-    if (input.serverId) roomPayload.serverId = input.serverId;
-    if (input.channelId) roomPayload.channelId = input.channelId;
-    if (input.groupId) roomPayload.groupId = input.groupId;
-    if (input.dmThreadId) roomPayload.dmThreadId = input.dmThreadId;
-    await setDoc(roomRef, roomPayload, { merge: true }).catch(() => undefined);
-  }
-
-  const participantPayload: Record<string, unknown> = {
-    uid: input.profile.uid,
-    roomId: input.roomId,
-    roomType: input.roomType,
-    displayName: resolveSafeMemberDisplayName(input.profile),
-    avatarId: input.profile.avatarId || 'eclipse',
-    customAvatarUrl: sanitizeRuleSafeImageUrl(input.profile.customAvatarUrl, 180000),
-    muted: input.muted,
-    deafened: input.deafened,
-    speaking: input.speaking,
-    screenSharing: input.screenSharing,
-    joinedAtMs: Math.max(0, Math.round(input.joinedAtMs)),
-    updatedAt: now,
-  };
-  if (input.serverId) participantPayload.serverId = input.serverId;
-  if (input.channelId) participantPayload.channelId = input.channelId;
-  if (input.groupId) participantPayload.groupId = input.groupId;
-  if (input.dmThreadId) participantPayload.dmThreadId = input.dmThreadId;
-
-  await setDoc(participantRef, participantPayload, { merge: true }).catch(() => undefined);
-}
-
-export async function removeRtcParticipant(roomId: string, uid: string): Promise<void> {
-  if (!roomId || !uid) return;
-  await deleteDoc(doc(db, 'rtcRooms', roomId, 'participants', uid)).catch(() => undefined);
-}
-
-export async function sendRtcSignal(input: {
-  roomId: string;
-  fromUid: string;
-  toUid: string;
-  type: 'offer' | 'answer' | 'ice' | 'bye';
-  sdp?: string;
-  candidate?: string;
-}): Promise<void> {
-  const signalId = `sig-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  const payload: Record<string, unknown> = {
-    id: signalId,
-    roomId: input.roomId,
-    fromUid: input.fromUid,
-    toUid: input.toUid,
-    type: input.type,
-    createdAt: serverTimestamp(),
-  };
-  if (input.sdp) payload.sdp = input.sdp.slice(0, 65000);
-  if (input.candidate) payload.candidate = input.candidate.slice(0, 4096);
-  await setDoc(doc(db, 'rtcRooms', input.roomId, 'signals', signalId), payload).catch(() => undefined);
-}
-
-export async function deleteRtcSignal(roomId: string, signalId: string): Promise<void> {
-  if (!roomId || !signalId) return;
-  await deleteDoc(doc(db, 'rtcRooms', roomId, 'signals', signalId)).catch(() => undefined);
 }
 
 
