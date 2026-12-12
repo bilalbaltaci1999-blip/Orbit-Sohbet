@@ -49,7 +49,15 @@ describe('OrbitLegalPage & legal documents completeness', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Gizlilik Politikası' })).toBeInTheDocument();
     expect(screen.getByText('ORB-GP-2026')).toBeInTheDocument();
     expect(screen.getAllByText('11 Aralık 2026').length).toBeGreaterThan(0);
-    expect(screen.getByText('[VERİ SORUMLUSU ÜNVANI]')).toBeInTheDocument();
+    expect(screen.getByText('Bilal Baltacı')).toBeInTheDocument();
+    expect(screen.getByText('Canlı Sürüm (Genel Yayın)')).toBeInTheDocument();
+    expect(screen.getByText('Orbit Sohbet (orbitsohbet.com)')).toBeInTheDocument();
+    expect(screen.getByText('Orbit Sohbet')).toBeInTheDocument();
+
+    const privacyText = JSON.stringify(PRIVACY_POLICY_DOCUMENT);
+    const termsText = JSON.stringify(TERMS_OF_SERVICE_DOCUMENT);
+    expect(privacyText).not.toMatch(/\[[A-ZÇĞİÖŞÜ]{3,}[^\]]*\]/);
+    expect(termsText).not.toMatch(/\[[A-ZÇĞİÖŞÜ]{3,}[^\]]*\]/);
 
     for (const section of PRIVACY_POLICY_DOCUMENT.sections) {
       const sectionEl = container.querySelector(`#${section.id}`);
@@ -58,7 +66,7 @@ describe('OrbitLegalPage & legal documents completeness', () => {
       expect(tocLinks.length).toBeGreaterThan(0);
     }
 
-    const homeLinks = screen.getAllByRole('link', { name: 'Orbit Ana Sayfasına Dön' });
+    const homeLinks = screen.getAllByRole('link', { name: 'Orbit Sohbet Ana Sayfasına Dön' });
     expect(homeLinks.length).toBeGreaterThanOrEqual(2);
     expect(homeLinks[homeLinks.length - 1]).toHaveAttribute('href', '/');
     await user.click(homeLinks[homeLinks.length - 1]);

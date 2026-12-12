@@ -66,10 +66,10 @@ export function OrbitLegalPage({ docType, onNavigatePath }: OrbitLegalPageProps)
             <a
               href="/"
               onClick={handleSpaLink('/')}
-              aria-label="Orbit Ana Sayfasına Dön"
+              aria-label="Orbit Sohbet Ana Sayfasına Dön"
               className="inline-flex items-center rounded-[var(--orb-radius-md)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--orb-focus-ring)]"
             >
-              <OrbitWordmark size="sm" />
+              <OrbitWordmark size="sm" label="Orbit Sohbet" />
             </a>
             <span
               aria-hidden="true"
@@ -115,7 +115,7 @@ export function OrbitLegalPage({ docType, onNavigatePath }: OrbitLegalPageProps)
               className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-[var(--orb-radius-md)] text-xs font-semibold bg-[var(--orb-bg-surface)] text-[var(--orb-text-primary)] border border-[var(--orb-border-strong)] hover:bg-[var(--orb-bg-hover)] transition-colors whitespace-nowrap"
             >
               <Icon icon={ArrowLeft} size="xs" />
-              <span>Orbit Ana Sayfa</span>
+              <span>Orbit Sohbet Ana Sayfa</span>
             </a>
           </nav>
         </div>
@@ -163,16 +163,6 @@ export function OrbitLegalPage({ docType, onNavigatePath }: OrbitLegalPageProps)
             </p>
           </div>
 
-          {/* Kurumsal & Yayımlama Öncesi Hukuki Doğrulama Notu */}
-          <div className="rounded-[var(--orb-radius-lg)] border border-[var(--orb-border-subtle)] bg-[var(--orb-warning-soft)] p-4 flex items-start gap-3">
-            <div className="pt-0.5 shrink-0">
-              <Icon icon={AlertTriangle} size="sm" tone="warning" />
-            </div>
-            <p className="text-xs sm:text-sm text-[var(--orb-text-primary)] leading-relaxed">
-              {doc.reviewNotice}
-            </p>
-          </div>
-
           {/* Veri Sorumlusu / Hizmet Sağlayıcı Özet Tablosu */}
           <div className="rounded-[var(--orb-radius-lg)] border border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)] p-4 sm:p-5">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--orb-text-muted)] mb-3">
@@ -182,13 +172,7 @@ export function OrbitLegalPage({ docType, onNavigatePath }: OrbitLegalPageProps)
               {doc.identityFacts.map((row) => (
                 <div key={row.label} className="space-y-0.5 min-w-0">
                   <dt className="text-xs text-[var(--orb-text-muted)]">{row.label}</dt>
-                  <dd
-                    className={`text-xs sm:text-sm break-words ${
-                      row.isPlaceholder
-                        ? 'font-mono font-medium text-[var(--orb-warning-text)]'
-                        : 'font-medium text-[var(--orb-text-primary)]'
-                    }`}
-                  >
+                  <dd className="text-xs sm:text-sm break-words font-medium text-[var(--orb-text-primary)]">
                     {row.value}
                   </dd>
                 </div>
@@ -426,7 +410,7 @@ export function OrbitLegalPage({ docType, onNavigatePath }: OrbitLegalPageProps)
                   className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-[var(--orb-radius-md)] text-xs sm:text-sm font-semibold bg-[var(--orb-accent)] text-[var(--orb-text-on-accent)] hover:bg-[var(--orb-accent-hover)] transition-colors"
                 >
                   <Icon icon={Home} size="sm" />
-                  <span>Orbit Ana Sayfasına Dön</span>
+                  <span>Orbit Sohbet Ana Sayfasına Dön</span>
                 </a>
               </div>
             </Card>
@@ -438,7 +422,7 @@ export function OrbitLegalPage({ docType, onNavigatePath }: OrbitLegalPageProps)
       <footer className="border-t border-[var(--orb-border-subtle)] bg-[var(--orb-bg-primary)] py-8 mt-8">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[var(--orb-text-muted)]">
           <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-3 gap-y-1">
-            <span>© {CURRENT_YEAR} Orbit (orbitsohbet.com)</span>
+            <span>© {CURRENT_YEAR} Orbit Sohbet (orbitsohbet.com)</span>
             <span aria-hidden="true">·</span>
             <a
               href={`mailto:${ORBIT_SUPPORT_EMAIL}`}

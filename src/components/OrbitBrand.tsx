@@ -103,9 +103,11 @@ export function OrbitAppIconBadge({
 export function OrbitWordmark({
   size = 'md',
   iconVariant = 'aurora_limited',
+  label = 'Orbit',
 }: {
   size?: 'sm' | 'md';
   iconVariant?: OrbitAppIconId;
+  label?: string;
 }) {
   const iconSize = size === 'sm' ? 'w-7 h-7' : 'w-8 h-8';
   const textSize = size === 'sm' ? 'text-lg' : 'text-xl';
@@ -119,7 +121,7 @@ export function OrbitWordmark({
         <OrbitAppIconBadge variant={iconVariant} sizeClass={iconSize} />
       </motion.div>
       <span className={`${textSize} font-bold tracking-tight text-[var(--orb-text-primary)] font-display`}>
-        Orbit
+        {label}
       </span>
     </div>
   );

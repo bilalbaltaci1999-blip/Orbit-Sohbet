@@ -121,9 +121,9 @@ export function AuthScreen({ onNavigatePath }: AuthScreenProps = {}) {
   useEffect(() => {
     if (legalModal === 'terms') {
       applyOrbitPageMeta({
-        title: 'Hizmet Koşulları | Orbit',
+        title: 'Hizmet Şartları | Orbit Sohbet',
         description:
-          'Orbit topluluk ve iletişim platformunun kullanım şartları ve hizmet koşulları.',
+          'Orbit Sohbet topluluk ve iletişim platformunun kullanım şartları ve hizmet koşulları.',
         robots: 'index, follow',
         canonicalPath: '/',
       });
@@ -131,9 +131,9 @@ export function AuthScreen({ onNavigatePath }: AuthScreenProps = {}) {
     }
     if (legalModal === 'privacy') {
       applyOrbitPageMeta({
-        title: 'Gizlilik Politikası | Orbit',
+        title: 'Gizlilik Politikası | Orbit Sohbet',
         description:
-          'Orbit kullanıcı verilerinin korunması, işlenmesi ve gizlilik politikası ilkeleri.',
+          'Orbit Sohbet kullanıcı verilerinin korunması, işlenmesi ve gizlilik politikası ilkeleri.',
         robots: 'index, follow',
         canonicalPath: '/',
       });
@@ -301,7 +301,7 @@ export function AuthScreen({ onNavigatePath }: AuthScreenProps = {}) {
     }
     if (!acceptedTerms) {
       setErrorMessage(
-        "Devam etmek için Orbit'in Hizmet Koşulları'nı ve Gizlilik Politikası'nı okuyup kabul etmelisiniz."
+        'Devam etmek için Orbit Sohbet Hizmet Şartları’nı ve Gizlilik Politikası’nı okuyup kabul etmelisiniz.'
       );
       return;
     }
@@ -436,7 +436,7 @@ export function AuthScreen({ onNavigatePath }: AuthScreenProps = {}) {
                     className="space-y-1 text-center"
                   >
                     <h1 className="font-display text-2xl font-bold tracking-tight text-center text-[var(--orb-text-primary)] leading-snug">
-                      {mode === 'login' ? 'Hesabına giriş yap' : "Orbit'e Kayıt Ol!"}
+                      {mode === 'login' ? 'Hesabına giriş yap' : 'Orbit Sohbet’e Kayıt Ol'}
                     </h1>
                     <p className="text-sm text-[var(--orb-text-muted)] leading-relaxed max-w-[34ch] mx-auto text-center text-balance">
                       {mode === 'login'
@@ -793,40 +793,42 @@ export function AuthScreen({ onNavigatePath }: AuthScreenProps = {}) {
                     )}
                   </div>
 
-                  <Checkbox
-                    id="reg-terms-checkbox"
-                    checked={acceptedTerms}
-                    onCheckedChange={setAcceptedTerms}
-                    label={
-                      <span className="font-normal text-xs sm:text-sm text-[var(--orb-text-muted)] leading-relaxed">
-                        Orbit&apos;in{' '}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setLegalModal('terms');
-                          }}
-                          className="font-semibold text-[var(--orb-accent-text)] underline decoration-[var(--orb-accent-text)]/50 underline-offset-2 hover:decoration-[var(--orb-accent-text)] cursor-pointer"
-                        >
-                          Hizmet Koşulları
-                        </button>
-                        &apos;nı ve{' '}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setLegalModal('privacy');
-                          }}
-                          className="font-semibold text-[var(--orb-accent-text)] underline decoration-[var(--orb-accent-text)]/50 underline-offset-2 hover:decoration-[var(--orb-accent-text)] cursor-pointer"
-                        >
-                          Gizlilik Politikası
-                        </button>
-                        &apos;nı okudum ve kabul ediyorum.
-                      </span>
-                    }
-                  />
+                  <div className="rounded-[var(--orb-radius-lg)] bg-[var(--orb-bg-dock)]/45 border border-[var(--orb-border-subtle)] px-3.5 py-2.5">
+                    <Checkbox
+                      id="reg-terms-checkbox"
+                      checked={acceptedTerms}
+                      onCheckedChange={setAcceptedTerms}
+                      label={
+                        <span className="font-normal text-xs text-[var(--orb-text-muted)] leading-relaxed">
+                          Orbit Sohbet{' '}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setLegalModal('terms');
+                            }}
+                            className="font-semibold text-[var(--orb-accent-text)] hover:underline underline-offset-2 cursor-pointer"
+                          >
+                            Hizmet Şartları
+                          </button>
+                          ’nı ve{' '}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setLegalModal('privacy');
+                            }}
+                            className="font-semibold text-[var(--orb-accent-text)] hover:underline underline-offset-2 cursor-pointer"
+                          >
+                            Gizlilik Politikası
+                          </button>
+                          ’nı okudum, kabul ediyorum.
+                        </span>
+                      }
+                    />
+                  </div>
 
                   <Button
                     type="submit"
@@ -879,7 +881,7 @@ export function AuthScreen({ onNavigatePath }: AuthScreenProps = {}) {
           </Card>
 
           <footer className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-[var(--orb-text-muted)]">
-            <span>© {CURRENT_YEAR} Orbit</span>
+            <span>© {CURRENT_YEAR} Orbit Sohbet</span>
             <span aria-hidden="true">·</span>
             <a
               href={ORBIT_TERMS_PATH}

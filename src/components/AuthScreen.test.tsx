@@ -76,11 +76,13 @@ describe('AuthScreen registration & official legal modals', () => {
     const consentCheckbox = checkboxes[0];
     expect(consentCheckbox).not.toBeChecked();
 
-    const termsButtons = screen.getAllByRole('button', { name: 'Hizmet Koşulları' });
+    const termsButtons = screen.getAllByRole('button', { name: 'Hizmet Şartları' });
     await user.click(termsButtons[0]);
 
-    expect(screen.getByRole('dialog', { name: 'Orbit Hizmet Koşulları' })).toBeInTheDocument();
-    expect(screen.getByText('ORB-HK-2026')).toBeInTheDocument();
+    expect(
+      screen.getByRole('dialog', { name: 'Orbit Sohbet — Hizmet Şartları' })
+    ).toBeInTheDocument();
+    expect(screen.getByText('ORB-HS-2026')).toBeInTheDocument();
     expect(screen.getByText('Taraflar, Amaç ve Hizmet Kapsamı')).toBeInTheDocument();
     expect(consentCheckbox).not.toBeChecked();
 
@@ -92,9 +94,11 @@ describe('AuthScreen registration & official legal modals', () => {
     const privacyButtons = screen.getAllByRole('button', { name: 'Gizlilik Politikası' });
     await user.click(privacyButtons[0]);
 
-    expect(screen.getByRole('dialog', { name: 'Orbit Gizlilik Politikası' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('dialog', { name: 'Orbit Sohbet — Gizlilik Politikası' })
+    ).toBeInTheDocument();
     expect(screen.getByText('ORB-GP-2026')).toBeInTheDocument();
-    expect(screen.getByText('Gizlilik Taahhüdümüz ve Kapsam')).toBeInTheDocument();
+    expect(screen.getByText('Gizlilik Taahhüdümüz ve Veri Sorumlusu')).toBeInTheDocument();
     expect(consentCheckbox).not.toBeChecked();
 
     await user.click(screen.getByRole('button', { name: 'Okudum, Kapat' }));

@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react';
-import { ExternalLink, FileText, Mail, ShieldCheck } from 'lucide-react';
+import { ExternalLink, Mail } from 'lucide-react';
 import { Button, Icon, Modal, Tabs } from '../design-system';
-import { ORBIT_PRIVACY_PATH, ORBIT_TERMS_PATH } from '../lib/orbitLegalContent';
+import {
+  ORBIT_DATA_CONTROLLER,
+  ORBIT_LEGAL_UPDATED_DATE,
+  ORBIT_LEGAL_VERSION,
+  ORBIT_PRIVACY_PATH,
+  ORBIT_SUPPORT_EMAIL,
+  ORBIT_TERMS_PATH,
+} from '../lib/orbitLegalContent';
 
 type LegalDocMode = 'terms' | 'privacy';
 
@@ -23,81 +30,62 @@ const TERMS_SECTIONS: LegalSection[] = [
     number: 'Madde 1',
     title: 'Taraflar, Amaç ve Hizmet Kapsamı',
     paragraphs: [
-      'İşbu Hizmet Koşulları ("Koşullar"), Orbit topluluk ve iletişim platformunu ("Orbit" veya "Platform") kullanan gerçek kişiler ("Kullanıcı") ile Orbit Platform Yönetimi arasında platformun kullanımına ilişkin hak ve yükümlülükleri düzenler.',
-      'Orbit; kullanıcılara sunucu ve kanal oluşturma, metin mesajlaşması, sesli oda iletişimi, medya paylaşımı, direkt mesajlaşma (DM), rol tabanlı moderasyon ve profil özelleştirme imkânı sunan gerçek zamanlı bir iletişim hizmeti sağlar.',
+      `İşbu Hizmet Şartları ("Şartlar"), Orbit Sohbet topluluk ve iletişim platformunu ("Orbit Sohbet" veya "Platform") kullanan gerçek kişiler ("Kullanıcı") ile platform işletmecisi ve veri sorumlusu ${ORBIT_DATA_CONTROLLER} arasında platformun kullanımına ilişkin hak ve yükümlülükleri düzenler.`,
+      'Orbit Sohbet; sunucu ve kanal oluşturma, metin mesajlaşması, görsel ve sesli mesaj paylaşımı, gerçek zamanlı sesli odalar, ekran paylaşımı, doğrudan mesajlaşma (DM) ve rol tabanlı topluluk yönetimi hizmetleri sunar.',
     ],
   },
   {
     number: 'Madde 2',
-    title: 'Hesap Oluşturma, Yaş Sınırı ve Hesap Güvenliği',
+    title: 'Üyelik, Yaş Sınırı ve Hesap Güvenliği',
     paragraphs: [
-      'Orbit hesabı oluşturabilmek için en az 13 yaşında olmanız ve yürürlükteki yerel mevzuata göre dijital hizmetlere onay verebilecek yaş sınırını karşılamanız gerekir. Reşit olmayan kullanıcıların platformu yasal temsilci gözetiminde kullanması önerilir.',
+      'Orbit Sohbet hesabı oluşturabilmek için en az 13 yaşında olmanız gerekir. Reşit olmayan (18 yaş altı) kullanıcıların platformu yasal temsilcilerinin bilgisi ve gözetimi altında kullanması zorunludur.',
     ],
     bullets: [
-      'Kayıt sırasında doğru, güncel ve size ait bir e-posta adresi, görünen ad ve benzersiz bir @kullanıcı_adı belirlemeniz gerekir.',
-      'Hesap güvenliğiniz ve şifrenizin gizliliği münhasıran sizin sorumluluğunuzdadır. Yetkisiz erişim şüphesinde şifrenizi derhal güncellemeniz gerekir.',
-      'Doğrulanmış e-posta adresi, sunuculara katılma, profil oluşturma ve güvenlik bildirimleri için zorunludur.',
-      'Başka kişi, kurum veya Orbit yetkililerini taklit eden kullanıcı adları veya profiller önceden bildirim yapılmaksızın kaldırılabilir.',
+      'Kayıt sırasında doğru ve size ait bir e-posta adresi, görünen ad ve benzersiz @kullanıcı_adı belirlemeniz gerekir.',
+      'Parola ve oturum güvenliği kullanıcının sorumluluğundadır; kritik hesap işlemlerinde yeniden kimlik doğrulaması istenir.',
+      'Başka kişileri, markaları veya Orbit Sohbet yetkililerini taklit eden kullanıcı adları ve profiller yasaktır.',
     ],
   },
   {
     number: 'Madde 3',
-    title: 'Topluluk İlkeleri ve Yasaklanan Davranışlar',
+    title: 'Topluluk İlkeleri ve Yasaklı İçerikler',
     paragraphs: [
-      'Orbit, tüm toplulukların güvenli, saygılı ve düzenli bir iletişim ortamında buluşmasını hedefler. Platformu kullanırken aşağıda sayılan eylemlerde bulunmamayı kabul edersiniz:',
+      'Platform genelinde güvenli ve saygılı bir iletişim ortamı esastır. Aşağıdaki davranış ve içerikler kesinlikle yasaktır:',
     ],
     bullets: [
-      'Diğer kullanıcılara yönelik taciz, tehdit, nefret söylemi, zorbalık, kişisel verilerin izinsiz ifşası (doxxing) veya cinsel istismar içeriği paylaşmak.',
-      'Spam, toplu istenmeyen mesaj (flood), otomatik baskın (raid) araçları, kötü amaçlı yazılım veya kimlik avı (phishing) bağlantıları dağıtmak.',
-      'Platformun API, güvenlik kuralları, hız sınırları (rate limit) veya kimlik doğrulama mekanizmalarını atlatmaya çalışmak.',
-      'Yürürlükteki yasalar uyarınca suç teşkil eden içerikler üretmek, paylaşmak veya fikri mülkiyet haklarını ihlal etmek.',
+      'Taciz, tehdit, zorbalık, nefret söylemi, kişisel verilerin izinsiz ifşası (doxxing) ve çocuk istismarına yönelik her türlü içerik.',
+      'Spam, flood, sahte çekiliş/dolandırıcılık, kimlik avı (phishing) bağlantıları ve kötü amaçlı yazılım dağıtımı.',
+      'Platformun API uç noktalarına, hız sınırlarına veya veritabanı güvenlik kurallarına yetkisiz müdahale girişimleri.',
     ],
   },
   {
     number: 'Madde 4',
-    title: 'Kullanıcı İçerikleri ve Lisans Hakkı',
+    title: 'Kullanıcı İçerikleri ve Fikrî Mülkiyet',
     paragraphs: [
-      'Platformda paylaştığınız mesajlar, görseller, ses kayıtları, özel emojiler, sunucu açıklamaları ve profil içeriklerinin ("Kullanıcı İçeriği") tüm mülkiyet hakları size aittir.',
-      'Orbit’in hizmeti teknik olarak sunabilmesi, mesajlarınızı ilgili sunucu veya sohbet katılımcılarına iletebilmesi, önbelleğe alabilmesi ve moderasyon taleplerini inceleyebilmesi amacıyla, yalnızca hizmetin yürütülmesiyle sınırlı olmak üzere dünya çapında, münhasır olmayan ve telifsiz bir barındırma ve görüntüleme lisansı tanımış olursunuz. İçeriğinizi veya hesabınızı sildiğinizde bu lisans yürürlükten kalkar.',
+      'Paylaştığınız mesaj, görsel ve ses kayıtlarının mülkiyeti size aittir. Orbit Sohbet’e yalnızca mesajların alıcılara iletilebilmesi ve teknik olarak barındırılabilmesi amacıyla hizmetle sınırlı, münhasır olmayan bir kullanım lisansı tanımış olursunuz; içerik veya hesap silindiğinde bu teknik lisans sona erer.',
+      'Orbit Sohbet markası, logosu, arayüz tasarımı ve yazılım altyapısı üzerindeki tüm fikrî ve sınai mülkiyet hakları saklıdır.',
     ],
   },
   {
     number: 'Madde 5',
-    title: 'Sunucu Yönetimi, Moderasyon ve Güvenlik Raporları',
+    title: 'Moderasyon, Raporlama ve Hesap İşlemleri',
     paragraphs: [
-      'Her sunucunun kuralları ve rol yapısı ilgili sunucu sahibi ve yetkilendirdiği yöneticiler tarafından belirlenir. Sunucu yöneticileri, Orbit genel ilkelerine aykırı olmamak kaydıyla kanal izinlerini düzenleyebilir, yavaş mod uygulayabilir veya üyeleri sunucudan çıkarabilir.',
-      'Kullanıcılar, Platform içindeki güvenlik ve raporlama araçlarını kullanarak kural ihlallerini Orbit Güvenlik Ekibi’ne iletebilir. Kötü niyetli veya asılsız raporlama yapılması halinde raporlama yetkisi kısıtlanabilir.',
+      'Sunucu yöneticileri kendi topluluklarında rol tabanlı izinlerle moderasyon uygulayabilir; kullanıcılar da kural ihlallerini uygulama içi güvenlik ve raporlama aracı üzerinden bildirebilir.',
+      'Şartların veya mevzuatın ciddi biçimde ihlali hâlinde içerikler kaldırılabilir, hesap geçici olarak askıya alınabilir veya kapatılabilir. Kullanıcılar Hesap Ayarları’ndan hesaplarını devre dışı bırakabilir ya da kalıcı olarak silebilir.',
     ],
   },
   {
     number: 'Madde 6',
-    title: 'Fikri Mülkiyet Hakları',
+    title: 'Hizmet Sürekliliği ve Yasal Sorumluluk',
     paragraphs: [
-      'Orbit adı, logosu, yörünge simgeleri, arayüz tasarımı, tasarım sistemi bileşenleri, kaynak kodları ve yazılıma ilişkin tüm fikri ve sınai mülkiyet hakları Orbit Platformu’na aittir. Yazılı izin olmaksızın kopyalanamaz, tersine mühendisliğe tabi tutulamaz veya ticari amaçla çoğaltılamaz.',
+      'Planlı bakım, altyapı sağlayıcı kesintileri veya mücbir sebepler dışında platformun kesintisiz çalışması için makul teknik özen gösterilir. 6502 sayılı Tüketicinin Korunması Hakkında Kanun ve yürürlükteki emredici mevzuattan doğan vazgeçilmez tüketici hakları her koşulda saklıdır.',
     ],
   },
   {
     number: 'Madde 7',
-    title: 'Hizmet Sürekliliği ve Sorumluluk Sınırı',
+    title: 'Uygulanacak Hukuk ve İletişim',
     paragraphs: [
-      'Orbit, yüksek erişilebilirlik sağlamak için sürekli bakım ve geliştirme çalışmaları yürütür; ancak teknik bakım, altyapı sağlayıcı kesintileri veya mücbir sebepler nedeniyle geçici erişim kesintileri yaşanabilir.',
-      'Platform ve beta dönemindeki özellikler "olduğu gibi" sunulmaktadır. Yasaların izin verdiği azami ölçüde Orbit; kullanıcılar tarafından oluşturulan içeriklerden, harici bağlantılardan veya dolaylı veri/itibar kayıplarından sorumlu tutulamaz.',
-    ],
-  },
-  {
-    number: 'Madde 8',
-    title: 'Hesabın Askıya Alınması ve Fesih',
-    paragraphs: [
-      'İşbu Koşulların ciddi veya tekrarlanan şekilde ihlal edilmesi durumunda Orbit, ilgili içeriği kaldırma, hesabı geçici olarak askıya alma veya kalıcı olarak sonlandırma hakkını saklı tutar.',
-      'Kullanıcılar diledikleri zaman Hesap Ayarları menüsü üzerinden hesaplarını devre dışı bırakabilir veya hesap ve profil verilerinin kalıcı olarak silinmesini talep edebilir.',
-    ],
-  },
-  {
-    number: 'Madde 9',
-    title: 'Güncellemeler ve İletişim',
-    paragraphs: [
-      'Orbit, hizmet geliştirmeleri veya yasal düzenlemeler doğrultusunda bu Koşulları güncelleyebilir. Esaslı değişiklikler platform içi duyurular veya kayıtlı e-posta adresi aracılığıyla bildirilir.',
-      'Hizmet Koşulları ile ilgili tüm resmi bildirim ve sorularınız için orbitdestek@gmail.com adresi üzerinden bize ulaşabilirsiniz.',
+      `İşbu Şartlar Türkiye Cumhuriyeti hukukuna tabidir. Güncellemeler https://orbitsohbet.com${ORBIT_TERMS_PATH} adresinde yayımlanır; her türlü soru, telif bildirimi ve itiraz için ${ORBIT_SUPPORT_EMAIL} adresinden bizimle iletişime geçebilirsiniz.`,
     ],
   },
 ];
@@ -105,92 +93,61 @@ const TERMS_SECTIONS: LegalSection[] = [
 const PRIVACY_SECTIONS: LegalSection[] = [
   {
     number: 'Madde 1',
-    title: 'Gizlilik Taahhüdümüz ve Kapsam',
+    title: 'Gizlilik Taahhüdümüz ve Veri Sorumlusu',
     paragraphs: [
-      'İşbu Gizlilik Politikası, Orbit platformunu kullandığınızda hangi kişisel verilerin toplandığını, bu verilerin nasıl işlendiğini, kimlerle hangi sınırlı koşullar altında paylaşıldığını ve verileriniz üzerindeki kontrol haklarınızı şeffaf biçimde açıklar.',
-      'Orbit, gizlilik tasarımını (Privacy by Design) esas alır: kimlik ve iletişim bilgileriniz herkese açık profil verilerinizden teknik olarak ayrı tutulur.',
+      `İşbu Gizlilik Politikası, Orbit Sohbet platformunu kullandığınızda işlenen kişisel verilere ilişkin esasları 6698 sayılı Kişisel Verilerin Korunması Kanunu ("KVKK") uyarınca açıklar. Veri sorumlusu ${ORBIT_DATA_CONTROLLER}’dır.`,
+      'Orbit Sohbet gizlilik tasarımını esas alır: e-posta ve doğum tarihi gibi özel hesap verileri herkese açık profil alanlarından teknik olarak ayrı tutulur.',
     ],
   },
   {
     number: 'Madde 2',
-    title: 'Toplanan Kişisel Veri Kategorileri',
+    title: 'İşlenen Kişisel Veri Kategorileri',
     paragraphs: [
-      'Platformu kullanabilmeniz için yalnızca hizmetin sunulmasıyla doğrudan bağlantılı aşağıdaki veriler işlenir:',
+      'Hizmetin sunulabilmesi için yalnızca aşağıdaki veri kategorileri işlenir:',
     ],
     bullets: [
-      'Kimlik ve Hesap Bilgileri: E-posta adresi, doğrulama durumu, şifre özeti (Firebase Auth tarafından tek yönlü güvenli biçimde saklanır) veya Google ile girişte temel kimlik belirteci, doğum tarihi (13+ yaş doğrulaması için) ve kayıt/onay zaman damgaları.',
-      'Profil ve Görünüm Verileri: Görünen ad, benzersiz @kullanıcı_adı, avatar seçimi, hakkınızda metni, durum bilgisi, rozetler ve görsel profil tercihleri.',
-      'İletişim ve Topluluk Verileri: Üyesi olduğunuz sunucular, kanal ve direkt mesaj metinleri, mesaj tepkileri, sesli oda durum bilgileri, yer imleri ve güvenlik raporları.',
-      'Uygulama Tercihleri: Tema seçimi, bildirim tercihleri, erişilebilirlik ayarları (hareket azaltma, yüksek kontrast) ve ses cihazı yapılandırmaları.',
+      'Hesap ve Kimlik Verileri: E-posta adresi, doğrulama durumu, kimlik sağlayıcısı (parola veya Google), 13+ yaş doğrulaması için doğum tarihi ve onay zaman damgası.',
+      'Profil ve Topluluk Verileri: Benzersiz @kullanıcı_adı, görünen ad, avatar, biyografi, durum bilgisi ve rozetler.',
+      'İletişim ve Görüşme Verileri: Sunucu kanalları, DM ve grup sohbeti mesajları/görselleri/sesli notları ile sesli odalar için geçici WebRTC sinyalleşme verileri.',
+      'Ayar ve Teknik Veriler: Tema/erişilebilirlik tercihleri, isteğe bağlı web push cihaz tokenı ve güvenlik/hız sınırı kayıtları.',
     ],
   },
   {
     number: 'Madde 3',
-    title: 'Verilerin İşlenme Amaçları',
+    title: 'Açık Profil ve İzole Özel Hesap Ayrımı',
     paragraphs: [
-      'Toplanan verileriniz yalnızca aşağıdaki meşru amaçlar doğrultusunda işlenir:',
-    ],
-    bullets: [
-      'Hesabınızın oluşturulması, e-posta doğrulamasının yapılması ve güvenli oturum açma işlemlerinin yürütülmesi.',
-      'Sunucu ve direkt mesajlaşma kanallarında gerçek zamanlı iletişimin sağlanması.',
-      'Spam, yetkisiz erişim, kural ihlali ve kötüye kullanımın önlenmesine yönelik güvenlik kontrollerinin uygulanması.',
-      'Tema, gizlilik ve bildirim ayarlarınızın cihazlarınız ve oturumlarınız arasında tutarlı biçimde korunması.',
+      'Görünen adınız, @kullanıcı_adınız ve avatarınız diğer oturum açmış kullanıcılar tarafından görülebilir. E-posta adresiniz, doğum tarihiniz ve kimlik sağlayıcınız ise yalnızca sizin erişebildiğiniz izole özel hesap belgesinde (private/account) saklanır ve diğer üyelerle paylaşılmaz.',
     ],
   },
   {
     number: 'Madde 4',
-    title: 'Herkese Açık Profil ve Gizli Hesap Ayrımı',
+    title: 'Altyapı Sağlayıcıları ve Veri Aktarımı',
     paragraphs: [
-      'Orbit mimarisi, hassas hesap verilerini diğer kullanıcılardan kesin olarak izole eder:',
-    ],
-    bullets: [
-      'E-posta adresiniz, doğum tarihiniz, kimlik sağlayıcınız ve davet kodu bilginiz yalnızca sizin erişebildiğiniz özel hesap kaydında (private/account) saklanır; diğer Orbit üyeleriyle asla paylaşılmaz.',
-      'Görünen adınız, @kullanıcı_adınız, avatarınız ve çevrimiçi durumunuz yalnızca kimliği doğrulanmış ve oturum açmış kullanıcıların topluluk içinde sizi tanıyabilmesi amacıyla gösterilir.',
-      'Diğer kullanıcılar için yazdığınız kişisel notlar, engelleme ve yoksayma tercihleri yalnızca size özeldir.',
+      'Orbit Sohbet kişisel verilerinizi reklam ağlarına satmaz veya kiralamaz. Kimlik doğrulama, Cloud Firestore veri barındırma ve isteğe bağlı anlık bildirimler Google Firebase altyapısı (orbit-sohbet-d08fe) üzerinden yurt dışı veri merkezlerinde işlenebilir.',
+      'GIF arama istekleri doğrudan kullanıcı kimliği paylaşılmadan sunucu vekili üzerinden iletilir; doğrulama ve davet e-postaları yalnızca yapılandırılmış SMTP sunucusu üzerinden gönderilir.',
     ],
   },
   {
     number: 'Madde 5',
-    title: 'Altyapı Sağlayıcıları ve Veri Paylaşımı',
+    title: 'Veri Güvenliği ve Saklama Esasları',
     paragraphs: [
-      'Orbit, kişisel verilerinizi reklam ağlarına, veri simsarlarına veya üçüncü taraf pazarlama şirketlerine satmaz, kiralamaz ve ticari amaçla devretmez.',
-      'Hizmetin teknik olarak işletilebilmesi için kimlik doğrulama ve gerçek zamanlı veritabanı altyapısı Google Firebase üzerinde barındırılır; isteğe bağlı sistem veya davet e-postaları yalnızca yapılandırılmış SMTP sunucusu üzerinden iletilir. Yasal zorunluluk halleri dışında resmi makam talepleri yalnızca yürürlükteki hukuka uygunluk denetimi sonrası karşılanır.',
+      'Tüm iletişim HTTPS/TLS şifrelemesi ve katı Firestore güvenlik kuralları ile korunur. Mesaj içerikleri ve ekleri uygulama işlevselliği gereği bulut veritabanında tutulur; uçtan uca şifreleme (E2EE) uygulanmamaktadır.',
+      'Veriler hesabınız aktif olduğu sürece saklanır; sesli oda sinyalleri ayrılma sırasında, geçici e-posta OTP kodları en geç 10 dakika içinde silinir.',
     ],
   },
   {
     number: 'Madde 6',
-    title: 'Veri Güvenliği ve Saklama Süresi',
+    title: 'Yerel Depolama ve Çerezler',
     paragraphs: [
-      'Orbit ile cihazınız arasındaki tüm veri trafiği HTTPS/TLS aktarım güvenliği ile iletilir. Veritabanı erişimleri Firebase güvenlik kurallarıyla sınırlandırılmıştır; hiçbir kullanıcı başka bir kullanıcının özel hesap kaydına, ayarlarına veya kişisel notlarına erişemez. Sunucu kanalı ve direkt mesaj metinleri ile ekleri uygulama işlevselliği gereği veritabanında saklanır (uçtan uca şifreli değildir).',
-      'Verileriniz, hesabınız aktif olduğu sürece saklanır. Hesabınızı sildiğinizde Firebase Auth kullanıcı kaydınız, kullanıcı profiliniz, özel hesap kaydınız, ayarlarınız ve @kullanıcı_adı rezervasyonunuz silinir; geçmişte paylaşılmış mesaj ve güvenlik raporlarının kapsamı tam Gizlilik Politikası metninde açıklanmıştır.',
+      'Üçüncü taraf reklam veya siteler arası takip çerezleri kullanılmaz. Tarayıcı yerel depolaması (localStorage, sessionStorage ve IndexedDB) yalnızca aktif oturumun korunması, tema ön yüklemesi ve gönderilmemiş mesaj taslakları için kullanılır.',
     ],
   },
   {
     number: 'Madde 7',
-    title: 'Yerel Depolama (Local Storage) ve Oturum Verileri',
+    title: 'KVKK Haklarınız, Yaş Kuralı ve Başvuru',
     paragraphs: [
-      'Orbit, yalnızca kimlik doğrulama oturumunuzun sürdürülmesi, kayıt adımları arasındaki taslak bilgilerinin korunması ve arayüz tema/erişilebilirlik tercihlerinin hızlı yüklenmesi için tarayıcı yerel depolaması ve oturum belirteçlerini kullanır. Üçüncü taraf reklam takip çerezleri kullanılmaz.',
-    ],
-  },
-  {
-    number: 'Madde 8',
-    title: 'Kullanıcı Hakları ve Kontrol Seçenekleri',
-    paragraphs: [
-      '6698 sayılı Kişisel Verilerin Korunması Kanunu (KVKK) ve uluslararası veri koruma ilkeleri kapsamında aşağıdaki haklara sahipsiniz:',
-    ],
-    bullets: [
-      'Hakkınızda işlenen verileri Hesap ve Gizlilik Ayarları üzerinden görüntüleme ve güncelleme.',
-      'Direkt mesaj gizliliği, arkadaşlık isteği sınırları, etkinlik durumu görünürlüğü ve kullanıcı adıyla bulunabilirlik ayarlarını dilediğiniz zaman değiştirme.',
-      'Hesabınızı geçici olarak devre dışı bırakma veya tüm hesap verilerinizi kalıcı olarak silme.',
-      'Veri silme, düzeltme veya bilgi edinme talepleriniz için resmi destek kanalına başvurma.',
-    ],
-  },
-  {
-    number: 'Madde 9',
-    title: 'Çocukların Gizliliği ve İletişim',
-    paragraphs: [
-      'Orbit, 13 yaşından küçük bireylere yönelik değildir ve bilerek 13 yaş altı kullanıcılardan kişisel veri toplamaz. Bu yaş sınırının altında bir hesabın tespit edilmesi halinde ilgili kayıt derhal kapatılır ve veriler silinir.',
-      'Gizlilik Politikamız, veri güvenliği uygulamalarımız veya yasal haklarınızla ilgili tüm sorularınız için orbitdestek@gmail.com adresi üzerinden bizimle iletişime geçebilirsiniz.',
+      '13 yaşından küçük bireylerin hesap oluşturmasına izin verilmez. Hesap Ayarları üzerinden verilerinizi JSON formatında indirebilir veya kalıcı hesap silme işlemini başlatabilirsiniz.',
+      `KVKK’nın 11. maddesi kapsamındaki tüm bilgi, düzeltme ve silme talepleriniz için ${ORBIT_SUPPORT_EMAIL} adresinden veri sorumlusuna başvurabilirsiniz.`,
     ],
   },
 ];
@@ -207,97 +164,82 @@ export function LegalModal({ mode, onClose, onNavigatePath }: LegalModalProps) {
   const isTerms = activeDoc === 'terms';
   const sections = isTerms ? TERMS_SECTIONS : PRIVACY_SECTIONS;
   const fullPagePath = isTerms ? ORBIT_TERMS_PATH : ORBIT_PRIVACY_PATH;
+  const documentCode = isTerms ? 'ORB-HS-2026' : 'ORB-GP-2026';
+
+  const handleOpenFullPage = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (
+      onNavigatePath &&
+      e.button === 0 &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.shiftKey &&
+      !e.altKey
+    ) {
+      e.preventDefault();
+      onClose();
+      onNavigatePath(fullPagePath);
+    }
+  };
 
   return (
     <Modal
       open={Boolean(mode)}
       onClose={onClose}
       size="lg"
-      title={isTerms ? 'Orbit Hizmet Koşulları' : 'Orbit Gizlilik Politikası'}
-      description="Resmi Platform Metni · Sürüm 2.0 · Güncelleme: 11 Aralık 2026"
+      title={isTerms ? 'Orbit Sohbet — Hizmet Şartları' : 'Orbit Sohbet — Gizlilik Politikası'}
+      description={`Resmî Özet · Sürüm ${ORBIT_LEGAL_VERSION} · Güncelleme: ${ORBIT_LEGAL_UPDATED_DATE}`}
       footer={
         <div className="w-full flex flex-wrap items-center justify-between gap-3">
           <span className="inline-flex items-center gap-1.5 text-xs text-[var(--orb-text-muted)]">
             <Icon icon={Mail} size="xs" tone="muted" />
-            <span>Resmi İletişim: orbitdestek@gmail.com</span>
+            <span>
+              Veri Sorumlusu: {ORBIT_DATA_CONTROLLER} · {ORBIT_SUPPORT_EMAIL}
+            </span>
           </span>
-          <div className="flex flex-wrap items-center gap-2">
-            <a
-              href={fullPagePath}
-              onClick={(e) => {
-                if (
-                  onNavigatePath &&
-                  e.button === 0 &&
-                  !e.metaKey &&
-                  !e.ctrlKey &&
-                  !e.shiftKey &&
-                  !e.altKey
-                ) {
-                  e.preventDefault();
-                  onClose();
-                  onNavigatePath(fullPagePath);
-                }
-              }}
-              target={onNavigatePath ? undefined : '_blank'}
-              rel={onNavigatePath ? undefined : 'noopener noreferrer'}
-              className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-[var(--orb-radius-md)] text-xs font-semibold bg-[var(--orb-bg-dock)] text-[var(--orb-text-primary)] border border-[var(--orb-border-strong)] hover:bg-[var(--orb-bg-hover)] transition-colors"
-            >
-              <Icon icon={ExternalLink} size="xs" />
-              <span>Resmî Sayfada Aç</span>
-            </a>
-            <Button variant="primary" size="md" onClick={onClose}>
-              Okudum, Kapat
-            </Button>
-          </div>
+          <Button variant="primary" size="md" onClick={onClose}>
+            Okudum, Kapat
+          </Button>
         </div>
       }
     >
-      <div className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--orb-divider)]">
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-[var(--orb-divider)]">
           <Tabs
             variant="segmented"
             ariaLabel="Yasal belge seçimi"
             value={activeDoc}
             onChange={(next) => setActiveDoc(next as LegalDocMode)}
             items={[
-              { id: 'terms', label: 'Hizmet Koşulları' },
+              { id: 'terms', label: 'Hizmet Şartları' },
               { id: 'privacy', label: 'Gizlilik Politikası' },
             ]}
           />
-          <div className="flex items-center gap-2 text-xs text-[var(--orb-text-muted)] font-mono">
-            <Icon icon={isTerms ? FileText : ShieldCheck} size="xs" tone="accent" />
-            <span>{isTerms ? 'ORB-HK-2026' : 'ORB-GP-2026'}</span>
+          <div className="flex items-center gap-3 text-xs">
+            <span className="font-mono text-[var(--orb-text-muted)]">{documentCode}</span>
+            <span aria-hidden="true" className="text-[var(--orb-border-strong)]">
+              |
+            </span>
+            <a
+              href={fullPagePath}
+              onClick={handleOpenFullPage}
+              target={onNavigatePath ? undefined : '_blank'}
+              rel={onNavigatePath ? undefined : 'noopener noreferrer'}
+              className="inline-flex items-center gap-1 font-semibold text-[var(--orb-accent-text)] hover:underline underline-offset-4"
+            >
+              <span>Tam Metin</span>
+              <Icon icon={ExternalLink} size="xs" />
+            </a>
           </div>
         </div>
 
-        <div className="rounded-[var(--orb-radius-lg)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] p-4 text-xs sm:text-sm text-[var(--orb-text-muted)] leading-relaxed flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <span>
-            {isTerms
-              ? 'Bu pencere Hizmet Şartlarının özetini sunar. Tüm 28 maddelik kapsamlı resmî metin için ilgili sayfayı açabilirsiniz.'
-              : 'Bu pencere Gizlilik Politikasının özetini sunar. Tüm 26 maddelik kapsamlı KVKK ve veri koruma metni için ilgili sayfayı açabilirsiniz.'}
-          </span>
-          <a
-            href={fullPagePath}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="shrink-0 inline-flex items-center gap-1 text-xs font-semibold text-[var(--orb-accent-text)] hover:underline underline-offset-4"
-          >
-            <span>Tam Metin</span>
-            <Icon icon={ExternalLink} size="xs" />
-          </a>
-        </div>
-
-        <div className="space-y-4">
+        <div className="divide-y divide-[var(--orb-divider)]">
           {sections.map((section) => (
-            <section
-              key={section.number}
-              className="rounded-[var(--orb-radius-lg)] bg-[var(--orb-bg-dock)]/60 border border-[var(--orb-border-subtle)] p-4 sm:p-5 space-y-2.5"
-            >
+            <section key={section.number} className="py-4 first:pt-1 last:pb-1 space-y-2">
               <div className="flex items-baseline gap-2.5">
-                <span className="text-xs font-mono font-semibold text-[var(--orb-accent-text)] shrink-0">
+                <span className="text-[11px] font-mono font-semibold uppercase tracking-wide text-[var(--orb-accent-text)] shrink-0">
                   {section.number}
                 </span>
-                <h3 className="text-sm sm:text-base font-bold text-[var(--orb-text-primary)]">
+                <h3 className="text-sm font-semibold text-[var(--orb-text-primary)]">
                   {section.title}
                 </h3>
               </div>
@@ -305,14 +247,14 @@ export function LegalModal({ mode, onClose, onNavigatePath }: LegalModalProps) {
               {section.paragraphs.map((paragraph, idx) => (
                 <p
                   key={idx}
-                  className="text-xs sm:text-sm text-[var(--orb-text-primary)]/90 leading-relaxed"
+                  className="text-[13px] text-[var(--orb-text-secondary)] leading-relaxed"
                 >
                   {paragraph}
                 </p>
               ))}
 
               {section.bullets && section.bullets.length > 0 && (
-                <ul className="space-y-1.5 pt-1 pl-4 list-disc text-xs sm:text-sm text-[var(--orb-text-muted)] leading-relaxed">
+                <ul className="space-y-1 pt-0.5 pl-4 list-disc text-[13px] text-[var(--orb-text-muted)] leading-relaxed">
                   {section.bullets.map((bullet, bIdx) => (
                     <li key={bIdx}>{bullet}</li>
                   ))}
