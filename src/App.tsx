@@ -8,6 +8,7 @@ import { EmailVerificationScreen } from './components/EmailVerificationScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OpeningSplash } from './components/OpeningSplash';
 import { OrbitWordmark } from './components/OrbitBrand';
+import { OrbitLegalPage } from './components/OrbitLegalPage';
 import { OrbitNotFoundPage, OrbitMaintenanceScreen } from './components/OrbitStateViews';
 import { OrbitWorkspace } from './components/OrbitWorkspace';
 import { DesignSystemCatalog } from './design-system/DesignSystemCatalog';
@@ -15,10 +16,17 @@ import { Button, Card } from './design-system';
 import { Icon } from './design-system/components/Icon';
 import { ToastProvider } from './design-system/components/Overlays';
 import { checkUsernameAvailable, createOrbitAccountRecords } from './lib/orbitFirestore';
-import { applyOrbitPageMeta } from './lib/orbitSeo';
+import { ORBIT_PRIVACY_PATH, ORBIT_TERMS_PATH } from './lib/orbitLegalContent';
+import {
+  applyOrbitPageMeta,
+  ORBIT_PRIVACY_DESCRIPTION,
+  ORBIT_PRIVACY_TITLE,
+  ORBIT_TERMS_DESCRIPTION,
+  ORBIT_TERMS_TITLE,
+} from './lib/orbitSeo';
 import { normalizeUsernameInput, validateUsername } from './lib/orbitValidation';
 
-type OrbitRouteKind = 'app' | 'design-system' | 'not-found';
+type OrbitRouteKind = 'app' | 'design-system' | 'privacy' | 'terms' | 'not-found';
 
 const MAINTENANCE_MODE = import.meta.env.VITE_ORBIT_MAINTENANCE === 'true';
 
@@ -27,6 +35,8 @@ function resolveRouteKind(): OrbitRouteKind {
   const normalized = window.location.pathname.replace(/\/+$/, '') || '/';
   if (normalized === '/' || normalized === '/index.html') return 'app';
   if (normalized === '/design-system') return 'design-system';
+  if (normalized === ORBIT_PRIVACY_PATH) return 'privacy';
+  if (normalized === ORBIT_TERMS_PATH) return 'terms';
   return 'not-found';
 }
 
@@ -255,6 +265,15 @@ function OrbitRouter() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
+  const navigateToPath = useCallback((path: string) => {
+    const target = path || '/';
+    window.history.pushState({}, '', target);
+    const next = resolveRouteKind();
+    setRouteKind(next);
+    if (next !== 'app') setSplashDone(true);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
   const isAppReady = authReady && (!user || !profileLoading);
 
   const viewKey = !user
@@ -273,6 +292,26 @@ function OrbitRouter() {
           'Orbit şu anda kısa süreli bir güncelleme ve bakım çalışmasından geçiyor. Kısa süre içinde tekrar yayında olacağız.',
         robots: 'noindex, nofollow',
         canonicalPath: null,
+      });
+      return;
+    }
+
+    if (routeKind === 'privacy') {
+      applyOrbitPageMeta({
+        title: ORBIT_PRIVACY_TITLE,
+        description: ORBIT_PRIVACY_DESCRIPTION,
+        robots: 'index, follow',
+        canonicalPath: ORBIT_PRIVACY_PATH,
+      });
+      return;
+    }
+
+    if (routeKind === 'terms') {
+      applyOrbitPageMeta({
+        title: ORBIT_TERMS_TITLE,
+        description: ORBIT_TERMS_DESCRIPTION,
+        robots: 'index, follow',
+        canonicalPath: ORBIT_TERMS_PATH,
       });
       return;
     }
@@ -313,13 +352,18 @@ function OrbitRouter() {
     return <OrbitMaintenanceScreen onRetry={() => window.location.reload()} />;
   }
 
+  if (routeKind === 'privacy') {
+    return <OrbitLegalPage docType="privacy" onNavigatePath={navigateToPath} />;
+  }
+
+  if (routeKind === 'terms') {
+    return <OrbitLegalPage docType="terms" onNavigatePath={navigateToPath} />;
+  }
+
   if (routeKind === 'design-system') {
     return (
       <DesignSystemCatalog
-        onBack={() => {
-          window.history.pushState({}, '', '/');
-          setRouteKind('app');
-        }}
+        onBack={() => navigateToPath('/')}
       />
     );
   }
@@ -327,18 +371,15 @@ function OrbitRouter() {
   if (routeKind === 'not-found') {
     return (
       <OrbitNotFoundPage
-        onGoHome={() => {
-          window.history.pushState({}, '', '/');
-          setRouteKind('app');
-        }}
+        onGoHome={() => navigateToPath('/')}
         onGoBack={() => {
           if (window.history.length > 1) {
             window.history.back();
           } else {
-            window.history.pushState({}, '', '/');
-            setRouteKind('app');
+            navigateToPath('/');
           }
         }}
+        onNavigatePath={navigateToPath}
       />
     );
   }
@@ -370,7 +411,7 @@ function OrbitRouter() {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
           >
-            {viewKey === 'auth' && <AuthScreen />}
+            {viewKey === 'auth' && <AuthScreen onNavigatePath={navigateToPath} />}
             {viewKey === 'verify' && <EmailVerificationScreen />}
             {viewKey === 'provisioning' && <AutoProvisionProfileView />}
             {viewKey === 'workspace' && <OrbitWorkspace />}

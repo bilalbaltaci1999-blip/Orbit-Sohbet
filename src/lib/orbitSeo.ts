@@ -3,6 +3,14 @@ export const ORBIT_HOME_TITLE = 'Orbit — Topluluk ve İletişim Platformu';
 export const ORBIT_HOME_DESCRIPTION =
   'Toplulukların yeni yörüngesi. Sesli odalar, anlık kanallar ve rol tabanlı sunucu yönetimiyle hızlı, güvenli ve düzenli bir sohbet deneyimi.';
 
+export const ORBIT_PRIVACY_TITLE = 'Orbit Gizlilik Politikası | Resmî';
+export const ORBIT_PRIVACY_DESCRIPTION =
+  'Orbit topluluk ve iletişim platformunun 6698 sayılı KVKK ve uygulanabilir veri koruma ilkeleri kapsamındaki resmî Gizlilik Politikası.';
+
+export const ORBIT_TERMS_TITLE = 'Orbit Hizmet Şartları | Resmî';
+export const ORBIT_TERMS_DESCRIPTION =
+  'Orbit topluluk ve iletişim platformunun kullanım koşulları, topluluk kuralları, fikrî mülkiyet ve yasal sorumluluk esaslarını içeren resmî Hizmet Şartları.';
+
 export type OrbitRobotsDirective = 'index, follow' | 'noindex, nofollow';
 
 export interface OrbitPageMeta {

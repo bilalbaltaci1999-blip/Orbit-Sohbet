@@ -3385,37 +3385,59 @@ export function SettingsModal({
                       </p>
 
                       {page === 'support' && (
-                        <div className="pt-2 flex flex-wrap gap-2">
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            leftIcon={Mail}
-                            onClick={() => {
-                              window.location.href = `mailto:orbitdestek@gmail.com?subject=${encodeURIComponent(
-                                `Orbit Destek Talebi (@${profile.username})`
-                              )}`;
-                            }}
-                          >
-                            orbitdestek@gmail.com
-                          </Button>
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            leftIcon={Copy}
-                            onClick={() => {
-                              void navigator.clipboard?.writeText('orbitdestek@gmail.com');
-                              setDebugNotice('Destek e-posta adresi (orbitdestek@gmail.com) kopyalandı.');
-                            }}
-                          >
-                            E-postayı Kopyala
-                          </Button>
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={handleSendDebugLogs}
-                          >
-                            Tanılama Paketi Hazırla
-                          </Button>
+                        <div className="pt-2 space-y-3">
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              leftIcon={Mail}
+                              onClick={() => {
+                                window.location.href = `mailto:orbitdestek@gmail.com?subject=${encodeURIComponent(
+                                  `Orbit Destek Talebi (@${profile.username})`
+                                )}`;
+                              }}
+                            >
+                              orbitdestek@gmail.com
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              leftIcon={Copy}
+                              onClick={() => {
+                                void navigator.clipboard?.writeText('orbitdestek@gmail.com');
+                                setDebugNotice('Destek e-posta adresi (orbitdestek@gmail.com) kopyalandı.');
+                              }}
+                            >
+                              E-postayı Kopyala
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={handleSendDebugLogs}
+                            >
+                              Tanılama Paketi Hazırla
+                            </Button>
+                          </div>
+
+                          <div className="pt-2 border-t border-[var(--orb-divider)] flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--orb-text-muted)]">
+                            <span>Resmî Hukuk Belgeleri:</span>
+                            <a
+                              href="/gizlilik-politikasi"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-medium text-[var(--orb-accent-text)] hover:underline underline-offset-4"
+                            >
+                              Gizlilik Politikası
+                            </a>
+                            <a
+                              href="/hizmet-sartlari"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-medium text-[var(--orb-accent-text)] hover:underline underline-offset-4"
+                            >
+                              Hizmet Şartları
+                            </a>
+                          </div>
                         </div>
                       )}
                     </Card>

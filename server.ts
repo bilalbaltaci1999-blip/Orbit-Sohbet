@@ -1488,7 +1488,12 @@ async function startServer() {
         res.status(404).end();
         return;
       }
-      const isKnownRoute = normalized === '/' || normalized === '/index.html' || normalized === '/design-system';
+      const isKnownRoute =
+        normalized === '/' ||
+        normalized === '/index.html' ||
+        normalized === '/design-system' ||
+        normalized === '/gizlilik-politikasi' ||
+        normalized === '/hizmet-sartlari';
       if (!isKnownRoute) {
         res.status(404).sendFile(path.join(distDir, 'index.html'));
         return;

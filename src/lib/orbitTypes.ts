@@ -12,7 +12,17 @@ export type BetaFeedbackCategory = 'bug' | 'feature' | 'ui';
 
 export type OrbitAttachmentType = 'image' | 'gif' | 'voice';
 
-export type OrbitThemeMode = 'dark' | 'light' | 'midnight';
+export type OrbitThemeMode =
+  | 'dark'
+  | 'light'
+  | 'midnight'
+  | 'nordic_slate'
+  | 'warm_espresso'
+  | 'soft_linen';
+
+export type OrbitMessageDensity = 'comfortable' | 'cozy' | 'compact';
+
+export type OrbitBubbleRadius = 'sharp' | 'rounded' | 'pill';
 
 export type OrbitChatThemeId =
   | 'default'
@@ -175,8 +185,11 @@ export interface OrbitUserSettings {
     chatWallpaper?: OrbitChatWallpaperId;
     chatWallpaperCustomUrl?: string;
     chatWallpaperDim?: number;
+    chatWallpaperBlur?: number;
     fontFamily?: OrbitFontFamilyId;
     chatBubbleStyle?: OrbitChatBubbleStyleId;
+    messageDensity?: OrbitMessageDensity;
+    bubbleRadius?: OrbitBubbleRadius;
   };
   voice: {
     inputMode: 'voice_activity' | 'push_to_talk';
@@ -830,8 +843,11 @@ export function createDefaultOrbitSettings(uid: string): OrbitUserSettings {
       chatWallpaper: 'none',
       chatWallpaperCustomUrl: '',
       chatWallpaperDim: 35,
+      chatWallpaperBlur: 0,
       fontFamily: 'jakarta',
       chatBubbleStyle: 'flat',
+      messageDensity: 'cozy',
+      bubbleRadius: 'rounded',
     },
     voice: {
       inputMode: 'voice_activity',
@@ -1043,47 +1059,215 @@ export const ORBIT_DISPLAY_NAME_STYLES: ReadonlyArray<{
   },
 ];
 
+export const ORBIT_APP_THEMES: ReadonlyArray<{
+  id: OrbitThemeMode;
+  label: string;
+  subtitle: string;
+  railHex: string;
+  sidebarHex: string;
+  surfaceHex: string;
+  textHex: string;
+  accentHex: string;
+}> = [
+  {
+    id: 'dark',
+    label: 'Koyu Grafit',
+    subtitle: 'Dengeli varsayılan Orbit koyu teması',
+    railHex: '#1E1F22',
+    sidebarHex: '#2B2D31',
+    surfaceHex: '#313338',
+    textHex: '#F2F3F5',
+    accentHex: '#5865F2',
+  },
+  {
+    id: 'midnight',
+    label: 'Gece (OLED)',
+    subtitle: 'Derin siyah yüksek kontrastlı gece modu',
+    railHex: '#000000',
+    sidebarHex: '#111216',
+    surfaceHex: '#14151A',
+    textHex: '#F2F3F5',
+    accentHex: '#5865F2',
+  },
+  {
+    id: 'nordic_slate',
+    label: 'Nordik Arduvaz',
+    subtitle: 'Serin lacivert ve buz mavisi vurgular',
+    railHex: '#0D1219',
+    sidebarHex: '#141B25',
+    surfaceHex: '#1B2432',
+    textHex: '#E2E8F0',
+    accentHex: '#0284C7',
+  },
+  {
+    id: 'warm_espresso',
+    label: 'Sıcak Espresso',
+    subtitle: 'Kahve ve kehribar tonlarında sıcak arayüz',
+    railHex: '#13100E',
+    sidebarHex: '#1B1613',
+    surfaceHex: '#241E1A',
+    textHex: '#F5EFEA',
+    accentHex: '#B45309',
+  },
+  {
+    id: 'light',
+    label: 'Aydınlık',
+    subtitle: 'Gündüz kullanımı için net açık tema',
+    railHex: '#E3E5E8',
+    sidebarHex: '#F2F3F5',
+    surfaceHex: '#FFFFFF',
+    textHex: '#0B0C0E',
+    accentHex: '#4752C4',
+  },
+  {
+    id: 'soft_linen',
+    label: 'Yumuşak Keten',
+    subtitle: 'Göz yormayan sıcak krem açık tema',
+    railHex: '#E6E0D4',
+    sidebarHex: '#EFEAE0',
+    surfaceHex: '#FAF7F2',
+    textHex: '#1C1917',
+    accentHex: '#B45309',
+  },
+];
+
+export const ORBIT_MESSAGE_DENSITIES: ReadonlyArray<{
+  id: OrbitMessageDensity;
+  label: string;
+  subtitle: string;
+}> = [
+  { id: 'comfortable', label: 'Rahat', subtitle: 'Geniş nefes alan satır aralığı' },
+  { id: 'cozy', label: 'Dengeli', subtitle: 'Varsayılan Orbit okuma ritmi' },
+  { id: 'compact', label: 'Sıkı', subtitle: 'Ekranda daha fazla mesaj satırı' },
+];
+
+export const ORBIT_BUBBLE_RADII: ReadonlyArray<{
+  id: OrbitBubbleRadius;
+  label: string;
+  radiusPx: number;
+}> = [
+  { id: 'sharp', label: 'Keskin', radiusPx: 6 },
+  { id: 'rounded', label: 'Yumuşak', radiusPx: 14 },
+  { id: 'pill', label: 'Yuvarlak', radiusPx: 20 },
+];
+
+export const ORBIT_APPEARANCE_PRESETS: ReadonlyArray<{
+  id: string;
+  label: string;
+  subtitle: string;
+  theme: OrbitThemeMode;
+  chatTheme: OrbitChatThemeId;
+  wallpaper: OrbitChatWallpaperId;
+  fontFamily: OrbitFontFamilyId;
+  chatBubbleStyle: OrbitChatBubbleStyleId;
+  bubbleRadius: OrbitBubbleRadius;
+  messageDensity: OrbitMessageDensity;
+}> = [
+  {
+    id: 'orbit_classic',
+    label: 'Klasik Orbit',
+    subtitle: 'Grafit zemin, dengeli akış ve Jakarta tipografi',
+    theme: 'dark',
+    chatTheme: 'default',
+    wallpaper: 'none',
+    fontFamily: 'jakarta',
+    chatBubbleStyle: 'flat',
+    bubbleRadius: 'rounded',
+    messageDensity: 'cozy',
+  },
+  {
+    id: 'nebula_studio',
+    label: 'Kozmik Stüdyo',
+    subtitle: 'OLED gece modu, yıldız tarlası ve çivit balonlar',
+    theme: 'midnight',
+    chatTheme: 'cosmic_nebula',
+    wallpaper: 'starfield',
+    fontFamily: 'outfit',
+    chatBubbleStyle: 'indigo_accent',
+    bubbleRadius: 'rounded',
+    messageDensity: 'cozy',
+  },
+  {
+    id: 'nordic_focus',
+    label: 'Nordik Odak',
+    subtitle: 'Arduvaz zemin, teknik ızgara ve Inter okuma',
+    theme: 'nordic_slate',
+    chatTheme: 'ocean_depth',
+    wallpaper: 'grid',
+    fontFamily: 'inter',
+    chatBubbleStyle: 'rounded_soft',
+    bubbleRadius: 'sharp',
+    messageDensity: 'compact',
+  },
+  {
+    id: 'linen_editorial',
+    label: 'Keten Editoryal',
+    subtitle: 'Sıcak açık keten zemin ve Lora serif yazı tipi',
+    theme: 'soft_linen',
+    chatTheme: 'default',
+    wallpaper: 'dots',
+    fontFamily: 'lora',
+    chatBubbleStyle: 'rounded_soft',
+    bubbleRadius: 'rounded',
+    messageDensity: 'comfortable',
+  },
+];
+
 export const ORBIT_CHAT_THEMES: ReadonlyArray<{
   id: OrbitChatThemeId;
   label: string;
   subtitle: string;
   swatchClass: string;
+  previewBg: string;
+  previewAccent: string;
 }> = [
   {
     id: 'default',
     label: 'Klasik Orbit',
     subtitle: 'Ana uygulama temasıyla birebir uyumlu yüzey',
     swatchClass: 'from-slate-700 to-slate-900',
+    previewBg: 'linear-gradient(135deg, #2B2D31 0%, #1E1F22 100%)',
+    previewAccent: '#5865F2',
   },
   {
     id: 'cosmic_nebula',
     label: 'Kozmik Nebula',
     subtitle: 'Mor ve çivit mavi tonlu sohbet derinliği',
     swatchClass: 'from-indigo-600 to-violet-800',
+    previewBg: 'linear-gradient(135deg, #312E81 0%, #1E1B4B 100%)',
+    previewAccent: '#818CF8',
   },
   {
     id: 'aurora_mint',
     label: 'Aurora Nane',
     subtitle: 'Zümrüt yeşili ve okyanus serinliği',
     swatchClass: 'from-emerald-600 to-teal-800',
+    previewBg: 'linear-gradient(135deg, #065F46 0%, #0F2924 100%)',
+    previewAccent: '#34D399',
   },
   {
     id: 'sunset_ember',
     label: 'Gün Batımı',
     subtitle: 'Sıcak amber, kehribar ve yakut vurgusu',
     swatchClass: 'from-amber-600 to-rose-700',
+    previewBg: 'linear-gradient(135deg, #9A3412 0%, #4C1D24 100%)',
+    previewAccent: '#F59E0B',
   },
   {
     id: 'midnight_slate',
     label: 'Derin Gece',
     subtitle: 'Yüksek odaklı düşük parlamalı koyu yüzey',
     swatchClass: 'from-zinc-800 to-neutral-950',
+    previewBg: 'linear-gradient(135deg, #18181B 0%, #09090B 100%)',
+    previewAccent: '#94A3B8',
   },
   {
     id: 'ocean_depth',
     label: 'Derin Okyanus',
     subtitle: 'Camgöbeği ve safir mavisi vurgular',
     swatchClass: 'from-sky-600 to-blue-900',
+    previewBg: 'linear-gradient(135deg, #075985 0%, #0F172A 100%)',
+    previewAccent: '#38BDF8',
   },
 ];
 

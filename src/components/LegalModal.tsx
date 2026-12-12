@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
-import { FileText, Mail, ShieldCheck } from 'lucide-react';
+import { ExternalLink, FileText, Mail, ShieldCheck } from 'lucide-react';
 import { Button, Icon, Modal, Tabs } from '../design-system';
+import { ORBIT_PRIVACY_PATH, ORBIT_TERMS_PATH } from '../lib/orbitLegalContent';
 
 type LegalDocMode = 'terms' | 'privacy';
 
 interface LegalModalProps {
   mode: LegalDocMode | null;
   onClose: () => void;
+  onNavigatePath?: (path: string) => void;
 }
 
 interface LegalSection {
@@ -159,8 +161,8 @@ const PRIVACY_SECTIONS: LegalSection[] = [
     number: 'Madde 6',
     title: 'Veri Güvenliği ve Saklama Süresi',
     paragraphs: [
-      'Orbit ile cihazınız arasındaki tüm veri trafiği TLS/HTTPS şifreleme protokolleri ile korunur. Veritabanı erişimleri katı güvenlik kurallarıyla sınırlandırılmıştır; hiçbir kullanıcı başka bir kullanıcının özel hesap kaydına, ayarlarına veya kişisel notlarına erişemez.',
-      'Verileriniz, hesabınız aktif olduğu sürece saklanır. Hesabınızı sildiğinizde kullanıcı profiliniz, özel hesap kaydınız, ayarlarınız ve @kullanıcı_adı rezervasyonunuz veritabanından kalıcı olarak kaldırılır.',
+      'Orbit ile cihazınız arasındaki tüm veri trafiği HTTPS/TLS aktarım güvenliği ile iletilir. Veritabanı erişimleri Firebase güvenlik kurallarıyla sınırlandırılmıştır; hiçbir kullanıcı başka bir kullanıcının özel hesap kaydına, ayarlarına veya kişisel notlarına erişemez. Sunucu kanalı ve direkt mesaj metinleri ile ekleri uygulama işlevselliği gereği veritabanında saklanır (uçtan uca şifreli değildir).',
+      'Verileriniz, hesabınız aktif olduğu sürece saklanır. Hesabınızı sildiğinizde Firebase Auth kullanıcı kaydınız, kullanıcı profiliniz, özel hesap kaydınız, ayarlarınız ve @kullanıcı_adı rezervasyonunuz silinir; geçmişte paylaşılmış mesaj ve güvenlik raporlarının kapsamı tam Gizlilik Politikası metninde açıklanmıştır.',
     ],
   },
   {
@@ -193,7 +195,7 @@ const PRIVACY_SECTIONS: LegalSection[] = [
   },
 ];
 
-export function LegalModal({ mode, onClose }: LegalModalProps) {
+export function LegalModal({ mode, onClose, onNavigatePath }: LegalModalProps) {
   const [activeDoc, setActiveDoc] = useState<LegalDocMode>(mode || 'terms');
 
   useEffect(() => {
@@ -204,6 +206,7 @@ export function LegalModal({ mode, onClose }: LegalModalProps) {
 
   const isTerms = activeDoc === 'terms';
   const sections = isTerms ? TERMS_SECTIONS : PRIVACY_SECTIONS;
+  const fullPagePath = isTerms ? ORBIT_TERMS_PATH : ORBIT_PRIVACY_PATH;
 
   return (
     <Modal
@@ -211,16 +214,41 @@ export function LegalModal({ mode, onClose }: LegalModalProps) {
       onClose={onClose}
       size="lg"
       title={isTerms ? 'Orbit Hizmet Koşulları' : 'Orbit Gizlilik Politikası'}
-      description="Resmi Platform Metni · Sürüm 2.0 · Yürürlük: Aralık 2026"
+      description="Resmi Platform Metni · Sürüm 2.0 · Güncelleme: 11 Aralık 2026"
       footer={
         <div className="w-full flex flex-wrap items-center justify-between gap-3">
           <span className="inline-flex items-center gap-1.5 text-xs text-[var(--orb-text-muted)]">
             <Icon icon={Mail} size="xs" tone="muted" />
             <span>Resmi İletişim: orbitdestek@gmail.com</span>
           </span>
-          <Button variant="primary" size="md" onClick={onClose}>
-            Okudum, Kapat
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={fullPagePath}
+              onClick={(e) => {
+                if (
+                  onNavigatePath &&
+                  e.button === 0 &&
+                  !e.metaKey &&
+                  !e.ctrlKey &&
+                  !e.shiftKey &&
+                  !e.altKey
+                ) {
+                  e.preventDefault();
+                  onClose();
+                  onNavigatePath(fullPagePath);
+                }
+              }}
+              target={onNavigatePath ? undefined : '_blank'}
+              rel={onNavigatePath ? undefined : 'noopener noreferrer'}
+              className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-[var(--orb-radius-md)] text-xs font-semibold bg-[var(--orb-bg-dock)] text-[var(--orb-text-primary)] border border-[var(--orb-border-strong)] hover:bg-[var(--orb-bg-hover)] transition-colors"
+            >
+              <Icon icon={ExternalLink} size="xs" />
+              <span>Resmî Sayfada Aç</span>
+            </a>
+            <Button variant="primary" size="md" onClick={onClose}>
+              Okudum, Kapat
+            </Button>
+          </div>
         </div>
       }
     >
@@ -242,10 +270,21 @@ export function LegalModal({ mode, onClose }: LegalModalProps) {
           </div>
         </div>
 
-        <div className="rounded-[var(--orb-radius-lg)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] p-4 text-xs sm:text-sm text-[var(--orb-text-muted)] leading-relaxed">
-          {isTerms
-            ? 'Bu belge, Orbit topluluk ve iletişim platformunu kullanımınıza ilişkin bağlayıcı resmi kuralları, topluluk ilkelerini ve karşılıklı sorumlulukları içerir.'
-            : 'Bu belge, Orbit hesabınız ve topluluk etkileşimleriniz sırasında işlenen kişisel verilerin korunması, izole saklanması ve haklarınız hakkındaki resmi politikayı içerir.'}
+        <div className="rounded-[var(--orb-radius-lg)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] p-4 text-xs sm:text-sm text-[var(--orb-text-muted)] leading-relaxed flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <span>
+            {isTerms
+              ? 'Bu pencere Hizmet Şartlarının özetini sunar. Tüm 28 maddelik kapsamlı resmî metin için ilgili sayfayı açabilirsiniz.'
+              : 'Bu pencere Gizlilik Politikasının özetini sunar. Tüm 26 maddelik kapsamlı KVKK ve veri koruma metni için ilgili sayfayı açabilirsiniz.'}
+          </span>
+          <a
+            href={fullPagePath}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="shrink-0 inline-flex items-center gap-1 text-xs font-semibold text-[var(--orb-accent-text)] hover:underline underline-offset-4"
+          >
+            <span>Tam Metin</span>
+            <Icon icon={ExternalLink} size="xs" />
+          </a>
         </div>
 
         <div className="space-y-4">

@@ -150,4 +150,22 @@ describe('AuthScreen registration & official legal modals', () => {
       expect(mockSendVerification).toHaveBeenCalledTimes(1);
     });
   });
+
+  it('renders semantic footer links to /hizmet-sartlari and /gizlilik-politikasi', async () => {
+    const user = userEvent.setup();
+    const onNavigatePath = vi.fn();
+    render(<AuthScreen onNavigatePath={onNavigatePath} />);
+
+    const termsLink = screen.getByRole('link', { name: 'Hizmet Şartları' });
+    const privacyLink = screen.getByRole('link', { name: 'Gizlilik Politikası' });
+
+    expect(termsLink).toHaveAttribute('href', '/hizmet-sartlari');
+    expect(privacyLink).toHaveAttribute('href', '/gizlilik-politikasi');
+
+    await user.click(termsLink);
+    expect(onNavigatePath).toHaveBeenCalledWith('/hizmet-sartlari');
+
+    await user.click(privacyLink);
+    expect(onNavigatePath).toHaveBeenCalledWith('/gizlilik-politikasi');
+  });
 });

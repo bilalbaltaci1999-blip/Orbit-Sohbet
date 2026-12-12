@@ -22,6 +22,7 @@ import {
   type BetaFeedbackCategory,
   type ChannelPermissionOverride,
   type DmParticipantMeta,
+  type JoinedServerRef,
   type OrbitAttachmentType,
   type OrbitAuthProvider,
   type OrbitAvatarId,

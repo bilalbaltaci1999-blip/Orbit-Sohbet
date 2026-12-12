@@ -46,6 +46,7 @@ import {
   ORBIT_HOME_DESCRIPTION,
   ORBIT_HOME_TITLE,
 } from '../lib/orbitSeo';
+import { ORBIT_PRIVACY_PATH, ORBIT_TERMS_PATH } from '../lib/orbitLegalContent';
 import authLoungeBackdropImg from '../assets/images/auth_lounge_backdrop_1796933244319.jpg';
 import { LegalModal } from './LegalModal';
 import { GoogleGIcon, OrbitWordmark } from './OrbitBrand';
@@ -55,9 +56,33 @@ type AuthMode = 'login' | 'register' | 'reset';
 const CURRENT_YEAR = new Date().getFullYear();
 const EASE_OUT = [0.16, 1, 0.3, 1] as const;
 
-export function AuthScreen() {
+interface AuthScreenProps {
+  onNavigatePath?: (path: string) => void;
+}
+
+export function AuthScreen({ onNavigatePath }: AuthScreenProps = {}) {
   const { savePendingDraft, authRedirectError, clearAuthRedirectError, setVerificationNotice } =
     useAuth();
+
+  const handleLegalPageNavigation =
+    (path: string) => (event: React.MouseEvent<HTMLAnchorElement>) => {
+      if (
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      event.preventDefault();
+      if (onNavigatePath) {
+        onNavigatePath(path);
+      } else if (typeof window !== 'undefined') {
+        window.history.pushState({}, '', path);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      }
+    };
 
   const [mode, setMode] = useState<AuthMode>('login');
   const [legalModal, setLegalModal] = useState<'terms' | 'privacy' | null>(null);
@@ -856,24 +881,28 @@ export function AuthScreen() {
           <footer className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-[var(--orb-text-muted)]">
             <span>© {CURRENT_YEAR} Orbit</span>
             <span aria-hidden="true">·</span>
-            <button
-              type="button"
-              onClick={() => setLegalModal('terms')}
-              className="min-h-[36px] sm:min-h-0 inline-flex items-center hover:text-[var(--orb-text-primary)] hover:underline underline-offset-4 transition-colors cursor-pointer"
+            <a
+              href={ORBIT_TERMS_PATH}
+              onClick={handleLegalPageNavigation(ORBIT_TERMS_PATH)}
+              className="min-h-[36px] sm:min-h-0 inline-flex items-center hover:text-[var(--orb-text-primary)] hover:underline underline-offset-4 transition-colors"
             >
-              Hizmet Koşulları
-            </button>
-            <button
-              type="button"
-              onClick={() => setLegalModal('privacy')}
-              className="min-h-[36px] sm:min-h-0 inline-flex items-center hover:text-[var(--orb-text-primary)] hover:underline underline-offset-4 transition-colors cursor-pointer"
+              Hizmet Şartları
+            </a>
+            <a
+              href={ORBIT_PRIVACY_PATH}
+              onClick={handleLegalPageNavigation(ORBIT_PRIVACY_PATH)}
+              className="min-h-[36px] sm:min-h-0 inline-flex items-center hover:text-[var(--orb-text-primary)] hover:underline underline-offset-4 transition-colors"
             >
               Gizlilik Politikası
-            </button>
+            </a>
           </footer>
         </main>
 
-        <LegalModal mode={legalModal} onClose={() => setLegalModal(null)} />
+        <LegalModal
+          mode={legalModal}
+          onClose={() => setLegalModal(null)}
+          onNavigatePath={onNavigatePath}
+        />
       </div>
     </MotionConfig>
   );

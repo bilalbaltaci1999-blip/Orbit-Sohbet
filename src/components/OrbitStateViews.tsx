@@ -383,9 +383,11 @@ export function OrbitCelebrationOverlay({
 export function OrbitNotFoundPage({
   onGoHome,
   onGoBack,
+  onNavigatePath,
 }: {
   onGoHome: () => void;
   onGoBack: () => void;
+  onNavigatePath?: (path: string) => void;
 }) {
   return (
     <div className="min-h-screen orbit-bg flex flex-col justify-between p-6 sm:p-10 relative overflow-hidden">
@@ -422,7 +424,46 @@ export function OrbitNotFoundPage({
         </div>
       </main>
 
-      <div className="h-6" aria-hidden="true" />
+      <footer className="max-w-5xl w-full mx-auto flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-xs text-[var(--orb-text-muted)]">
+        <a
+          href="/gizlilik-politikasi"
+          onClick={(e) => {
+            if (
+              onNavigatePath &&
+              e.button === 0 &&
+              !e.metaKey &&
+              !e.ctrlKey &&
+              !e.shiftKey &&
+              !e.altKey
+            ) {
+              e.preventDefault();
+              onNavigatePath('/gizlilik-politikasi');
+            }
+          }}
+          className="hover:text-[var(--orb-text-primary)] hover:underline underline-offset-4"
+        >
+          Gizlilik Politikası
+        </a>
+        <a
+          href="/hizmet-sartlari"
+          onClick={(e) => {
+            if (
+              onNavigatePath &&
+              e.button === 0 &&
+              !e.metaKey &&
+              !e.ctrlKey &&
+              !e.shiftKey &&
+              !e.altKey
+            ) {
+              e.preventDefault();
+              onNavigatePath('/hizmet-sartlari');
+            }
+          }}
+          className="hover:text-[var(--orb-text-primary)] hover:underline underline-offset-4"
+        >
+          Hizmet Şartları
+        </a>
+      </footer>
     </div>
   );
 }

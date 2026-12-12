@@ -246,7 +246,7 @@ export function InviteUserToServersSheet({
               icon={copied ? Check : Copy}
               label="Davet bağlantısını kopyala"
               size="sm"
-              tone={copied ? 'success' : 'secondary'}
+              tone={copied ? 'primary' : 'secondary'}
               onClick={() => handleCopyServerLink(item)}
             />
           )}
@@ -351,7 +351,7 @@ export function InviteUserToServersSheet({
                 <Select
                   label="Davet Geçerlilik Süresi"
                   value={expiresInHours}
-                  onChange={setExpiresInHours}
+                  onChange={(e) => setExpiresInHours(e.target.value)}
                   options={[
                     { value: '1', label: '1 saat' },
                     { value: '6', label: '6 saat' },
@@ -556,7 +556,7 @@ export function ServerInviteModal({
       onClose={onClose}
       size="md"
       title={`${server.name} · Üye Davet Et`}
-      subtitle={`${server.memberCount.toLocaleString('tr-TR')} Üye · ${server.onlineCount.toLocaleString('tr-TR')} Çevrimiçi`}
+      description={`${server.memberCount.toLocaleString('tr-TR')} Üye · ${server.onlineCount.toLocaleString('tr-TR')} Çevrimiçi`}
     >
       <div className="space-y-4">
         {/* Server Header Summary */}
@@ -700,7 +700,7 @@ export function ServerInviteModal({
                 <Select
                   label="Geçerlilik Süresi"
                   value={expiresHours}
-                  onChange={setExpiresHours}
+                  onChange={(e) => setExpiresHours(e.target.value)}
                   options={[
                     { value: '0.5', label: '30 dakika' },
                     { value: '1', label: '1 saat' },
@@ -714,7 +714,7 @@ export function ServerInviteModal({
                 <Select
                   label="Maksimum Kullanım"
                   value={maxUsesOpt}
-                  onChange={setMaxUsesOpt}
+                  onChange={(e) => setMaxUsesOpt(e.target.value)}
                   options={[
                     { value: '0', label: 'Sınırsız' },
                     { value: '1', label: '1 kullanım' },
