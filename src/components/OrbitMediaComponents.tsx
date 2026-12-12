@@ -502,6 +502,7 @@ export function OrbitMediaPicker({
   const [klipyError, setKlipyError] = useState<string | null>(null);
   const [klipyRefreshTick, setKlipyRefreshTick] = useState(0);
   const klipyForceRefreshRef = useRef(false);
+  const loadMoreAbortRef = useRef<AbortController | null>(null);
 
   // Debounce search query for Klipy API requests
   useEffect(() => {
@@ -606,7 +607,13 @@ export function OrbitMediaPicker({
   );
 
   useEffect(() => {
-    if (mode !== 'gif') return;
+    if (mode !== 'gif') {
+      loadMoreAbortRef.current?.abort();
+      loadMoreAbortRef.current = null;
+      return;
+    }
+    loadMoreAbortRef.current?.abort();
+    loadMoreAbortRef.current = null;
     const controller = new AbortController();
     const forceRefresh = klipyForceRefreshRef.current;
     klipyForceRefreshRef.current = false;
@@ -616,12 +623,18 @@ export function OrbitMediaPicker({
       signal: controller.signal,
       forceRefresh,
     });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      loadMoreAbortRef.current?.abort();
+      loadMoreAbortRef.current = null;
+    };
   }, [mode, debouncedGifQuery, gifCategory, klipyRefreshTick, loadKlipyFeed]);
 
   const handleLoadMoreKlipy = () => {
     if (klipyLoading || klipyLoadingMore || !klipyHasNext) return;
+    loadMoreAbortRef.current?.abort();
     const controller = new AbortController();
+    loadMoreAbortRef.current = controller;
     void loadKlipyFeed({
       page: klipyPage + 1,
       append: true,

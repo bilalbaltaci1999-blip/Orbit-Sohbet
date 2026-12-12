@@ -33,6 +33,7 @@ import { resolveUserOrbitBadges } from '../lib/orbitBadges';
 import {
   checkUsernameAvailable,
   syncUserAvatarToJoinedServers,
+  translateOrbitFirestoreError,
   updateOrbitProfile,
   updateServerMemberProfile,
   updateUserEconomyOrCosmetic,
@@ -514,6 +515,7 @@ export function OrbitProfileEditor({
       const cleanDisplayName = displayName.trim().slice(0, 32);
       const cleanBio = bio.trim().slice(0, ORBIT_LIMITS.BIO_MAX);
       const cleanPronouns = pronouns.trim().slice(0, 32);
+      const initialShowBadges = profile.showBadges !== false;
       await updateOrbitProfile({
         uid: profile.uid,
         currentUsername: profile.username,
@@ -533,8 +535,8 @@ export function OrbitProfileEditor({
         nameplateStyle,
         serverTagServerId,
         serverTagLabel: cleanServerTag,
+        ...(showBadges !== initialShowBadges ? { showBadges } : {}),
       });
-      await updateUserEconomyOrCosmetic(profile.uid, { showBadges });
       await syncUserAvatarToJoinedServers(
         profile.uid,
         joinedServers.map((s) => s.serverId),
@@ -548,10 +550,14 @@ export function OrbitProfileEditor({
         type: 'success',
         text: 'Profil değişikliklerin kaydedildi ve tüm alanlara uygulandı.',
       });
-    } catch {
+    } catch (err) {
+      console.error('Main profile save error:', err);
       setProfileNotice({
         type: 'error',
-        text: 'Profil güncellenirken bir hata oluştu. Lütfen tekrar dene.',
+        text: translateOrbitFirestoreError(
+          err,
+          'Profil güncellenirken bir hata oluştu. Lütfen tekrar dene.'
+        ),
       });
     } finally {
       setProfileSaving(false);
@@ -607,10 +613,14 @@ export function OrbitProfileEditor({
         type: 'success',
         text: `${selectedServerObj.name} sunucu profilin kaydedildi.`,
       });
-    } catch {
+    } catch (err) {
+      console.error('Server profile save error:', err);
       setServerProfileNotice({
         type: 'error',
-        text: 'Sunucu profili kaydedilirken bir hata oluştu.',
+        text: translateOrbitFirestoreError(
+          err,
+          'Sunucu profili kaydedilirken bir hata oluştu.'
+        ),
       });
     } finally {
       setServerProfileSaving(false);
@@ -1630,7 +1640,18 @@ export function OrbitProfileEditor({
                             variant="ghost"
                             size="sm"
                             onClick={() =>
-                              void updateUserEconomyOrCosmetic(profile.uid, { wishlistIds: [] })
+                              void updateUserEconomyOrCosmetic(profile.uid, { wishlistIds: [] }).catch(
+                                (err) => {
+                                  console.error('Wishlist clear error:', err);
+                                  setProfileNotice({
+                                    type: 'error',
+                                    text: translateOrbitFirestoreError(
+                                      err,
+                                      'İstek listesi temizlenemedi.'
+                                    ),
+                                  });
+                                }
+                              )
                             }
                             className="min-h-[44px] text-[var(--orb-danger-text)] shrink-0"
                           >

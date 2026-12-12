@@ -67,3 +67,69 @@ export function applyOrbitPageMeta({
     upsertMetaTag('property', 'og:url', canonicalUrl);
   }
 }
+
+export type OrbitDeepLinkTarget =
+  | { type: 'invite'; inviteCode: string }
+  | { type: 'profile'; username: string }
+  | { type: 'server'; serverId: string; channelId?: string; messageId?: string };
+
+export interface OrbitParsedRoute {
+  kind: 'app' | 'design-system' | 'not-found';
+  deepLink: OrbitDeepLinkTarget | null;
+}
+
+export function parseOrbitAppRoute(pathname: string): OrbitParsedRoute {
+  const normalized = (pathname || '/').replace(/\/+$/, '') || '/';
+  if (normalized === '/' || normalized === '/index.html') {
+    return { kind: 'app', deepLink: null };
+  }
+  if (normalized === '/design-system') {
+    return { kind: 'design-system', deepLink: null };
+  }
+
+  const inviteMatch = normalized.match(/^\/davet\/([a-zA-Z0-9_-]{2,24})$/i);
+  if (inviteMatch) {
+    return {
+      kind: 'app',
+      deepLink: { type: 'invite', inviteCode: inviteMatch[1].toUpperCase() },
+    };
+  }
+
+  const profileMatch = normalized.match(/^\/kullanici\/([a-z0-9_]{3,24})$/i);
+  if (profileMatch) {
+    return {
+      kind: 'app',
+      deepLink: { type: 'profile', username: profileMatch[1].toLowerCase() },
+    };
+  }
+
+  const serverMatch = normalized.match(
+    /^\/(?:sunucu|kanal|channels)\/([a-zA-Z0-9_@-]{1,128})(?:\/([a-zA-Z0-9_-]{1,128}))?(?:\/([a-zA-Z0-9_-]{1,128}))?$/
+  );
+  if (serverMatch) {
+    const [, serverId, channelId, messageId] = serverMatch;
+    if (serverId === '@me') {
+      return { kind: 'app', deepLink: null };
+    }
+    return {
+      kind: 'app',
+      deepLink: {
+        type: 'server',
+        serverId,
+        ...(channelId ? { channelId } : {}),
+        ...(messageId ? { messageId } : {}),
+      },
+    };
+  }
+
+  return { kind: 'not-found', deepLink: null };
+}
+
+export function buildOrbitShareUrl(pathName: string): string {
+  const normalized = pathName === '/' ? '/' : `/${pathName.replace(/^\/+/, '')}`;
+  if (typeof window !== 'undefined' && window.location?.origin && /^https?:\/\//i.test(window.location.origin)) {
+    return `${window.location.origin}${normalized}`;
+  }
+  return `${ORBIT_CANONICAL_ORIGIN}${normalized}`;
+}
+

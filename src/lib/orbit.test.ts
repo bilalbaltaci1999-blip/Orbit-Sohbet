@@ -46,7 +46,10 @@ import {
 } from './orbitTypes';
 
 test('Invite link extraction handles full URLs and raw codes', () => {
+  assert.equal(extractInviteCodeFromInput('https://orbitsohbet.com/davet/TESTSQUAD'), 'TESTSQUAD');
   assert.equal(extractInviteCodeFromInput('https://orbit.chat/davet/TESTSQUAD'), 'TESTSQUAD');
+  assert.equal(extractInviteCodeFromInput('https://orbit-app.run.app/davet/ORBITRESMI'), 'ORBITRESMI');
+  assert.equal(extractInviteCodeFromInput('http://localhost:3000/davet/TAKIM99'), 'TAKIM99');
   assert.equal(extractInviteCodeFromInput('https://orbitchat.ai.studio/ORBITRESMI'), 'ORBITRESMI');
   assert.equal(extractInviteCodeFromInput('https://discord.gg/hTKzmak'), 'hTKzmak');
   assert.equal(extractInviteCodeFromInput('  TESTSQUAD  '), 'TESTSQUAD');

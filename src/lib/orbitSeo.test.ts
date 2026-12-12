@@ -2,9 +2,11 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   applyOrbitPageMeta,
   buildCanonicalUrl,
+  buildOrbitShareUrl,
   ORBIT_CANONICAL_ORIGIN,
   ORBIT_HOME_DESCRIPTION,
   ORBIT_HOME_TITLE,
+  parseOrbitAppRoute,
 } from './orbitSeo';
 
 describe('orbitSeo metadata helper', () => {
@@ -63,5 +65,30 @@ describe('orbitSeo metadata helper', () => {
       'noindex, nofollow'
     );
     expect(document.head.querySelector('link[rel="canonical"]')).toBeNull();
+  });
+
+  it('parses deep links (/davet, /kullanici, /sunucu, /channels) and rejects unknown paths', () => {
+    expect(parseOrbitAppRoute('/')).toEqual({ kind: 'app', deepLink: null });
+    expect(parseOrbitAppRoute('/design-system')).toEqual({ kind: 'design-system', deepLink: null });
+    expect(parseOrbitAppRoute('/davet/testsquad/')).toEqual({
+      kind: 'app',
+      deepLink: { type: 'invite', inviteCode: 'TESTSQUAD' },
+    });
+    expect(parseOrbitAppRoute('/kullanici/Orbit_User')).toEqual({
+      kind: 'app',
+      deepLink: { type: 'profile', username: 'orbit_user' },
+    });
+    expect(parseOrbitAppRoute('/sunucu/srv-1/ch-2')).toEqual({
+      kind: 'app',
+      deepLink: { type: 'server', serverId: 'srv-1', channelId: 'ch-2' },
+    });
+    expect(parseOrbitAppRoute('/channels/@me/dm-1')).toEqual({ kind: 'app', deepLink: null });
+    expect(parseOrbitAppRoute('/bilinmeyen/yol')).toEqual({ kind: 'not-found', deepLink: null });
+  });
+
+  it('builds share URLs anchored to active browser origin', () => {
+    const shared = buildOrbitShareUrl('davet/ORBITRESMI');
+    expect(shared.endsWith('/davet/ORBITRESMI')).toBe(true);
+    expect(shared.startsWith('http')).toBe(true);
   });
 });

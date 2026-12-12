@@ -626,6 +626,27 @@ export async function updateOrbitStatus(
   }
 }
 
+export function translateOrbitFirestoreError(error: unknown, fallback: string): string {
+  if (!error || typeof error !== 'object') return fallback;
+  const code = 'code' in error ? String((error as { code?: unknown }).code || '') : '';
+  const message = error instanceof Error ? error.message : String(error);
+  const combined = `${code} ${message}`.toLowerCase();
+
+  if (combined.includes('permission-denied') || combined.includes('missing or insufficient permissions')) {
+    return 'Hesap oturumun veya profil alan izinleri doğrulanamadı. Sayfayı yenileyip tekrar dene.';
+  }
+  if (combined.includes('unauthenticated') || combined.includes('auth')) {
+    return 'Oturumun doğrulanamadı. Çıkış yapıp tekrar giriş yapmayı dene.';
+  }
+  if (combined.includes('resource-exhausted') || combined.includes('exceeds') || combined.includes('too large')) {
+    return 'Yüklenen görsel veya profil verisi boyut sınırını aşıyor. Daha küçük bir görsel dene.';
+  }
+  if (combined.includes('unavailable') || combined.includes('network') || combined.includes('deadline')) {
+    return 'Bağlantı zaman aşımına uğradı. İnternet bağlantını kontrol edip tekrar dene.';
+  }
+  return fallback;
+}
+
 export async function updateUserEconomyOrCosmetic(
   uid: string,
   updates: {
@@ -656,8 +677,15 @@ export async function updateUserEconomyOrCosmetic(
   if (sanitized.serverTagLabel !== undefined) {
     sanitized.serverTagLabel = normalizeServerTagInput(sanitized.serverTagLabel).slice(0, 5);
   }
+  if (sanitized.customAvatarUrl !== undefined) {
+    sanitized.customAvatarUrl = sanitizeRuleSafeImageUrl(sanitized.customAvatarUrl, 180000);
+  }
+  if (sanitized.customBannerUrl !== undefined) {
+    sanitized.customBannerUrl = sanitizeRuleSafeImageUrl(sanitized.customBannerUrl, 220000);
+  }
+  const ref = doc(db, 'users', uid);
   try {
-    await updateDoc(doc(db, 'users', uid), {
+    await updateDoc(ref, {
       ...sanitized,
       updatedAt: serverTimestamp(),
     });
@@ -681,6 +709,18 @@ export async function updateUserEconomyOrCosmetic(
       });
     }
   } catch (error) {
+    if (isPermissionDeniedError(error) && auth.currentUser) {
+      try {
+        await auth.currentUser.getIdToken(true).catch(() => {});
+        await updateDoc(ref, {
+          ...sanitized,
+          updatedAt: serverTimestamp(),
+        });
+        return;
+      } catch (retryError) {
+        handleFirestoreError(retryError, OperationType.UPDATE, path);
+      }
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
