@@ -894,10 +894,6 @@ export function UserProfileSheet({
           )}
           <OrbitProfileEffectOverlay effectId={targetUser.profileEffect} />
           <div
-            className="absolute inset-0 bg-gradient-to-t from-[var(--orb-backdrop)] to-transparent"
-            aria-hidden="true"
-          />
-          <div
             aria-hidden="true"
             className="absolute top-2.5 left-1/2 -translate-x-1/2 w-9 h-1 rounded-full bg-white/80 shadow-xs z-20"
           />

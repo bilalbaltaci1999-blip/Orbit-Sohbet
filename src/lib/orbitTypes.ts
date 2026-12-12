@@ -1000,11 +1000,11 @@ export const ORBIT_NAMEPLATE_PRESETS = [
 ] as const;
 
 export const ORBIT_BANNER_PRESETS = [
-  { id: 'nebula', label: 'Nebula', grad: 'from-indigo-700 via-violet-700 to-slate-900' },
-  { id: 'azure', label: 'Okyanus', grad: 'from-sky-500 via-blue-700 to-slate-900' },
-  { id: 'aurora', label: 'Aurora', grad: 'from-emerald-600 via-teal-700 to-indigo-950' },
-  { id: 'gold', label: 'Altın', grad: 'from-amber-500 via-orange-600 to-slate-900' },
-  { id: 'carbon', label: 'Karbon', grad: 'from-zinc-700 via-slate-800 to-zinc-950' },
+  { id: 'nebula', label: 'Nebula', grad: 'from-indigo-600 via-violet-700 to-purple-900' },
+  { id: 'azure', label: 'Okyanus', grad: 'from-sky-500 via-blue-600 to-indigo-800' },
+  { id: 'aurora', label: 'Aurora', grad: 'from-emerald-500 via-teal-600 to-cyan-800' },
+  { id: 'gold', label: 'Altın', grad: 'from-amber-400 via-orange-500 to-rose-700' },
+  { id: 'carbon', label: 'Karbon', grad: 'from-zinc-700 via-slate-800 to-zinc-900' },
 ] as const;
 
 export type OrbitDisplayNameStyleId =

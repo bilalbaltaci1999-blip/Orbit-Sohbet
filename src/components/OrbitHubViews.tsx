@@ -69,10 +69,10 @@ const SHOP_FRAMES = [
 ];
 
 const SHOP_BANNERS = [
-  { id: 'nebula', name: 'Derin Nebula', grad: 'from-indigo-700 via-violet-700 to-slate-900', price: 0 },
-  { id: 'azure', name: 'Okyanus Ufku', grad: 'from-sky-500 via-blue-700 to-slate-900', price: 450 },
-  { id: 'aurora', name: 'Kuzey Işıkları', grad: 'from-emerald-600 via-teal-700 to-indigo-950', price: 700 },
-  { id: 'gold', name: 'Güneş Tutulması', grad: 'from-amber-500 via-orange-600 to-slate-900', price: 850 },
+  { id: 'nebula', name: 'Derin Nebula', grad: 'from-indigo-600 via-violet-700 to-purple-900', price: 0 },
+  { id: 'azure', name: 'Okyanus Ufku', grad: 'from-sky-500 via-blue-600 to-indigo-800', price: 450 },
+  { id: 'aurora', name: 'Kuzey Işıkları', grad: 'from-emerald-500 via-teal-600 to-cyan-800', price: 700 },
+  { id: 'gold', name: 'Güneş Tutulması', grad: 'from-amber-400 via-orange-500 to-rose-700', price: 850 },
 ];
 
 const QUEST_LIST = [

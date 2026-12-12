@@ -100,7 +100,7 @@ interface ServerSnapshot {
 function getBannerGradient(styleId?: string): string {
   return (
     ORBIT_BANNER_PRESETS.find((b) => b.id === styleId)?.grad ||
-    'from-indigo-700 via-violet-700 to-slate-900'
+    'from-indigo-600 via-violet-700 to-purple-900'
   );
 }
 
@@ -905,10 +905,6 @@ export function OrbitProfileEditor({
                 />
               )}
               <OrbitProfileEffectOverlay effectId={profileEffect} />
-              <div
-                aria-hidden="true"
-                className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-transparent"
-              />
               <div className="absolute top-2 right-2 flex items-center gap-1.5">
                 <button
                   type="button"
@@ -943,7 +939,7 @@ export function OrbitProfileEditor({
                   onClick={handleTriggerAvatarUpload}
                   disabled={avatarUploading || serverAvatarUploading}
                   aria-label="Profil fotoğrafını değiştir"
-                  className="relative rounded-full p-1 bg-[var(--orb-bg-primary)] shadow-[var(--orb-shadow-2)] shrink-0 group cursor-pointer"
+                  className="relative rounded-full p-1 bg-[var(--orb-bg-dock)] shadow-[var(--orb-shadow-2)] shrink-0 group cursor-pointer"
                 >
                   <OrbitAvatar
                     avatarId={previewAvatarId}
@@ -956,7 +952,7 @@ export function OrbitProfileEditor({
                   {/* Live presence indicator */}
                   <span
                     title={statusMeta.label}
-                    className={`absolute bottom-1 right-1 w-3.5 h-3.5 rounded-full border-2 border-[var(--orb-bg-primary)] ${statusMeta.dotClass}`}
+                    className={`absolute bottom-1 right-1 w-3.5 h-3.5 rounded-full border-2 border-[var(--orb-bg-dock)] ${statusMeta.dotClass}`}
                   />
                   {/* Always-visible touch edit badge */}
                   <span

@@ -621,7 +621,7 @@ export function SettingsModal({
             ) : (
               filteredNavGroups.map((group) => (
                 <div key={group.title} className="space-y-0.5">
-                  <p className="px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
+                  <p className="px-2.5 py-1 text-xs font-semibold text-[var(--orb-text-muted)]">
                     {group.title}
                   </p>
                   {group.items.map((item) => (
@@ -2395,7 +2395,7 @@ export function SettingsModal({
                           Biçimlendirme
                         </p>
                         <Badge tone="accent" size="sm">
-                          5 YENİ
+                          5 Yeni
                         </Badge>
                       </div>
                       <RadioGroup
@@ -2994,7 +2994,7 @@ export function SettingsModal({
                                 <p className="text-xs font-semibold text-[var(--orb-text-primary)]">
                                   {c.handle}
                                 </p>
-                                <p className="text-[11px] text-[var(--orb-text-muted)] uppercase">
+                                <p className="text-[11px] text-[var(--orb-text-muted)] capitalize">
                                   {c.platform}
                                 </p>
                               </div>
@@ -3079,7 +3079,7 @@ export function SettingsModal({
                           Sınırlı Süreli
                         </span>
                         <Badge tone="accent" size="sm">
-                          BETA ÖZEL
+                          Beta Özel
                         </Badge>
                       </div>
                       <button

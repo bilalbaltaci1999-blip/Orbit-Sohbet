@@ -82,11 +82,11 @@ import {
 import { OrbitAvatar } from './OrbitBrand';
 
 const BANNER_CLASS_MAP: Record<string, string> = {
-  nebula: 'from-indigo-700 via-violet-700 to-slate-900',
-  azure: 'from-sky-500 via-blue-700 to-slate-900',
-  aurora: 'from-emerald-600 via-teal-700 to-indigo-950',
-  gold: 'from-amber-500 via-orange-600 to-slate-900',
-  carbon: 'from-zinc-700 via-slate-800 to-zinc-950',
+  nebula: 'from-indigo-600 via-violet-700 to-purple-900',
+  azure: 'from-sky-500 via-blue-600 to-indigo-800',
+  aurora: 'from-emerald-500 via-teal-600 to-cyan-800',
+  gold: 'from-amber-400 via-orange-500 to-rose-700',
+  carbon: 'from-zinc-700 via-slate-800 to-zinc-900',
 };
 
 function detectBrowserLabel(): string {
@@ -879,19 +879,17 @@ export function OrbitMyAccountView({
               className="absolute inset-0 w-full h-full object-cover"
             />
           )}
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-transparent"
-          />
           <div className="absolute top-2.5 right-3 flex items-center gap-1.5">
-            <Badge tone={user.emailVerified ? 'success' : 'warning'} size="sm">
-              {user.emailVerified ? 'Doğrulanmış Hesap' : 'E-posta Onayı Bekliyor'}
-            </Badge>
+            <div className="rounded-[var(--orb-radius-sm)] bg-[var(--orb-bg-dock)]/85 backdrop-blur-xs shadow-[var(--orb-shadow-1)]">
+              <Badge tone={user.emailVerified ? 'success' : 'warning'} size="sm">
+                {user.emailVerified ? 'Doğrulanmış Hesap' : 'E-posta Onayı Bekliyor'}
+              </Badge>
+            </div>
           </div>
         </div>
         <div className="px-4 sm:px-5 pb-4 -mt-8 relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div className="flex items-end gap-3.5 min-w-0">
-            <div className="relative rounded-[var(--orb-radius-xl)] p-1 bg-[var(--orb-bg-primary)] shadow-[var(--orb-shadow-2)] shrink-0">
+            <div className="relative rounded-full p-1 bg-[var(--orb-bg-dock)] shadow-[var(--orb-shadow-2)] shrink-0">
               <OrbitAvatar
                 avatarId={profile.avatarId}
                 customUrl={profile.customAvatarUrl}
@@ -903,7 +901,7 @@ export function OrbitMyAccountView({
               <span
                 title={ORBIT_STATUS_META[profile.status].label}
                 aria-label={`Durum: ${ORBIT_STATUS_META[profile.status].label}`}
-                className={`absolute bottom-1 right-1 w-3.5 h-3.5 rounded-full border-2 border-[var(--orb-bg-primary)] ${
+                className={`absolute bottom-1 right-1 w-3.5 h-3.5 rounded-full border-2 border-[var(--orb-bg-dock)] ${
                   ORBIT_STATUS_META[profile.status].dotClass
                 }`}
               />
@@ -939,7 +937,7 @@ export function OrbitMyAccountView({
       <div className="space-y-2">
         <div className="px-1 flex items-center justify-between gap-2">
           <div>
-            <p className="text-xs font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
+            <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
               Hesap Bilgileri
             </p>
             <p className="text-[11px] text-[var(--orb-text-subtle)]">
@@ -1194,7 +1192,7 @@ export function OrbitMyAccountView({
       {/* Güvenlik & Giriş Yöntemleri */}
       <div className="space-y-2">
         <div className="px-1">
-          <p className="text-xs font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
+          <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
             Güvenlik ve Giriş Yöntemleri
           </p>
           <p className="text-[11px] text-[var(--orb-text-subtle)]">
@@ -1307,7 +1305,7 @@ export function OrbitMyAccountView({
 
       {/* Hesap Durumu & Gizlilik */}
       <div className="space-y-2">
-        <p className="px-1 text-xs font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
+        <p className="px-1 text-xs font-semibold text-[var(--orb-text-muted)]">
           Hesap Durumu ve Gizlilik
         </p>
         <Card padding="none" surface="dock" className="overflow-hidden">
@@ -1338,7 +1336,7 @@ export function OrbitMyAccountView({
       {/* Hesap Yönetimi */}
       <div className="space-y-2">
         <div className="px-1">
-          <p className="text-xs font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
+          <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
             Hesap Yönetimi
           </p>
           <p className="text-[11px] text-[var(--orb-text-subtle)]">
@@ -1386,7 +1384,7 @@ export function OrbitMyAccountView({
           if (!dangerBusy) setDangerModal(null);
         }}
         size="sm"
-        title={dangerModal === 'delete' ? 'HESABI SİL' : 'HESABI DEVRE DIŞI BIRAK'}
+        title={dangerModal === 'delete' ? 'Hesabı Sil' : 'Hesabı Devre Dışı Bırak'}
       >
         <form onSubmit={handleConfirmDangerAction} className="space-y-4">
           <p className="text-xs text-[var(--orb-text-muted)] leading-relaxed">
@@ -1399,7 +1397,7 @@ export function OrbitMyAccountView({
             <div className="relative">
               <Input
                 type={showDangerPwd ? 'text' : 'password'}
-                placeholder="ŞİFRE"
+                placeholder="Şifre"
                 aria-label="Şifre"
                 value={dangerPassword}
                 onChange={(e) => setDangerPassword(e.target.value)}
