@@ -1448,7 +1448,14 @@ export function UserProfileSheet({
                 <div className="space-y-2">
                   <p className="text-xs font-semibold text-[var(--orb-text-muted)]">Bağlantılar</p>
                   <div className="bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] rounded-[var(--orb-radius-xl)] divide-y divide-[var(--orb-divider)] overflow-hidden">
-                    {targetUser.connections.map((conn) => {
+                    {Array.from(
+                      new Map(
+                        targetUser.connections.map((conn, idx) => [
+                          conn.id || `${conn.platform}:${conn.handle}:${idx}`,
+                          { ...conn, id: conn.id || `${conn.platform}:${conn.handle}:${idx}` },
+                        ])
+                      ).values()
+                    ).map((conn) => {
                       const href = buildConnectionHref(conn.platform, conn.handle);
                       return href ? (
                         <a
@@ -1613,7 +1620,7 @@ export function UserProfileSheet({
                   </div>
                 ) : targetUser.activityTags && targetUser.activityTags.length > 0 ? (
                   <div className="flex flex-wrap gap-1.5">
-                    {targetUser.activityTags.map((tag) => (
+                    {Array.from(new Set(targetUser.activityTags)).map((tag) => (
                       <Badge key={tag} tone="accent" size="sm">
                         {tag}
                       </Badge>
@@ -1647,8 +1654,9 @@ export function UserProfileSheet({
                 </p>
               ) : (
                 <div className="divide-y divide-[var(--orb-divider)] rounded-[var(--orb-radius-lg)] border border-[var(--orb-border-subtle)] bg-[var(--orb-bg-primary)] overflow-hidden">
-                  {wishlistItems.map((id) => {
+                  {Array.from(new Set(wishlistItems)).map((id) => {
                     const item = WISHLIST_CATALOG[id];
+                    if (!item) return null;
                     return (
                       <div
                         key={id}

@@ -41,11 +41,7 @@ export function parseSmtpConfigFromEnv(env: Record<string, string | undefined>):
   const secure = rawSecure === 'true' || rawSecure === '1' || port === 465;
   const user = cleanEnvString(env.SMTP_USER);
   const pass = cleanEnvString(env.SMTP_PASS);
-  const fromEmail =
-    cleanEnvString(env.SMTP_FROM_EMAIL) ||
-    cleanEnvString(env.SMTP_FROM) ||
-    cleanEnvString(env.EMAIL_FROM) ||
-    user;
+  const fromEmail = cleanEnvString(env.SMTP_FROM_EMAIL) || user;
   const fromName = cleanEnvString(env.SMTP_FROM_NAME) || 'Orbit';
 
   const missingKeys: string[] = [];

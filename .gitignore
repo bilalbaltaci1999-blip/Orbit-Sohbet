@@ -4,5 +4,25 @@ dist/
 coverage/
 .DS_Store
 *.log
-.env*
+
+# Gerçek gizli anahtarları içeren tüm ortam dosyaları dışarıda bırakılır
+.env
+.env.*
+.env*.local
+.env.local
+.env.development.local
+.env.production
+.env.production.local
+.env.staging
+
+# Yalnızca gizli değer içermeyen şablon dosya GitHub'da tutulur
 !.env.example
+
+# Vercel yerel bağlantı / yapılandırma çıktıları
+.vercel/
+
+# Hizmet hesabı ve özel anahtar dosyaları
+*.pem
+*.key
+*service-account*.json
+*firebase-adminsdk*.json

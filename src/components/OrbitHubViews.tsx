@@ -147,7 +147,14 @@ export function OrbitHubViews({
     const unsub = onSnapshot(
       q,
       (snap) => {
-        setDiscoverServers(snap.docs.map((d) => d.data() as OrbitServer));
+        const seen = new Set<string>();
+        const list: OrbitServer[] = [];
+        for (const d of snap.docs) {
+          if (seen.has(d.id)) continue;
+          seen.add(d.id);
+          list.push({ ...(d.data() as OrbitServer), id: d.id });
+        }
+        setDiscoverServers(list);
       },
       (err) => {
         console.error('Discover servers listener error:', err);
@@ -169,10 +176,13 @@ export function OrbitHubViews({
     const unsub = onSnapshot(
       q,
       (snap) => {
-        const list = snap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<BetaFeedbackItem, 'id'>),
-        }));
+        const seen = new Set<string>();
+        const list: BetaFeedbackItem[] = [];
+        for (const d of snap.docs) {
+          if (seen.has(d.id)) continue;
+          seen.add(d.id);
+          list.push({ ...(d.data() as Omit<BetaFeedbackItem, 'id'>), id: d.id });
+        }
         list.sort((a, b) => (b.createdAt?.toMillis() || 0) - (a.createdAt?.toMillis() || 0));
         setMyFeedback(list);
       },

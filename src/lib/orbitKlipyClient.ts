@@ -1,3 +1,4 @@
+import { buildOrbitApiUrl } from './apiBase';
 import { auth } from './firebase';
 import { resolveOrbitApiUrl } from './orbitApi';
 import type { KlipyGifSearchResponse } from './orbitKlipy';
@@ -42,7 +43,7 @@ async function requestKlipyProxy(
   }
 
   try {
-    const res = await fetch(url, {
+    const res = await fetch(buildOrbitApiUrl(url), {
       method: 'GET',
       headers,
       signal,

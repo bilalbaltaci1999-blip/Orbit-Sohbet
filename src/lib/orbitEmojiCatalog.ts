@@ -432,7 +432,9 @@ export function loadRecentEmojis(): string[] {
     if (!raw) return ['🪐', '🔥', '❤️', '😂', '👏', '✨', '🚀', '👍'];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed.filter((item): item is string => typeof item === 'string').slice(0, 16);
+      return Array.from(
+        new Set(parsed.filter((item): item is string => typeof item === 'string' && item.length > 0))
+      ).slice(0, 16);
     }
     return ['🪐', '🔥', '❤️', '😂', '👏', '✨', '🚀', '👍'];
   } catch {

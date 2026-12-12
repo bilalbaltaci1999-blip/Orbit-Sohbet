@@ -201,6 +201,18 @@ type MainAreaMode = 'server' | 'dm' | 'discover' | 'quests' | 'shop' | 'wallet' 
 
 const EASE_OUT = [0.16, 1, 0.3, 1] as const;
 
+function dedupeByKey<T>(items: T[], getKey: (item: T) => string): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const item of items) {
+    const k = getKey(item);
+    if (!k || seen.has(k)) continue;
+    seen.add(k);
+    out.push(item);
+  }
+  return out;
+}
+
 type OrbitMilestoneId = 'first_server' | 'first_friend';
 
 function hasRecordedMilestone(uid: string, id: OrbitMilestoneId): boolean {
@@ -887,14 +899,22 @@ export function OrbitWorkspace() {
 
     const q = query(
       collection(db, 'users', user.uid, 'notifications'),
-      orderBy('createdAt', 'desc'),
-      limit(60)
+      where('recipientUid', '==', user.uid),
+      limit(100)
     );
 
     const unsub = onSnapshot(
       q,
       (snap) => {
-        const list = snap.docs.map((d) => d.data() as OrbitNotificationItem);
+        const list = dedupeByKey(
+          snap.docs.map((d) => ({
+            ...(d.data() as OrbitNotificationItem),
+            id: d.id,
+          })),
+          (item) => item.id
+        )
+          .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0))
+          .slice(0, 60);
         setNotifications(list);
 
         if (!notifHydratedRef.current) {
@@ -908,7 +928,10 @@ export function OrbitWorkspace() {
         const changes = snap.docChanges();
         for (const ch of changes) {
           if (ch.type !== 'added') continue;
-          const item = ch.doc.data() as OrbitNotificationItem;
+          const item: OrbitNotificationItem = {
+            ...(ch.doc.data() as OrbitNotificationItem),
+            id: ch.doc.id,
+          };
           if (item.read) continue;
           if (item.dedupeKey && seenNotifDedupeRef.current.has(item.dedupeKey)) {
             continue;
@@ -1162,7 +1185,13 @@ export function OrbitWorkspace() {
     const unsub = onSnapshot(
       q,
       (snap) => {
-        const list = snap.docs.map((d) => d.data() as JoinedServerRef);
+        const list = dedupeByKey(
+          snap.docs.map((d) => {
+            const raw = d.data() as JoinedServerRef;
+            return { ...raw, serverId: raw.serverId || d.id };
+          }),
+          (item) => item.serverId
+        );
         setJoinedServers(list);
         setJoinedServersLoaded(true);
         const currServerId = activeServerIdRef.current;
@@ -1249,7 +1278,12 @@ export function OrbitWorkspace() {
     const unsubCats = onSnapshot(
       query(collection(db, 'servers', activeServerId, 'categories'), orderBy('position', 'asc')),
       (snap) => {
-        setCategories(snap.docs.map((d) => d.data() as ServerCategoryItem));
+        setCategories(
+          dedupeByKey(
+            snap.docs.map((d) => ({ ...(d.data() as ServerCategoryItem), id: d.id })),
+            (item) => item.id
+          )
+        );
       },
       (err) => console.error('Categories listener error:', err)
     );
@@ -1257,7 +1291,10 @@ export function OrbitWorkspace() {
     const unsubChannels = onSnapshot(
       query(collection(db, 'servers', activeServerId, 'channels'), orderBy('position', 'asc')),
       (snap) => {
-        const list = snap.docs.map((d) => d.data() as ServerChannelItem);
+        const list = dedupeByKey(
+          snap.docs.map((d) => ({ ...(d.data() as ServerChannelItem), id: d.id })),
+          (item) => item.id
+        );
         setChannels(list);
       },
       (err) => console.error('Channels listener error:', err)
@@ -1266,7 +1303,12 @@ export function OrbitWorkspace() {
     const unsubMembers = onSnapshot(
       collection(db, 'servers', activeServerId, 'members'),
       (snap) => {
-        setRawMembers(snap.docs.map((d) => d.data() as ServerMemberItem));
+        setRawMembers(
+          dedupeByKey(
+            snap.docs.map((d) => ({ ...(d.data() as ServerMemberItem), uid: d.id })),
+            (item) => item.uid
+          )
+        );
       },
       (err) => console.error('Members listener error:', err)
     );
@@ -1274,7 +1316,12 @@ export function OrbitWorkspace() {
     const unsubRoles = onSnapshot(
       query(collection(db, 'servers', activeServerId, 'roles'), orderBy('position', 'desc')),
       (snap) => {
-        setRoles(snap.docs.map((d) => d.data() as ServerRoleItem));
+        setRoles(
+          dedupeByKey(
+            snap.docs.map((d) => ({ ...(d.data() as ServerRoleItem), id: d.id })),
+            (item) => item.id
+          )
+        );
       },
       (err) => console.error('Roles listener error:', err)
     );
@@ -1282,7 +1329,12 @@ export function OrbitWorkspace() {
     const unsubEvents = onSnapshot(
       collection(db, 'servers', activeServerId, 'events'),
       (snap) => {
-        setEvents(snap.docs.map((d) => d.data() as ServerEventItem));
+        setEvents(
+          dedupeByKey(
+            snap.docs.map((d) => ({ ...(d.data() as ServerEventItem), id: d.id })),
+            (item) => item.id
+          )
+        );
       },
       (err) => console.error('Events listener error:', err)
     );
@@ -1290,7 +1342,15 @@ export function OrbitWorkspace() {
     const unsubInvites = onSnapshot(
       collection(db, 'servers', activeServerId, 'invites'),
       (snap) => {
-        setServerInvites(snap.docs.map((d) => d.data() as ServerInviteItem));
+        setServerInvites(
+          dedupeByKey(
+            snap.docs.map((d) => {
+              const raw = d.data() as ServerInviteItem;
+              return { ...raw, code: raw.code || d.id };
+            }),
+            (item) => item.code
+          )
+        );
       },
       (err) => console.error('Invites listener error:', err)
     );
@@ -1298,7 +1358,12 @@ export function OrbitWorkspace() {
     const unsubEmojis = onSnapshot(
       collection(db, 'servers', activeServerId, 'emojis'),
       (snap) => {
-        setServerEmojis(snap.docs.map((d) => d.data() as ServerEmojiItem));
+        setServerEmojis(
+          dedupeByKey(
+            snap.docs.map((d) => ({ ...(d.data() as ServerEmojiItem), id: d.id })),
+            (item) => item.id
+          )
+        );
       },
       (err) => console.error('Emojis listener error:', err)
     );
@@ -1343,7 +1408,10 @@ export function OrbitWorkspace() {
     const unsubBookmarks = onSnapshot(
       query(collection(db, 'users', user.uid, 'bookmarks'), where('ownerUid', '==', user.uid)),
       (snap) => {
-        const list = snap.docs.map((d) => d.data() as SavedBookmarkItem);
+        const list = dedupeByKey(
+          snap.docs.map((d) => ({ ...(d.data() as SavedBookmarkItem), id: d.id })),
+          (item) => item.id
+        );
         list.sort((a, b) => (b.createdAt?.toMillis() || 0) - (a.createdAt?.toMillis() || 0));
         setBookmarks(list);
       },
@@ -1353,7 +1421,10 @@ export function OrbitWorkspace() {
     const unsubReminders = onSnapshot(
       query(collection(db, 'users', user.uid, 'reminders'), where('ownerUid', '==', user.uid)),
       (snap) => {
-        const list = snap.docs.map((d) => d.data() as MessageReminderItem);
+        const list = dedupeByKey(
+          snap.docs.map((d) => ({ ...(d.data() as MessageReminderItem), id: d.id })),
+          (item) => item.id
+        );
         list.sort((a, b) => (a.remindAtMs || 0) - (b.remindAtMs || 0));
         setReminders(list);
       },
@@ -1377,7 +1448,10 @@ export function OrbitWorkspace() {
     const unsub = onSnapshot(
       q,
       (snap) => {
-        const list = snap.docs.map((d) => d.data() as DmThreadItem);
+        const list = dedupeByKey(
+          snap.docs.map((d) => ({ ...(d.data() as DmThreadItem), id: d.id })),
+          (item) => item.id
+        );
         list.sort((a, b) => (b.updatedAt?.toMillis() || 0) - (a.updatedAt?.toMillis() || 0));
         setDmThreads(list);
         setActiveDmThreadId((prev) =>
@@ -3016,14 +3090,6 @@ export function OrbitWorkspace() {
                                   vm.uid === profile.uid
                                     ? !voiceMuted && !voiceDeafened && liveIsSpeaking
                                     : !vm.voiceMuted && !vm.voiceDeafened && Boolean(vm.isSpeaking);
-                                const memberVoiceStartedAtMs =
-                                  vm.uid === profile.uid &&
-                                  voiceConnectedChannelId === ch.id &&
-                                  voiceConnectedAtMs
-                                    ? voiceConnectedAtMs
-                                    : typeof vm.voiceJoinedAtMs === 'number' && vm.voiceJoinedAtMs > 0
-                                      ? vm.voiceJoinedAtMs
-                                      : null;
                                 return (
                                   <button
                                     key={vm.uid}
@@ -3067,11 +3133,6 @@ export function OrbitWorkspace() {
                                       </span>
                                     </span>
                                     <span className="flex items-center gap-1.5 shrink-0">
-                                      {memberVoiceStartedAtMs && (
-                                        <span className="text-[10px] font-semibold text-[var(--orb-success-text)] tabular-nums">
-                                          <VoiceElapsedClock startedAtMs={memberVoiceStartedAtMs} />
-                                        </span>
-                                      )}
                                       {vm.voiceMuted && (
                                         <Icon icon={MicOff} size="xs" tone="danger" className="w-3 h-3" />
                                       )}
@@ -3515,6 +3576,7 @@ export function OrbitWorkspace() {
               </motion.div>
             ) : (
               <Suspense
+                key={`hub-${mainMode}`}
                 fallback={
                   <div className="flex-1 flex items-center justify-center p-8">
                     <div className="w-8 h-8 rounded-full border-2 border-[var(--orb-accent)] border-t-transparent animate-spin" />
@@ -3522,7 +3584,6 @@ export function OrbitWorkspace() {
                 }
               >
                 <OrbitHubViews
-                  key={`hub-${mainMode}`}
                   mode={mainMode}
                   profile={profile}
                   joinedServerIds={joinedServers.map((s) => s.serverId)}

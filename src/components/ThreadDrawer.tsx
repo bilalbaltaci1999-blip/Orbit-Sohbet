@@ -97,12 +97,14 @@ export function ThreadDrawer({
     const unsub = onSnapshot(
       q,
       (snap) => {
-        setReplies(
-          snap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<ThreadMessageItem, 'id'>),
-          }))
-        );
+        const seen = new Set<string>();
+        const list: ThreadMessageItem[] = [];
+        for (const d of snap.docs) {
+          if (seen.has(d.id)) continue;
+          seen.add(d.id);
+          list.push({ ...(d.data() as Omit<ThreadMessageItem, 'id'>), id: d.id });
+        }
+        setReplies(list);
         setLoading(false);
       },
       (err) => {

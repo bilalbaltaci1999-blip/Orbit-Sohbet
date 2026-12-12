@@ -24,6 +24,7 @@ import {
   Hash,
   HeadphoneOff,
   Headphones,
+  IdCard,
   Image as ImageIcon,
   ImagePlus,
   LayoutGrid,
@@ -1261,9 +1262,14 @@ export function ChannelStage({
     const unsub = onSnapshot(
       q,
       (snap) => {
-        setMessages(
-          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ChannelMessageItem, 'id'>) }))
-        );
+        const seen = new Set<string>();
+        const list: ChannelMessageItem[] = [];
+        for (const d of snap.docs) {
+          if (seen.has(d.id)) continue;
+          seen.add(d.id);
+          list.push({ ...(d.data() as Omit<ChannelMessageItem, 'id'>), id: d.id });
+        }
+        setMessages(list);
         setMessagesLoading(false);
       },
       (err) => {
@@ -1292,9 +1298,14 @@ export function ChannelStage({
     const unsub = onSnapshot(
       q,
       (snap) => {
-        const list = snap.docs
-          .map((d) => ({ id: d.id, ...(d.data() as Omit<DmMessageItem, 'id'>) }))
-          .sort((a, b) => (a.createdAt?.toMillis() || 0) - (b.createdAt?.toMillis() || 0));
+        const seen = new Set<string>();
+        const list: DmMessageItem[] = [];
+        for (const d of snap.docs) {
+          if (seen.has(d.id)) continue;
+          seen.add(d.id);
+          list.push({ ...(d.data() as Omit<DmMessageItem, 'id'>), id: d.id });
+        }
+        list.sort((a, b) => (a.createdAt?.toMillis() || 0) - (b.createdAt?.toMillis() || 0));
         setDmMessages(list);
         setMessagesLoading(false);
       },
@@ -1876,12 +1887,6 @@ export function ChannelStage({
                       m.uid === profile.uid
                         ? isInThisVoice && !voiceMuted && !voiceDeafened && liveIsSpeaking
                         : !m.voiceMuted && !m.voiceDeafened && Boolean(m.isSpeaking);
-                    const participantStartedAtMs =
-                      m.uid === profile.uid && isInThisVoice && voiceConnectedAtMs
-                        ? voiceConnectedAtMs
-                        : typeof m.voiceJoinedAtMs === 'number' && m.voiceJoinedAtMs > 0
-                          ? m.voiceJoinedAtMs
-                          : null;
                     return (
                       <button
                         key={m.uid}
@@ -1948,12 +1953,6 @@ export function ChannelStage({
                               'Konuşmaya Açık'
                             )}
                           </p>
-                          {participantStartedAtMs && (
-                            <p className="mt-1 inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-[var(--orb-radius-sm)] bg-[var(--orb-success-soft)] text-[10px] font-semibold text-[var(--orb-success-text)]">
-                              <Icon icon={Clock} size="xs" tone="success" className="w-2.5 h-2.5" />
-                              <VoiceElapsedClock startedAtMs={participantStartedAtMs} />
-                            </p>
-                          )}
                         </div>
                       </button>
                     );
@@ -2220,7 +2219,9 @@ export function ChannelStage({
     ? (() => {
         const q = mentionMatch[1].toLowerCase();
         const items: { handle: string; label: string; sublabel: string }[] = [];
+        const seenHandles = new Set<string>();
         if (canMentionEveryone && 'herkes'.startsWith(q)) {
+          seenHandles.add('herkes');
           items.push({
             handle: 'herkes',
             label: '@herkes',
@@ -2228,10 +2229,13 @@ export function ChannelStage({
           });
         }
         for (const m of members) {
+          const handleKey = (m.username || '').toLowerCase();
+          if (!handleKey || seenHandles.has(handleKey)) continue;
           if (
-            m.username.toLowerCase().includes(q) ||
-            m.displayName.toLowerCase().includes(q)
+            handleKey.includes(q) ||
+            (m.displayName || '').toLowerCase().includes(q)
           ) {
+            seenHandles.add(handleKey);
             items.push({
               handle: m.username,
               label: m.nickname || m.displayName,
@@ -2645,11 +2649,7 @@ export function ChannelStage({
             id: 'copy-id',
             group: 'utility',
             label: "Mesaj ID'sini Kopyala",
-            icon: (
-              <span className="inline-flex items-center justify-center w-[18px] h-[18px] rounded-[4px] bg-current text-[var(--orb-bg-elevated)] text-[9px] font-extrabold leading-none tracking-tighter">
-                ID
-              </span>
-            ),
+            icon: <IdCard className="w-[18px] h-[18px]" />,
             onClick: () => {
               void navigator.clipboard?.writeText(contextMessage.id);
               onToast?.(`Mesaj ID kopyalandı: ${contextMessage.id}`);
@@ -4305,7 +4305,7 @@ export function ChannelStage({
                       </p>
                     ) : (
                       <div className="flex flex-wrap gap-1.5">
-                        {uids.map((uid) => {
+                        {Array.from(new Set(uids.filter(Boolean))).map((uid) => {
                           const member = members.find((m) => m.uid === uid);
                           const dmMeta = dmThread?.participantProfiles[uid];
                           const label =
