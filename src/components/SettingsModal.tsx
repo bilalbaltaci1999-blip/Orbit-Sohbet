@@ -7,15 +7,19 @@ import {
 } from 'firebase/firestore';
 import {
   Accessibility,
+  AlertCircle,
   ArrowLeft,
   Bell,
+  BellOff,
   Bot,
   Bug,
   Check,
+  CheckCircle2,
   ChevronRight,
   Code2,
   Copy,
   Crown,
+  Dices,
   Download,
   Globe,
   HelpCircle,
@@ -23,15 +27,19 @@ import {
   Languages,
   Laptop,
   Layers,
+  Layout,
   Link2,
   LogOut,
   Mail,
   MessageSquare,
   Mic,
+  MonitorUp,
   MoreHorizontal,
   Palette,
   Plus,
+  RotateCcw,
   Search,
+  Send,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
@@ -54,18 +62,34 @@ import {
   IconButton,
   Input,
   RadioGroup,
+  Select,
+  Slider,
   Switch,
+  Textarea,
 } from '../design-system';
 import { db } from '../lib/firebase';
 import { writeLocalBadgeProgress } from '../lib/orbitBadges';
 import {
+  deleteBetaFeedback,
   submitBetaFeedback,
   updateOrbitProfile,
+  updateOrbitStatus,
+  upsertUserPushToken,
 } from '../lib/orbitFirestore';
+import { playOrbitNotificationSound } from '../lib/orbitNotifications';
 import {
+  playOrbitVoiceSound,
+  VOICE_SOUND_THEMES,
+  type OrbitVoiceSoundTheme,
+} from '../lib/orbitVoiceSounds';
+import {
+  detectPushPlatform,
   fetchPushServerConfig,
   getBrowserNotificationPermission,
+  obtainFcmDeviceToken,
   registerOrbitServiceWorker,
+  requestBrowserNotificationPermission,
+  showOrbitSystemNotification,
   type BrowserPushPermission,
 } from '../lib/orbitPush';
 import {
@@ -96,11 +120,6 @@ import {
 import { OrbitBadgePill } from './OrbitBadges';
 import { OrbitProfileEditor } from './OrbitProfileEditor';
 import { OrbitThanksHall } from './OrbitThanksHall';
-import { VoiceSettings } from './settings/VoiceSettings';
-import { ChatSettings } from './settings/ChatSettings';
-import { TypingSettings } from './settings/TypingSettings';
-import { NotificationSettings } from './settings/NotificationSettings';
-import { ReportBugSettings } from './settings/ReportBugSettings';
 
 export type SettingsPage =
   | 'root'
@@ -126,6 +145,25 @@ export type SettingsPage =
   | 'whatsNew';
 
 const EASE_OUT = [0.16, 1, 0.3, 1] as const;
+
+const REPORT_AREAS = [
+  'Genel Orbit',
+  'Ses ve Görüntü',
+  'Kanallar ve Roller',
+  'Sohbet ve DM',
+  'Bildirimler',
+  'Profil ve Rozetler',
+] as const;
+
+const TYPING_FORMAT_PRESETS = [
+  'yazıyor...',
+  'düşünüyor...',
+  'yörüngede süzülüyor...',
+  'bir fikir paylaşıyor...',
+  'hızlıca yazıyor...',
+];
+
+const RANDOM_EMOJIS = ['🪐', '⚡', '✨', '🚀', '🎧', '💜', '🔥', '🎮', '🌙', '💫'];
 
 export function SettingsModal({
   open,
@@ -1001,23 +1039,430 @@ export function SettingsModal({
                 )}
 
                 {page === 'voice' && (
-                   <VoiceSettings
-                     updateSettings={updateSettings}
-                     settings={settings}
-                     inputDevices={inputDevices}
-                     outputDevices={outputDevices}
-                     handleToggleMicTest={handleToggleMicTest}
-                     micTesting={micTesting}
-                     liveTestMicLevel={liveTestMicLevel}
-                     testMicError={testMicError}
-                     videoDevices={videoDevices}
-                     handleToggleCameraTest={handleToggleCameraTest}
-                     cameraTesting={cameraTesting}
-                     cameraTestError={cameraTestError}
-                     cameraTestStream={cameraTestStream}
-                     cameraTestVideoRef={cameraTestVideoRef}
-                   />
-                 )}
+                  <div className="space-y-5">
+                    <div className="space-y-1.5">
+                      <p className="px-1 text-xs font-semibold text-[var(--orb-text-muted)]">Giriş</p>
+                      <Card padding="none" surface="dock" className="divide-y divide-[var(--orb-divider)] overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              voice: {
+                                ...p.voice,
+                                inputMode:
+                                  p.voice.inputMode === 'voice_activity'
+                                    ? 'push_to_talk'
+                                    : 'voice_activity',
+                              },
+                            }))
+                          }
+                          className="min-h-[44px] w-full px-4 py-3 flex items-center justify-between text-sm hover:bg-[var(--orb-bg-hover)] cursor-pointer"
+                        >
+                          <span className="font-medium text-[var(--orb-text-primary)]">Giriş Modu</span>
+                          <span className="text-xs text-[var(--orb-text-muted)]">
+                            {settings.voice.inputMode === 'voice_activity'
+                              ? 'Ses Etkinliği'
+                              : 'Bas-Konuş'}
+                          </span>
+                        </button>
+                        <Switch
+                          label="Otomatik Hassasiyet"
+                          checked={settings.voice.autoSensitivity}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              voice: { ...p.voice, autoSensitivity: v },
+                            }))
+                          }
+                        />
+                        <div className="p-4 space-y-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <Select
+                              label="Giriş Cihazı (Mikrofon)"
+                              size="sm"
+                              aria-label="Giriş cihazı seç"
+                              value={settings.voice.voiceInputDeviceId || ''}
+                              onChange={(e) =>
+                                void updateSettings((p) => ({
+                                  ...p,
+                                  voice: { ...p.voice, voiceInputDeviceId: e.target.value },
+                                }))
+                              }
+                              options={[
+                                { value: '', label: 'Varsayılan Mikrofon' },
+                                ...inputDevices.map((d) => ({
+                                  value: d.deviceId,
+                                  label: d.label,
+                                })),
+                              ]}
+                            />
+                            <Select
+                              label="Çıkış Cihazı (Hoparlör)"
+                              size="sm"
+                              aria-label="Çıkış cihazı seç"
+                              value={settings.voice.voiceOutputDeviceId || ''}
+                              onChange={(e) =>
+                                void updateSettings((p) => ({
+                                  ...p,
+                                  voice: { ...p.voice, voiceOutputDeviceId: e.target.value },
+                                }))
+                              }
+                              options={[
+                                { value: '', label: 'Varsayılan Çıkış' },
+                                ...outputDevices.map((d) => ({
+                                  value: d.deviceId,
+                                  label: d.label,
+                                })),
+                              ]}
+                            />
+                          </div>
+
+                          <div className="flex items-center justify-between pt-1">
+                            <span className="text-sm font-medium text-[var(--orb-text-primary)]">
+                              Giriş duyarlılığı
+                            </span>
+                            <Button variant="ghost" size="sm" onClick={handleToggleMicTest}>
+                              {micTesting ? 'Testi Durdur' : 'Mikrofonu Test Et'}
+                            </Button>
+                          </div>
+                          <div className="h-2.5 rounded-full bg-[var(--orb-bg-input)] overflow-hidden">
+                            <div
+                              className="h-full bg-[var(--orb-success)] transition-all duration-100"
+                              style={{
+                                width: `${micTesting ? liveTestMicLevel : settings.voice.manualSensitivity}%`,
+                              }}
+                            />
+                          </div>
+                          {testMicError ? (
+                            <p className="text-xs text-[var(--orb-danger-text)]">{testMicError}</p>
+                          ) : (
+                            <p className="text-xs text-[var(--orb-text-muted)]">
+                              Mikrofon duyarlılığını test etmek için konuş. Ölçer dolduğunda Orbit
+                              güzel sesini iletiyor demektir.
+                            </p>
+                          )}
+
+                          <div className="pt-3 border-t border-[var(--orb-divider)] space-y-3">
+                            <Select
+                              label="Kamera Cihazı (Görüntülü Arama)"
+                              size="sm"
+                              aria-label="Kamera cihazı seç"
+                              value={settings.voice.voiceVideoDeviceId || ''}
+                              onChange={(e) =>
+                                void updateSettings((p) => ({
+                                  ...p,
+                                  voice: { ...p.voice, voiceVideoDeviceId: e.target.value },
+                                }))
+                              }
+                              options={[
+                                { value: '', label: 'Varsayılan Kamera' },
+                                ...videoDevices.map((d) => ({
+                                  value: d.deviceId,
+                                  label: d.label,
+                                })),
+                              ]}
+                            />
+                            <div className="flex items-center justify-between">
+                              <span className="text-sm font-medium text-[var(--orb-text-primary)]">
+                                Kamera Önizlemesi
+                              </span>
+                              <Button variant="ghost" size="sm" onClick={handleToggleCameraTest}>
+                                {cameraTesting ? 'Önizlemeyi Durdur' : 'Kamerayı Test Et'}
+                              </Button>
+                            </div>
+                            {cameraTestError && (
+                              <p className="text-xs text-[var(--orb-danger-text)]">
+                                {cameraTestError}
+                              </p>
+                            )}
+                            {cameraTestStream && (
+                              <video
+                                ref={cameraTestVideoRef}
+                                autoPlay
+                                playsInline
+                                muted
+                                className="w-full max-h-52 rounded-[var(--orb-radius-md)] bg-black object-cover -scale-x-100 border border-[var(--orb-border-subtle)]"
+                              />
+                            )}
+                          </div>
+                        </div>
+                      </Card>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <p className="px-1 text-xs font-semibold text-[var(--orb-text-muted)]">
+                        Çıkış &amp; Ses Paneli
+                      </p>
+                      <Card padding="md" surface="dock" className="space-y-4">
+                        <Slider
+                          label="Ses seviyesi"
+                          value={settings.voice.outputVolume}
+                          valueSuffix="%"
+                          onChange={(val) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              voice: { ...p.voice, outputVolume: val },
+                            }))
+                          }
+                        />
+                        <div className="pt-2 border-t border-[var(--orb-divider)]">
+                          <Slider
+                            label="Ses Paneli Ses Seviyesi"
+                            value={settings.voice.soundboardVolume}
+                            valueSuffix="%"
+                            onChange={(val) =>
+                              void updateSettings((p) => ({
+                                ...p,
+                                voice: { ...p.voice, soundboardVolume: val },
+                              }))
+                            }
+                          />
+                        </div>
+                      </Card>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <p className="px-1 text-xs font-semibold text-[var(--orb-text-muted)]">
+                        Sese Katılma ve Ayrılma Sesleri
+                      </p>
+                      <Card padding="none" surface="dock" className="divide-y divide-[var(--orb-divider)] overflow-hidden">
+                        <Switch
+                          label="Katılma ve ayrılma ses efektleri"
+                          description="Ses odasına girerken, çıkarken ve diğer üyeler katılıp ayrılırken özel tonlar çal."
+                          checked={settings.voice.voiceCuesEnabled ?? true}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              voice: { ...p.voice, voiceCuesEnabled: v },
+                            }))
+                          }
+                        />
+                        <div className="p-4 space-y-3">
+                          <Select
+                            label="Ses Teması"
+                            value={settings.voice.voiceSoundTheme ?? 'orbit'}
+                            disabled={settings.voice.voiceCuesEnabled === false}
+                            onChange={(e) =>
+                              void updateSettings((p) => ({
+                                ...p,
+                                voice: {
+                                  ...p.voice,
+                                  voiceSoundTheme: e.target.value as OrbitVoiceSoundTheme,
+                                },
+                              }))
+                            }
+                            options={VOICE_SOUND_THEMES.map((t) => ({
+                              value: t.value,
+                              label: `${t.label} — ${t.description}`,
+                            }))}
+                          />
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              onClick={() =>
+                                playOrbitVoiceSound('voice_join', {
+                                  volumePct: settings.voice.soundboardVolume,
+                                  theme: settings.voice.voiceSoundTheme ?? 'orbit',
+                                  enabled: true,
+                                })
+                              }
+                            >
+                              Katılma Sesini Dinle
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              onClick={() =>
+                                playOrbitVoiceSound('voice_leave', {
+                                  volumePct: settings.voice.soundboardVolume,
+                                  theme: settings.voice.voiceSoundTheme ?? 'orbit',
+                                  enabled: true,
+                                })
+                              }
+                            >
+                              Ayrılma Sesini Dinle
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() =>
+                                playOrbitVoiceSound('peer_join', {
+                                  volumePct: settings.voice.soundboardVolume,
+                                  theme: settings.voice.voiceSoundTheme ?? 'orbit',
+                                  enabled: true,
+                                })
+                              }
+                            >
+                              Üye Girişi
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() =>
+                                playOrbitVoiceSound('peer_leave', {
+                                  volumePct: settings.voice.soundboardVolume,
+                                  theme: settings.voice.voiceSoundTheme ?? 'orbit',
+                                  enabled: true,
+                                })
+                              }
+                            >
+                              Üye Çıkışı
+                            </Button>
+                          </div>
+                        </div>
+                      </Card>
+                    </div>
+
+                    <RadioGroup
+                      label="Gürültü Azaltma"
+                      value={settings.voice.noiseSuppression}
+                      onChange={(v) =>
+                        void updateSettings((p) => ({
+                          ...p,
+                          voice: {
+                            ...p.voice,
+                            noiseSuppression: v as typeof p.voice.noiseSuppression,
+                          },
+                        }))
+                      }
+                      options={[
+                        { value: 'krisp', label: 'Krisp' },
+                        { value: 'standard', label: 'Standart' },
+                        { value: 'none', label: 'Yok' },
+                      ]}
+                    />
+
+                    <div className="space-y-1.5">
+                      <p className="px-1 text-xs font-semibold text-[var(--orb-text-muted)]">
+                        Ses İşleme &amp; Yayın
+                      </p>
+                      <Card padding="none" surface="dock" className="divide-y divide-[var(--orb-divider)] overflow-hidden">
+                        <Switch
+                          label="Yankı Engelleme"
+                          checked={settings.voice.echoCancellation}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              voice: { ...p.voice, echoCancellation: v },
+                            }))
+                          }
+                        />
+                        <Switch
+                          label="Yayın Kısma"
+                          description="İnsanlar konuşurken yayın sesini otomatik olarak azalt."
+                          checked={settings.voice.streamDucking}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              voice: { ...p.voice, streamDucking: v },
+                            }))
+                          }
+                        />
+                        <Switch
+                          label="Otomatik Kazanç Kontrolü"
+                          description="Mikrofon ses seviyesini temiz ve tutarlı tutacak şekilde otomatik olarak ayarla."
+                          checked={settings.voice.autoGainControl}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              voice: { ...p.voice, autoGainControl: v },
+                            }))
+                          }
+                        />
+                        <Switch
+                          label="Gelişmiş Ses Etkinliği"
+                          description="Otomatik giriş duyarlılığı sesini tespit edemiyorsa bunu kapatmak işe yarayabilir."
+                          checked={settings.voice.advancedVoiceActivity}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              voice: { ...p.voice, advancedVoiceActivity: v },
+                            }))
+                          }
+                        />
+                        <Switch
+                          label="Yayın Ön İzlemelerini Gizle"
+                          description="Kullanıcılar katılmadan önce yayının ön izlemesini göremez."
+                          checked={settings.voice.hideStreamPreviews}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              voice: { ...p.voice, hideStreamPreviews: v },
+                            }))
+                          }
+                        />
+                      </Card>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <p className="px-1 text-xs font-semibold text-[var(--orb-text-muted)] flex items-center gap-1.5">
+                        <Icon icon={MonitorUp} size="xs" tone="accent" />
+                        <span>Ekran Paylaşımı Kalitesi</span>
+                      </p>
+                      <Card padding="none" surface="dock" className="divide-y divide-[var(--orb-divider)] overflow-hidden">
+                        <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <Select
+                            label="Yayın Çözünürlüğü"
+                            size="sm"
+                            aria-label="Ekran paylaşımı çözünürlüğü"
+                            value={settings.voice.screenShareResolution ?? '1080p'}
+                            onChange={(e) =>
+                              void updateSettings((p) => ({
+                                ...p,
+                                voice: {
+                                  ...p.voice,
+                                  screenShareResolution: e.target.value as '720p' | '1080p' | 'source',
+                                },
+                              }))
+                            }
+                            options={[
+                              { value: '720p', label: '720p HD (Düşük Bant Genişliği)' },
+                              { value: '1080p', label: '1080p Full HD (Önerilen)' },
+                              { value: 'source', label: 'Kaynak Çözünürlüğü (Kayıpsız)' },
+                            ]}
+                          />
+                          <Select
+                            label="Kare Hızı (FPS)"
+                            size="sm"
+                            aria-label="Ekran paylaşımı kare hızı"
+                            value={String(settings.voice.screenShareFps ?? 30)}
+                            onChange={(e) =>
+                              void updateSettings((p) => ({
+                                ...p,
+                                voice: {
+                                  ...p.voice,
+                                  screenShareFps: Number(e.target.value) as 15 | 30 | 60,
+                                },
+                              }))
+                            }
+                            options={[
+                              { value: '15', label: '15 FPS (Metin & Tasarruf)' },
+                              { value: '30', label: '30 FPS (Standart Akıcı)' },
+                              { value: '60', label: '60 FPS (Yüksek Akıcılık)' },
+                            ]}
+                          />
+                        </div>
+                        <Switch
+                          label="Paylaşılan Sekme / Sistem Sesini Aktar"
+                          description="Ekran veya tarayıcı sekmesi paylaşırken mikrofonunla birlikte sekme sesini de yayına ekler."
+                          checked={settings.voice.screenShareAudio ?? true}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              voice: { ...p.voice, screenShareAudio: v },
+                            }))
+                          }
+                        />
+                      </Card>
+                    </div>
+                  </div>
+                )}
 
                 {page === 'appearance' && (
                   <div className="space-y-5">
@@ -1124,42 +1569,848 @@ export function SettingsModal({
                 )}
 
                 {page === 'chat' && (
-                   <ChatSettings
-                     settings={settings}
-                     updateSettings={updateSettings}
-                   />
-                 )}
+                  <div className="space-y-5">
+                    <Card padding="none" surface="dock" className="divide-y divide-[var(--orb-divider)] overflow-hidden">
+                      <Switch
+                        label="Sohbette bağlantı olarak paylaşıldığında görselleri göster"
+                        checked={settings.chat.showLinkedMedia}
+                        onChange={(v) =>
+                          void updateSettings((p) => ({
+                            ...p,
+                            chat: { ...p.chat, showLinkedMedia: v },
+                          }))
+                        }
+                      />
+                      <Switch
+                        label="Doğrudan Orbit'e yüklendiğinde görselleri göster"
+                        checked={settings.chat.showUploadedMedia}
+                        onChange={(v) =>
+                          void updateSettings((p) => ({
+                            ...p,
+                            chat: { ...p.chat, showUploadedMedia: v },
+                          }))
+                        }
+                      />
+                      <Switch
+                        label="Görsel açıklamaları ile"
+                        description="Ekran okuyucular için görselleri tanımlamak amacıyla kullanılır."
+                        checked={settings.chat.showImageDescriptions}
+                        onChange={(v) =>
+                          void updateSettings((p) => ({
+                            ...p,
+                            chat: { ...p.chat, showImageDescriptions: v },
+                          }))
+                        }
+                      />
+                      <Switch
+                        label="Cihaza kaydet"
+                        checked={settings.chat.saveCameraToDevice}
+                        onChange={(v) =>
+                          void updateSettings((p) => ({
+                            ...p,
+                            chat: { ...p.chat, saveCameraToDevice: v },
+                          }))
+                        }
+                      />
+                    </Card>
+
+                    <RadioGroup
+                      label="Video Yüklemeleri"
+                      value={settings.chat.videoUploadQuality}
+                      onChange={(v) =>
+                        void updateSettings((p) => ({
+                          ...p,
+                          chat: { ...p.chat, videoUploadQuality: v as typeof p.chat.videoUploadQuality },
+                        }))
+                      }
+                      options={[
+                        { value: 'best', label: 'En İyi Kalite' },
+                        { value: 'standard', label: 'Standart (önerilen)' },
+                        { value: 'saver', label: 'Veri Tasarrufu' },
+                      ]}
+                    />
+
+                    <Card padding="none" surface="dock" className="divide-y divide-[var(--orb-divider)] overflow-hidden">
+                      <Switch
+                        label="Veri Tasarrufu Modu"
+                        checked={settings.chat.dataSaverMode}
+                        onChange={(v) =>
+                          void updateSettings((p) => ({
+                            ...p,
+                            chat: { ...p.chat, dataSaverMode: v },
+                          }))
+                        }
+                      />
+                      <Switch
+                        label="Eklemeleri ve bağlantı ön izlemelerini göster"
+                        checked={settings.chat.showEmbeds}
+                        onChange={(v) =>
+                          void updateSettings((p) => ({
+                            ...p,
+                            chat: { ...p.chat, showEmbeds: v },
+                          }))
+                        }
+                      />
+                      <Switch
+                        label="Emoji tepkilerini göster"
+                        checked={settings.chat.showEmojiReactions}
+                        onChange={(v) =>
+                          void updateSettings((p) => ({
+                            ...p,
+                            chat: { ...p.chat, showEmojiReactions: v },
+                          }))
+                        }
+                      />
+                      <Switch
+                        label="Mesajındaki ifadeleri otomatik olarak emojiye dönüştür."
+                        description="Örneğin :) yazdığında Orbit bunu 🙂 olarak değiştirir."
+                        checked={settings.chat.autoConvertEmoticons}
+                        onChange={(v) =>
+                          void updateSettings((p) => ({
+                            ...p,
+                            chat: { ...p.chat, autoConvertEmoticons: v },
+                          }))
+                        }
+                      />
+                      <Switch
+                        label="Yazarken emoji önerilerini göster"
+                        checked={settings.chat.showEmojiSuggestions}
+                        onChange={(v) =>
+                          void updateSettings((p) => ({
+                            ...p,
+                            chat: { ...p.chat, showEmojiSuggestions: v },
+                          }))
+                        }
+                      />
+                    </Card>
+
+                    <RadioGroup
+                      label="Spoiler içeriği göster"
+                      value={settings.chat.spoilerMode}
+                      onChange={(v) =>
+                        void updateSettings((p) => ({
+                          ...p,
+                          chat: { ...p.chat, spoilerMode: v as typeof p.chat.spoilerMode },
+                        }))
+                      }
+                      options={[
+                        { value: 'click', label: 'Tıklayınca' },
+                        { value: 'always', label: 'Her zaman' },
+                        { value: 'moderated', label: 'Moderasyon yaptığım sunucularda' },
+                      ]}
+                    />
+
+                    <Card padding="none" surface="dock" className="divide-y divide-[var(--orb-divider)] overflow-hidden">
+                      <Switch
+                        label="Otomatik tamamlamada çıkartmalar"
+                        checked={settings.chat.stickersInAutocomplete}
+                        onChange={(v) =>
+                          void updateSettings((p) => ({
+                            ...p,
+                            chat: { ...p.chat, stickersInAutocomplete: v },
+                          }))
+                        }
+                      />
+                      <Switch
+                        label="Mesajlara tepki vermek için çift dokun"
+                        checked={settings.chat.doubleTapToReact}
+                        onChange={(v) =>
+                          void updateSettings((p) => ({
+                            ...p,
+                            chat: { ...p.chat, doubleTapToReact: v },
+                          }))
+                        }
+                      />
+                      <div className="px-4 py-3 flex items-center justify-between">
+                        <span className="text-sm font-medium text-[var(--orb-text-primary)]">
+                          Çift dokun tepki emojisi
+                        </span>
+                        <div className="flex gap-1.5">
+                          {['❤️', '🔥', '😂', '🪐'].map((em) => (
+                            <Button
+                              key={em}
+                              variant={settings.chat.doubleTapEmoji === em ? 'primary' : 'secondary'}
+                              size="sm"
+                              onClick={() =>
+                                void updateSettings((p) => ({
+                                  ...p,
+                                  chat: { ...p.chat, doubleTapEmoji: em },
+                                }))
+                              }
+                            >
+                              {em}
+                            </Button>
+                          ))}
+                        </div>
+                      </div>
+                    </Card>
+                  </div>
+                )}
 
                 {page === 'typing' && (
-                   <TypingSettings
-                     settings={settings}
-                     profile={profile}
-                     setEmojiSlotIdx={setEmojiSlotIdx}
-                     emojiSlotIdx={emojiSlotIdx}
-                     updateSettings={updateSettings}
-                     resetTypingSettings={resetTypingSettings}
-                   />
-                 )}
+                  <div className="space-y-5">
+                    <Card padding="lg" surface="dock" className="flex items-center justify-center gap-2.5">
+                      <span
+                        className={`inline-flex items-center gap-1 text-base ${
+                          settings.typing.animation === 'pulse'
+                            ? 'animate-pulse'
+                            : settings.typing.animation === 'bounce'
+                              ? 'animate-bounce'
+                              : ''
+                        }`}
+                      >
+                        {settings.typing.emojis.map((em, idx) => (
+                          <motion.span
+                            key={`${idx}-${settings.typing.animation}`}
+                            animate={
+                              settings.typing.animation === 'orbit'
+                                ? {
+                                    y: [0, -4, 0],
+                                    rotate: [0, 10, -10, 0],
+                                  }
+                                : undefined
+                            }
+                            transition={
+                              settings.typing.animation === 'orbit'
+                                ? {
+                                    duration: 1.4,
+                                    repeat: Infinity,
+                                    delay: idx * 0.16,
+                                    ease: 'easeInOut',
+                                  }
+                                : undefined
+                            }
+                          >
+                            {em}
+                          </motion.span>
+                        ))}
+                      </span>
+                      <span className="text-sm text-[var(--orb-text-muted)]">
+                        <strong className="text-[var(--orb-text-primary)]">
+                          {profile.displayName}
+                        </strong>{' '}
+                        {settings.typing.formatText}
+                      </span>
+                    </Card>
+
+                    <div className="space-y-2">
+                      <p className="px-1 text-xs font-semibold text-[var(--orb-text-muted)]">
+                        Emojiler
+                      </p>
+                      <div className="grid grid-cols-3 gap-2.5">
+                        {settings.typing.emojis.map((em, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => setEmojiSlotIdx(emojiSlotIdx === idx ? null : idx)}
+                            className={`h-14 rounded-[var(--orb-radius-xl)] bg-[var(--orb-bg-dock)] border text-2xl flex items-center justify-center cursor-pointer transition-colors ${
+                              emojiSlotIdx === idx
+                                ? 'border-[var(--orb-accent)] ring-1 ring-[var(--orb-focus-ring)]'
+                                : 'border-[var(--orb-border-subtle)] hover:bg-[var(--orb-bg-hover)]'
+                            }`}
+                          >
+                            {em}
+                          </button>
+                        ))}
+                      </div>
+                      {emojiSlotIdx !== null && (
+                        <Card padding="sm" surface="dock" className="flex flex-wrap gap-1.5">
+                          {RANDOM_EMOJIS.map((em) => (
+                            <button
+                              key={em}
+                              type="button"
+                              onClick={() => {
+                                const next: [string, string, string] = [...settings.typing.emojis];
+                                next[emojiSlotIdx] = em;
+                                void updateSettings((p) => ({
+                                  ...p,
+                                  typing: { ...p.typing, emojis: next },
+                                }));
+                                setEmojiSlotIdx(null);
+                              }}
+                              className="w-10 h-10 rounded-[var(--orb-radius-md)] hover:bg-[var(--orb-bg-hover)] text-lg cursor-pointer"
+                            >
+                              {em}
+                            </button>
+                          ))}
+                        </Card>
+                      )}
+                    </div>
+
+                    <Card padding="md" surface="dock" className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-sm font-medium text-[var(--orb-text-primary)]">
+                        Animasyon
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            { id: 'none', label: 'Yok' },
+                            { id: 'pulse', label: 'Nabız' },
+                            { id: 'orbit', label: 'Yörünge' },
+                            { id: 'bounce', label: 'Zıplama' },
+                          ] as const
+                        ).map((a) => (
+                          <Button
+                            key={a.id}
+                            variant={settings.typing.animation === a.id ? 'primary' : 'secondary'}
+                            size="sm"
+                            onClick={() =>
+                              void updateSettings((p) => ({
+                                ...p,
+                                typing: { ...p.typing, animation: a.id },
+                              }))
+                            }
+                          >
+                            {a.label}
+                          </Button>
+                        ))}
+                      </div>
+                    </Card>
+
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between px-1">
+                        <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
+                          Biçimlendirme
+                        </p>
+                        <Badge tone="accent" size="sm">
+                          5 YENİ
+                        </Badge>
+                      </div>
+                      <RadioGroup
+                        value={settings.typing.formatText}
+                        onChange={(txt) =>
+                          void updateSettings((p) => ({
+                            ...p,
+                            typing: { ...p.typing, formatText: txt },
+                          }))
+                        }
+                        options={TYPING_FORMAT_PRESETS.map((txt) => ({ value: txt, label: txt }))}
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <Button
+                        variant="secondary"
+                        size="lg"
+                        fullWidth
+                        leftIcon={Dices}
+                        onClick={() => {
+                          const pick = () =>
+                            RANDOM_EMOJIS[Math.floor(Math.random() * RANDOM_EMOJIS.length)];
+                          const randTxt =
+                            TYPING_FORMAT_PRESETS[
+                              Math.floor(Math.random() * TYPING_FORMAT_PRESETS.length)
+                            ];
+                          const animChoices = ['pulse', 'orbit', 'bounce'] as const;
+                          const randAnim = animChoices[Math.floor(Math.random() * animChoices.length)];
+                          void updateSettings((p) => ({
+                            ...p,
+                            typing: {
+                              emojis: [pick(), pick(), pick()],
+                              animation: randAnim,
+                              formatText: randTxt,
+                            },
+                          }));
+                        }}
+                      >
+                        Beni Şaşırt
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="lg"
+                        fullWidth
+                        leftIcon={RotateCcw}
+                        onClick={() => void resetTypingSettings()}
+                      >
+                        Sıfırla
+                      </Button>
+                    </div>
+                  </div>
+                )}
 
                 {page === 'notifications' && (
-                   <NotificationSettings
-                     settings={settings}
-                     browserPerm={browserPerm}
-                     swReady={swReady}
-                     vapidConfigured={vapidConfigured}
-                     pushDiagnosticMsg={pushDiagnosticMsg}
-                     pushSyncBusy={pushSyncBusy}
-                     setPushSyncBusy={setPushSyncBusy}
-                     setPushDiagnosticMsg={setPushDiagnosticMsg}
-                     setBrowserPerm={setBrowserPerm}
-                     setSwReady={setSwReady}
-                     updateSettings={updateSettings}
-                     profile={profile}
-                     dndBusy={dndBusy}
-                     setDndBusy={setDndBusy}
-                     joinedServers={joinedServers}
-                   />
-                 )}
+                  <div className="space-y-5">
+                    {/* Web Push & Browser Permission Status Card */}
+                    <Card padding="lg" surface="dock" className="space-y-3.5">
+                      <div className="flex items-start gap-3">
+                        <div className="w-11 h-11 rounded-full bg-[var(--orb-bg-input)] flex items-center justify-center shrink-0">
+                          <Icon
+                            icon={
+                              settings.notifications.allDisabled
+                                ? BellOff
+                                : settings.notifications.pushEnabled
+                                  ? Bell
+                                  : BellOff
+                            }
+                            size="lg"
+                            tone={
+                              settings.notifications.allDisabled ||
+                              !settings.notifications.pushEnabled
+                                ? 'muted'
+                                : 'accent'
+                            }
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <p className="text-base font-bold text-[var(--orb-text-primary)]">
+                              {settings.notifications.allDisabled
+                                ? 'Tüm bildirimler kapalı'
+                                : settings.notifications.pushEnabled && browserPerm === 'granted'
+                                  ? 'Anlık bildirimler etkin'
+                                  : 'Tarayıcı & Push Kurulumu'}
+                            </p>
+                            <Badge
+                              tone={
+                                browserPerm === 'granted'
+                                  ? 'success'
+                                  : browserPerm === 'denied'
+                                    ? 'danger'
+                                    : 'warning'
+                              }
+                              size="sm"
+                            >
+                              {browserPerm === 'granted'
+                                ? 'İzin Verildi'
+                                : browserPerm === 'denied'
+                                  ? 'İzin Engelli'
+                                  : browserPerm === 'default'
+                                    ? 'İzin Bekliyor'
+                                    : 'Desteklenmiyor'}
+                            </Badge>
+                          </div>
+                          <p className="text-xs text-[var(--orb-text-muted)] leading-relaxed">
+                            Service Worker: {swReady ? 'Aktif' : 'Kayıt bekleniyor'} · VAPID:{' '}
+                            {vapidConfigured === null
+                              ? 'Kontrol ediliyor'
+                              : vapidConfigured
+                                ? 'Hazır'
+                                : 'Yapılandırılmamış (uygulama/tarayıcı bildirimi aktif)'}
+                          </p>
+                        </div>
+                      </div>
+
+                      {pushDiagnosticMsg && (
+                        <div
+                          role="status"
+                          className="rounded-[var(--orb-radius-md)] border border-[var(--orb-border-subtle)] bg-[var(--orb-bg-surface)] px-3 py-2 text-xs text-[var(--orb-text-primary)]"
+                        >
+                          {pushDiagnosticMsg}
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          variant="primary"
+                          size="md"
+                          loading={pushSyncBusy}
+                          onClick={() => {
+                            void (async () => {
+                              setPushSyncBusy(true);
+                              setPushDiagnosticMsg(null);
+                              try {
+                                const perm = await requestBrowserNotificationPermission();
+                                setBrowserPerm(perm);
+                                const reg = await registerOrbitServiceWorker();
+                                setSwReady(Boolean(reg));
+                                if (perm === 'denied') {
+                                  setPushDiagnosticMsg(
+                                    'Tarayıcı bildirim izni engellenmiş. Tarayıcı adres çubuğundaki kilit simgesinden izin verin.'
+                                  );
+                                  return;
+                                }
+                                if (perm === 'granted') {
+                                  await updateSettings((p) => ({
+                                    ...p,
+                                    notifications: {
+                                      ...p.notifications,
+                                      allDisabled: false,
+                                      pushEnabled: true,
+                                      systemNotifications: true,
+                                    },
+                                  }));
+                                  const res = await obtainFcmDeviceToken();
+                                  if (res.ok && res.token) {
+                                    await upsertUserPushToken({
+                                      uid: profile.uid,
+                                      token: res.token,
+                                      platform: detectPushPlatform(),
+                                      userAgent:
+                                        typeof navigator !== 'undefined' ? navigator.userAgent : '',
+                                      permission: 'granted',
+                                    });
+                                    setPushDiagnosticMsg(
+                                      'Cihaz push tokenı hesabına kaydedildi ve senkronize edildi.'
+                                    );
+                                  } else {
+                                    setPushDiagnosticMsg(res.message);
+                                  }
+                                } else {
+                                  setPushDiagnosticMsg(
+                                    'Bildirim izni onaylanmadı. Tarayıcı isteminden "İzin Ver" seçeneğini seçin.'
+                                  );
+                                }
+                              } finally {
+                                setPushSyncBusy(false);
+                              }
+                            })();
+                          }}
+                        >
+                          {browserPerm === 'granted'
+                            ? 'İzni & Push Tokenı Yenile'
+                            : 'Tarayıcı Bildirimlerine İzin Ver'}
+                        </Button>
+
+                        <Button
+                          variant="secondary"
+                          size="md"
+                          onClick={() => {
+                            void (async () => {
+                              if (settings.notifications.soundEnabled !== false) {
+                                playOrbitNotificationSound('mention');
+                              }
+                              const shown = await showOrbitSystemNotification({
+                                title: 'Orbit Bildirim Testi',
+                                body: 'Gerçek zamanlı Orbit bildirimlerin ve ses uyarısı çalışıyor.',
+                                tag: `orbit-test-${Date.now()}`,
+                                targetUrl: '/',
+                                type: 'mention',
+                              });
+                              setPushDiagnosticMsg(
+                                shown
+                                  ? 'Test bildirimi tarayıcıya gönderildi.'
+                                  : 'Bildirim sesi test edildi. Masaüstü/mobil bildirim penceresi için tarayıcı izni gereklidir.'
+                              );
+                            })();
+                          }}
+                        >
+                          Test Bildirimi Gönder
+                        </Button>
+                      </div>
+                    </Card>
+
+                    {/* Master Controls & DND & Sound */}
+                    <div className="space-y-2">
+                      <p className="px-1 text-xs font-semibold text-[var(--orb-text-muted)]">
+                        Genel Bildirim Kontrolleri
+                      </p>
+                      <Card padding="none" surface="dock" className="divide-y divide-[var(--orb-divider)] overflow-hidden">
+                        <Switch
+                          label="Tüm bildirimleri kapat"
+                          description="Açık olduğunda yeni uyarılar, sesler ve push bildirimleri susturulur."
+                          checked={Boolean(settings.notifications.allDisabled)}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              notifications: {
+                                ...p.notifications,
+                                allDisabled: v,
+                                pushEnabled: v ? false : true,
+                              },
+                            }))
+                          }
+                        />
+                        <Switch
+                          label="Rahatsız Etmeyin Modu"
+                          description="Hesap durumunu Rahatsız Etmeyin olarak ayarlar ve açılır bildirimleri engeller."
+                          checked={profile.status === 'dnd'}
+                          disabled={dndBusy}
+                          onChange={(v) => {
+                            void (async () => {
+                              setDndBusy(true);
+                              try {
+                                await updateOrbitStatus(
+                                  profile.uid,
+                                  v ? 'dnd' : 'online',
+                                  {
+                                    serverIds: joinedServers.map((s) => s.serverId),
+                                  }
+                                );
+                              } finally {
+                                setDndBusy(false);
+                              }
+                            })();
+                          }}
+                        />
+                        <Switch
+                          label="Bildirim sesi"
+                          description="Yeni mesaj, bahsetme ve aramalarda kısa ses uyarısı çalar."
+                          checked={settings.notifications.soundEnabled !== false}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              notifications: { ...p.notifications, soundEnabled: v },
+                            }))
+                          }
+                        />
+                        <Switch
+                          label="Uygulama içi bildirimler"
+                          checked={settings.notifications.inAppNotifications}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              notifications: { ...p.notifications, inAppNotifications: v },
+                            }))
+                          }
+                        />
+                        <Switch
+                          label="Tarayıcı & arka plan push bildirimleri"
+                          checked={settings.notifications.systemNotifications}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              notifications: { ...p.notifications, systemNotifications: v },
+                            }))
+                          }
+                        />
+                        <Switch
+                          label="Telefon uygulaması ile çağrıları entegre et"
+                          checked={settings.notifications.integratePhoneCalls}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              notifications: { ...p.notifications, integratePhoneCalls: v },
+                            }))
+                          }
+                        />
+                      </Card>
+                    </div>
+
+                    {/* Per-Event Notification Categories */}
+                    <div className="space-y-2">
+                      <p className="px-1 text-xs font-semibold text-[var(--orb-text-muted)]">
+                        Olay Türüne Göre Bildirimler
+                      </p>
+                      <Card padding="none" surface="dock" className="divide-y divide-[var(--orb-divider)] overflow-hidden">
+                        <Switch
+                          label="Özel mesaj bildirimleri (DM)"
+                          checked={settings.notifications.dmMessages !== false}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              notifications: { ...p.notifications, dmMessages: v },
+                            }))
+                          }
+                        />
+                        <Switch
+                          label="Grup & sunucu kanal mesajları"
+                          checked={settings.notifications.groupMessages !== false}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              notifications: { ...p.notifications, groupMessages: v },
+                            }))
+                          }
+                        />
+                        <Switch
+                          label="Mesaj & alt konu yanıtları"
+                          checked={settings.notifications.replyNotifications !== false}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              notifications: { ...p.notifications, replyNotifications: v },
+                            }))
+                          }
+                        />
+                        <Switch
+                          label="@Etiketlenme (Bahsetme) bildirimleri"
+                          checked={settings.notifications.mentionNotifications !== false}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              notifications: { ...p.notifications, mentionNotifications: v },
+                            }))
+                          }
+                        />
+                        <Switch
+                          label="Arkadaşlık ekleme & kabul bildirimleri"
+                          checked={settings.notifications.friendAlerts !== false}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              notifications: { ...p.notifications, friendAlerts: v },
+                            }))
+                          }
+                        />
+                        <Switch
+                          label="Sunucu duyuruları ve etkinlikler"
+                          checked={settings.notifications.communityActivityAlerts}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              notifications: { ...p.notifications, communityActivityAlerts: v },
+                            }))
+                          }
+                        />
+                        <Switch
+                          label="Sesli ve görüntülü arama çağrıları"
+                          checked={settings.notifications.voiceActivityAlerts}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              notifications: { ...p.notifications, voiceActivityAlerts: v },
+                            }))
+                          }
+                        />
+                        <Switch
+                          label="Yönetici ve moderatör duyuruları"
+                          checked={settings.notifications.adminAlerts !== false}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              notifications: { ...p.notifications, adminAlerts: v },
+                            }))
+                          }
+                        />
+                      </Card>
+                    </div>
+
+                    <RadioGroup
+                      label="Tepki Bildirimleri"
+                      value={settings.notifications.reactionNotifications}
+                      onChange={(v) =>
+                        void updateSettings((p) => ({
+                          ...p,
+                          notifications: {
+                            ...p.notifications,
+                            reactionNotifications: v as typeof p.notifications.reactionNotifications,
+                          },
+                        }))
+                      }
+                      options={[
+                        { value: 'all', label: 'Tüm Mesajlar' },
+                        { value: 'dm', label: 'Sadece Direkt Mesajlar' },
+                        { value: 'never', label: 'Asla' },
+                      ]}
+                    />
+
+                    <div className="space-y-2">
+                      <p className="px-1 text-xs font-semibold text-[var(--orb-text-muted)]">
+                        Sosyal Etkinlik Bildirimleri
+                      </p>
+                      <Card padding="none" surface="dock" className="divide-y divide-[var(--orb-divider)] overflow-hidden">
+                        <Switch
+                          label="Arkadaşların yayın yaptığında bildirimler al"
+                          checked={settings.notifications.friendStreamAlerts}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              notifications: { ...p.notifications, friendStreamAlerts: v },
+                            }))
+                          }
+                        />
+                        <Switch
+                          label="Arkadaşlık Yıl Dönümü"
+                          checked={settings.notifications.friendAnniversaryAlerts}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              notifications: { ...p.notifications, friendAnniversaryAlerts: v },
+                            }))
+                          }
+                        />
+                        <Switch
+                          label="Çevrim İçi Arkadaşlar"
+                          checked={settings.notifications.friendsOnlineAlerts}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              notifications: { ...p.notifications, friendsOnlineAlerts: v },
+                            }))
+                          }
+                        />
+                        <Switch
+                          label="Durum Bildirimleri"
+                          checked={settings.notifications.statusUpdates}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              notifications: { ...p.notifications, statusUpdates: v },
+                            }))
+                          }
+                        />
+                        <Switch
+                          label="Arkadaş Oyun Etkinliği"
+                          checked={settings.notifications.friendGameActivity}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              notifications: { ...p.notifications, friendGameActivity: v },
+                            }))
+                          }
+                        />
+                        <Switch
+                          label="Profil Güncellemeleri"
+                          checked={settings.notifications.profileUpdates}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              notifications: { ...p.notifications, profileUpdates: v },
+                            }))
+                          }
+                        />
+                      </Card>
+                    </div>
+
+                    <div className="space-y-2">
+                      <p className="px-1 text-xs font-semibold text-[var(--orb-text-muted)]">
+                        Sessiz Saatler Zamanlaması
+                      </p>
+                      <Card padding="none" surface="dock" className="divide-y divide-[var(--orb-divider)] overflow-hidden">
+                        <Switch
+                          label="Sessiz Saatleri Etkinleştir"
+                          description="Belirlenen saat aralığında yeni bildirim uyarılarını ve sesleri susturur."
+                          checked={Boolean(settings.notifications.quietHoursEnabled)}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              notifications: {
+                                ...p.notifications,
+                                quietHoursEnabled: v,
+                                quietHoursStart: p.notifications.quietHoursStart || '23:00',
+                                quietHoursEnd: p.notifications.quietHoursEnd || '08:00',
+                              },
+                            }))
+                          }
+                        />
+                        {settings.notifications.quietHoursEnabled && (
+                          <div className="p-4 grid grid-cols-2 gap-3">
+                            <Input
+                              label="Başlangıç Saati"
+                              type="time"
+                              size="sm"
+                              value={settings.notifications.quietHoursStart || '23:00'}
+                              onChange={(e) =>
+                                void updateSettings((p) => ({
+                                  ...p,
+                                  notifications: {
+                                    ...p.notifications,
+                                    quietHoursStart: e.target.value,
+                                  },
+                                }))
+                              }
+                            />
+                            <Input
+                              label="Bitiş Saati"
+                              type="time"
+                              size="sm"
+                              value={settings.notifications.quietHoursEnd || '08:00'}
+                              onChange={(e) =>
+                                void updateSettings((p) => ({
+                                  ...p,
+                                  notifications: {
+                                    ...p.notifications,
+                                    quietHoursEnd: e.target.value,
+                                  },
+                                }))
+                              }
+                            />
+                          </div>
+                        )}
+                      </Card>
+                    </div>
+                  </div>
+                )}
 
                 {page === 'connections' && (
                   <div className="space-y-5">
@@ -1585,24 +2836,188 @@ export function SettingsModal({
                 )}
 
                 {page === 'reportBug' && (
-                   <ReportBugSettings
-                     setPage={setPage}
-                     reportNotice={reportNotice}
-                     handleSubmitReportBug={handleSubmitReportBug}
-                     reportCategory={reportCategory}
-                     setReportCategory={setReportCategory}
-                     reportArea={reportArea}
-                     setReportArea={setReportArea}
-                     reportTitle={reportTitle}
-                     setReportTitle={setReportTitle}
-                     reportDetails={reportDetails}
-                     setReportDetails={setReportDetails}
-                     reportIncludeDiag={reportIncludeDiag}
-                     setReportIncludeDiag={setReportIncludeDiag}
-                     reportSubmitting={reportSubmitting}
-                     myFeedbackList={myFeedbackList}
-                   />
-                 )}
+                  <div className="space-y-5">
+                    <Card padding="md" surface="dock" className="space-y-2">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="inline-flex items-center gap-2 text-[var(--orb-accent-text)] text-xs font-bold uppercase tracking-wider">
+                          <Icon icon={Bug} size="sm" tone="accent" />
+                          <span>Orbit Sorun &amp; Öneri Bildirim Merkezi</span>
+                        </div>
+                        <OrbitBadgePill
+                          badgeId="bug_hunter_silver"
+                          compact
+                          onClick={() => setPage('credits')}
+                        />
+                      </div>
+                      <p className="text-xs text-[var(--orb-text-muted)] leading-relaxed">
+                        Karşılaştığın teknik sorunları, arayüz iyileştirme fikirlerini veya yeni
+                        özellik önerilerini doğrudan Orbit ekibine iletebilirsin. Onaylanıp Orbit&apos;e
+                        eklenen tüm katkılar Teşekkürler sicilinde adınla yayınlanır.
+                      </p>
+                    </Card>
+
+                    {reportNotice && (
+                      <div
+                        role="status"
+                        className={`rounded-[var(--orb-radius-lg)] border border-[var(--orb-border-subtle)] p-3.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                          reportNotice.type === 'success'
+                            ? 'bg-[var(--orb-success-soft)] text-[var(--orb-success-text)]'
+                            : 'bg-[var(--orb-danger-soft)] text-[var(--orb-danger-text)]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <Icon
+                            icon={reportNotice.type === 'success' ? CheckCircle2 : AlertCircle}
+                            size="sm"
+                            tone={reportNotice.type === 'success' ? 'success' : 'danger'}
+                            className="shrink-0"
+                          />
+                          <span>{reportNotice.text}</span>
+                        </div>
+                        {reportNotice.type === 'success' && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            leftIcon={Trophy}
+                            onClick={() => setPage('credits')}
+                            className="shrink-0"
+                          >
+                            Teşekkürler Sicilini Gör
+                          </Button>
+                        )}
+                      </div>
+                    )}
+
+                    <form onSubmit={handleSubmitReportBug}>
+                      <Card padding="md" surface="dock" className="space-y-4">
+                        <div className="space-y-1.5">
+                          <span className="block text-xs font-semibold text-[var(--orb-text-primary)]">
+                            Bildirim Türü
+                          </span>
+                          <div className="grid grid-cols-3 gap-2">
+                            {(
+                              [
+                                { id: 'bug', label: 'Hata / Sorun', icon: Bug },
+                                { id: 'feature', label: 'Özellik Önerisi', icon: Sparkles },
+                                { id: 'ui', label: 'Arayüz Fikri', icon: Layout },
+                              ] as const
+                            ).map((cat) => (
+                              <Button
+                                key={cat.id}
+                                type="button"
+                                variant={reportCategory === cat.id ? 'primary' : 'secondary'}
+                                size="sm"
+                                leftIcon={cat.icon}
+                                onClick={() => setReportCategory(cat.id)}
+                              >
+                                {cat.label}
+                              </Button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <Select
+                          label="İlgili Alan"
+                          size="sm"
+                          value={reportArea}
+                          onChange={(e) => setReportArea(e.target.value)}
+                          options={REPORT_AREAS.map((area) => ({ value: area, label: area }))}
+                        />
+
+                        <Input
+                          label="Kısa Başlık *"
+                          type="text"
+                          maxLength={ORBIT_LIMITS.FEEDBACK_TITLE_MAX}
+                          value={reportTitle}
+                          onChange={(e) => setReportTitle(e.target.value)}
+                          placeholder="Örn. Ses odası ayrılma ses seviyesi ayrı ayarlanabilir"
+                          hint={`${reportTitle.trim().length}/${ORBIT_LIMITS.FEEDBACK_TITLE_MAX} karakter`}
+                        />
+
+                        <Textarea
+                          label="Detaylı Açıklama *"
+                          rows={4}
+                          maxLength={ORBIT_LIMITS.FEEDBACK_DETAILS_MAX}
+                          value={reportDetails}
+                          onChange={(e) => setReportDetails(e.target.value)}
+                          placeholder="Hatanın nasıl tekrarlandığını veya önerdiğin özelliğin Orbit'e ne katacağını açıkla..."
+                          hint={`${reportDetails.trim().length}/${ORBIT_LIMITS.FEEDBACK_DETAILS_MAX} karakter (en az 10)`}
+                        />
+
+                        <div className="border-t border-[var(--orb-divider)] pt-2">
+                          <Switch
+                            label="Sansürlenmiş sistem bilgisi ekle"
+                            description="Aktif tema ve ekran boyutu dışında kişisel bilgi içermez."
+                            checked={reportIncludeDiag}
+                            onChange={setReportIncludeDiag}
+                          />
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            leftIcon={Trophy}
+                            onClick={() => setPage('credits')}
+                          >
+                            Teşekkürler Sicili
+                          </Button>
+                          <Button
+                            type="submit"
+                            variant="primary"
+                            size="md"
+                            loading={reportSubmitting}
+                            leftIcon={Send}
+                          >
+                            {reportSubmitting ? 'Gönderiliyor...' : 'Bildirimi Gönder'}
+                          </Button>
+                        </div>
+                      </Card>
+                    </form>
+
+                    {myFeedbackList.length > 0 && (
+                      <div className="space-y-2">
+                        <p className="px-1 text-xs font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
+                          Gönderdiğin Bildirimler ({myFeedbackList.length})
+                        </p>
+                        <Card
+                          padding="none"
+                          surface="dock"
+                          className="divide-y divide-[var(--orb-divider)] overflow-hidden"
+                        >
+                          {myFeedbackList.map((fb) => (
+                            <div key={fb.id} className="p-3.5 flex items-start justify-between gap-3">
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <p className="text-xs font-bold text-[var(--orb-text-primary)]">
+                                    {fb.title}
+                                  </p>
+                                  <Badge
+                                    tone={fb.status === 'reviewed' ? 'success' : 'accent'}
+                                    size="sm"
+                                  >
+                                    {fb.status === 'reviewed' ? "Orbit'e Eklendi" : 'İnceleniyor'}
+                                  </Badge>
+                                </div>
+                                <p className="text-[11px] text-[var(--orb-text-muted)] leading-relaxed">
+                                  {fb.details}
+                                </p>
+                              </div>
+                              <IconButton
+                                icon={Trash2}
+                                label="Bildirimi sil"
+                                tone="danger"
+                                size="sm"
+                                onClick={() => void deleteBetaFeedback(fb.id)}
+                              />
+                            </div>
+                          ))}
+                        </Card>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {page === 'credits' && (
                   <OrbitThanksHall
