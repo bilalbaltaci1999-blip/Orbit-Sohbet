@@ -8,15 +8,17 @@ import { EmailVerificationScreen } from './components/EmailVerificationScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OnboardingScreen } from './components/OnboardingScreen';
 import { OpeningSplash } from './components/OpeningSplash';
+import { OrbitLegalPage } from './components/OrbitLegalPage';
 import { OrbitWordmark } from './components/OrbitBrand';
 import { OrbitNotFoundPage, OrbitMaintenanceScreen } from './components/OrbitStateViews';
 import { OrbitWorkspace } from './components/OrbitWorkspace';
 import { DesignSystemCatalog } from './design-system/DesignSystemCatalog';
 import { Icon } from './design-system/components/Icon';
 import { ToastProvider } from './design-system/components/Overlays';
+import { ORBIT_PRIVACY_PATH, ORBIT_TERMS_PATH } from './lib/orbitLegalContent';
 import { applyOrbitPageMeta } from './lib/orbitSeo';
 
-type OrbitRouteKind = 'app' | 'design-system' | 'not-found';
+type OrbitRouteKind = 'app' | 'design-system' | 'privacy' | 'terms' | 'not-found';
 
 const MAINTENANCE_MODE = import.meta.env.VITE_ORBIT_MAINTENANCE === 'true';
 
@@ -25,6 +27,8 @@ function resolveRouteKind(): OrbitRouteKind {
   const normalized = window.location.pathname.replace(/\/+$/, '') || '/';
   if (normalized === '/' || normalized === '/index.html') return 'app';
   if (normalized === '/design-system') return 'design-system';
+  if (normalized === ORBIT_PRIVACY_PATH) return 'privacy';
+  if (normalized === ORBIT_TERMS_PATH) return 'terms';
   return 'not-found';
 }
 
@@ -86,6 +90,19 @@ function OrbitRouter() {
       return;
     }
 
+    if (routeKind === 'privacy' || routeKind === 'terms') {
+      const isPrivacy = routeKind === 'privacy';
+      applyOrbitPageMeta({
+        title: isPrivacy ? 'Gizlilik Politikası | Orbit' : 'Hizmet Şartları | Orbit',
+        description: isPrivacy
+          ? 'Orbit Sohbet gizlilik politikası.'
+          : 'Orbit Sohbet hizmet şartları.',
+        robots: 'index, follow',
+        canonicalPath: isPrivacy ? ORBIT_PRIVACY_PATH : ORBIT_TERMS_PATH,
+      });
+      return;
+    }
+
     if (!isAppReady) return;
 
     if (viewKey === 'verify') {
@@ -115,6 +132,22 @@ function OrbitRouter() {
         onBack={() => {
           window.history.pushState({}, '', '/');
           setRouteKind('app');
+        }}
+      />
+    );
+  }
+
+  if (routeKind === 'privacy' || routeKind === 'terms') {
+    return (
+      <OrbitLegalPage
+        key={routeKind}
+        docType={routeKind}
+        onNavigatePath={(path) => {
+          window.history.pushState({}, '', path);
+          const next = resolveRouteKind();
+          setRouteKind(next);
+          if (next !== 'app') setSplashDone(true);
+          window.scrollTo(0, 0);
         }}
       />
     );
