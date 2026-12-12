@@ -19,6 +19,7 @@ import {
   Eye,
   EyeOff,
   Film,
+  Fingerprint,
   Flag,
   Forward,
   Hash,
@@ -2914,11 +2915,7 @@ export function ChannelStage({
             id: 'copy-id',
             group: 'utility',
             label: "Mesaj ID'sini Kopyala",
-            icon: (
-              <span className="inline-flex items-center justify-center w-[18px] h-[18px] rounded-[4px] bg-current text-[var(--orb-bg-elevated)] text-[9px] font-extrabold leading-none tracking-tighter">
-                ID
-              </span>
-            ),
+            icon: <Fingerprint className="w-[18px] h-[18px]" />,
             onClick: () => {
               void navigator.clipboard?.writeText(contextMessage.id);
               onToast?.(`Mesaj ID kopyalandı: ${contextMessage.id}`);

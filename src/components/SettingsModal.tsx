@@ -909,7 +909,12 @@ export function SettingsModal({
                             </p>
                           </div>
                         </div>
-                        <Button variant="primary" size="sm" onClick={() => setPage('profile')}>
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          leftIcon={UserCog}
+                          onClick={() => setPage('profile')}
+                        >
                           Profili Düzenle
                         </Button>
                       </Card>
@@ -1059,7 +1064,10 @@ export function SettingsModal({
                           }
                           className="min-h-[44px] w-full px-4 py-3 flex items-center justify-between text-sm hover:bg-[var(--orb-bg-hover)] cursor-pointer"
                         >
-                          <span className="font-medium text-[var(--orb-text-primary)]">Giriş Modu</span>
+                          <span className="inline-flex items-center gap-2.5 font-medium text-[var(--orb-text-primary)]">
+                            <Icon icon={Mic} size="sm" tone="muted" className="shrink-0" />
+                            <span>Giriş Modu</span>
+                          </span>
                           <span className="text-xs text-[var(--orb-text-muted)]">
                             {settings.voice.inputMode === 'voice_activity'
                               ? 'Ses Etkinliği'
@@ -3083,6 +3091,7 @@ export function SettingsModal({
                           <Button
                             variant="secondary"
                             size="sm"
+                            leftIcon={Code2}
                             onClick={handleSendDebugLogs}
                           >
                             Tanılama Paketi Hazırla

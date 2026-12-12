@@ -14,7 +14,9 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import {
   AlertCircle,
   ArrowLeft,
+  AtSign,
   Award,
+  Calendar,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -27,13 +29,16 @@ import {
   Lock,
   LogOut,
   Mail,
+  Pencil,
   RefreshCw,
   RotateCcw,
   Send,
   Shield,
   ShieldCheck,
   Trash2,
+  User as UserIcon,
   UserCheck,
+  UserX,
 } from 'lucide-react';
 import { useOrbitSettings } from '../context/SettingsContext';
 import {
@@ -1018,7 +1023,7 @@ export function OrbitMyAccountView({
             >
               {copiedId ? 'Kopyalandı' : 'ID Kopyala'}
             </Button>
-            <Button variant="primary" size="sm" onClick={onGoToProfile}>
+            <Button variant="primary" size="sm" leftIcon={Pencil} onClick={onGoToProfile}>
               Profili Düzenle
             </Button>
           </div>
@@ -1079,13 +1084,16 @@ export function OrbitMyAccountView({
               }}
               className="min-h-[50px] w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[var(--orb-bg-hover)] cursor-pointer transition-colors"
             >
-              <div className="text-left">
-                <span className="text-sm font-semibold text-[var(--orb-text-primary)] block">
-                  Kullanıcı Adı
-                </span>
-                <span className="text-[11px] text-[var(--orb-text-subtle)]">
-                  Benzersiz @etiketin ve arkadaşlık adresin
-                </span>
+              <div className="inline-flex items-center gap-2.5 text-left min-w-0">
+                <Icon icon={AtSign} size="sm" tone="muted" className="shrink-0" />
+                <div className="min-w-0">
+                  <span className="text-sm font-semibold text-[var(--orb-text-primary)] block">
+                    Kullanıcı Adı
+                  </span>
+                  <span className="text-[11px] text-[var(--orb-text-subtle)]">
+                    Benzersiz @etiketin ve arkadaşlık adresin
+                  </span>
+                </div>
               </div>
               <span className="inline-flex items-center gap-2 text-xs font-mono text-[var(--orb-text-muted)] truncate">
                 <span>@{profile.username}</span>
@@ -1123,13 +1131,16 @@ export function OrbitMyAccountView({
               }}
               className="min-h-[50px] w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[var(--orb-bg-hover)] cursor-pointer transition-colors"
             >
-              <div className="text-left">
-                <span className="text-sm font-semibold text-[var(--orb-text-primary)] block">
-                  Görünen Ad
-                </span>
-                <span className="text-[11px] text-[var(--orb-text-subtle)]">
-                  Sohbetlerde ve profil kartlarında öne çıkan ismin
-                </span>
+              <div className="inline-flex items-center gap-2.5 text-left min-w-0">
+                <Icon icon={UserIcon} size="sm" tone="muted" className="shrink-0" />
+                <div className="min-w-0">
+                  <span className="text-sm font-semibold text-[var(--orb-text-primary)] block">
+                    Görünen Ad
+                  </span>
+                  <span className="text-[11px] text-[var(--orb-text-subtle)]">
+                    Sohbetlerde ve profil kartlarında öne çıkan ismin
+                  </span>
+                </div>
               </div>
               <span className="inline-flex items-center gap-2 text-xs text-[var(--orb-text-muted)] truncate">
                 <span>{profile.displayName}</span>
@@ -1165,7 +1176,8 @@ export function OrbitMyAccountView({
               }}
               className="flex-1 min-w-0 text-left flex items-center justify-between gap-3 py-0.5 hover:opacity-85 cursor-pointer"
             >
-              <span className="text-sm font-semibold text-[var(--orb-text-primary)] inline-flex items-center gap-2 shrink-0">
+              <span className="text-sm font-semibold text-[var(--orb-text-primary)] inline-flex items-center gap-2.5 shrink-0">
+                <Icon icon={Mail} size="sm" tone="muted" className="shrink-0" />
                 <span>E-posta</span>
                 <Badge tone={user.emailVerified ? 'success' : 'warning'} size="sm">
                   {user.emailVerified ? 'Doğrulandı' : 'Doğrula'}
@@ -1201,7 +1213,10 @@ export function OrbitMyAccountView({
                 }}
                 className="flex-1 min-w-0 text-left flex items-center justify-between gap-3 py-0.5 hover:opacity-85 cursor-pointer"
               >
-                <span className="text-sm font-semibold text-[var(--orb-text-primary)]">Doğum Tarihi</span>
+                <span className="inline-flex items-center gap-2.5 text-sm font-semibold text-[var(--orb-text-primary)]">
+                  <Icon icon={Calendar} size="sm" tone="muted" className="shrink-0" />
+                  <span>Doğum Tarihi</span>
+                </span>
                 <span className="inline-flex items-center gap-1.5 text-xs font-mono text-[var(--orb-text-muted)]">
                   <span>
                     {revealBirthDate
@@ -1283,6 +1298,7 @@ export function OrbitMyAccountView({
               <Button
                 variant="secondary"
                 size="sm"
+                leftIcon={revealInvite ? EyeOff : Eye}
                 onClick={() => setRevealInvite((v) => !v)}
               >
                 {revealInvite ? 'Gizle' : 'Kodu Göster'}
@@ -1457,8 +1473,9 @@ export function OrbitMyAccountView({
             }}
             className="min-h-[48px] w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[var(--orb-bg-hover)] cursor-pointer transition-colors"
           >
-            <span className="text-sm font-medium text-[var(--orb-text-primary)]">
-              Hesabı Devre Dışı Bırak
+            <span className="inline-flex items-center gap-2.5 text-sm font-medium text-[var(--orb-text-primary)]">
+              <Icon icon={UserX} size="sm" tone="warning" className="shrink-0" />
+              <span>Hesabı Devre Dışı Bırak</span>
             </span>
             <Icon icon={ChevronRight} size="sm" tone="muted" />
           </button>
@@ -1472,10 +1489,10 @@ export function OrbitMyAccountView({
               setDangerConfirmText('');
               setDangerModal('delete');
             }}
-            className="min-h-[48px] w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[var(--orb-danger-soft)] cursor-pointer transition-colors"
+            className="min-h-[48px] w-full px-4 py-3 flex items-center gap-2.5 text-left hover:bg-[var(--orb-danger-soft)] cursor-pointer transition-colors"
           >
+            <Icon icon={Trash2} size="sm" tone="danger" className="shrink-0" />
             <span className="text-sm font-medium text-[var(--orb-danger-text)]">Hesabı Sil</span>
-            <Icon icon={Trash2} size="sm" tone="danger" />
           </button>
         </Card>
       </div>
@@ -1635,10 +1652,10 @@ export function OrbitDevicesSettingsView({
           <button
             type="button"
             onClick={onLogout}
-            className="min-h-[44px] w-full px-4 py-3 flex items-center justify-between text-sm font-semibold text-[var(--orb-danger-text)] hover:bg-[var(--orb-danger-soft)] transition-colors cursor-pointer"
+            className="min-h-[44px] w-full px-4 py-3 flex items-center gap-2.5 text-left text-sm font-semibold text-[var(--orb-danger-text)] hover:bg-[var(--orb-danger-soft)] transition-colors cursor-pointer"
           >
+            <Icon icon={LogOut} size="sm" tone="danger" className="shrink-0" />
             <span>Bu Cihazdan Çıkış Yap</span>
-            <Icon icon={LogOut} size="sm" tone="danger" />
           </button>
         </Card>
       </div>

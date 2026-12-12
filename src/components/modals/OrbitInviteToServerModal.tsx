@@ -338,6 +338,7 @@ export function OrbitInviteToServerModal({
               type="button"
               size="sm"
               variant="secondary"
+              leftIcon={Send}
               loading={isBusy}
               disabled={Boolean(sendingServerId && !isBusy)}
               onClick={() => void handleInviteToServer(srv)}

@@ -256,7 +256,7 @@ export function InviteUserToServersSheet({
             size="sm"
             loading={busy}
             disabled={Boolean(invitedUrl) || Boolean(invitingServerId && !busy)}
-            leftIcon={invitedUrl ? Check : undefined}
+            leftIcon={invitedUrl ? Check : Send}
             className={
               invitedUrl
                 ? '!text-[var(--orb-success-text)] !border-[var(--orb-success)]/40 !bg-[var(--orb-success-soft)]'

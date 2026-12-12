@@ -268,7 +268,7 @@ export function Dropdown({
                 item.onSelect();
               }}
               className={[
-                'min-h-[44px] sm:min-h-[38px] w-full px-3.5 py-2 flex items-center justify-between gap-3 text-left text-xs font-medium transition-colors',
+                'min-h-[44px] sm:min-h-[38px] w-full px-3.5 py-2 flex items-center justify-start gap-2.5 text-left text-xs font-medium transition-colors',
                 item.disabled
                   ? 'opacity-45 cursor-not-allowed'
                   : item.tone === 'danger'
@@ -276,14 +276,15 @@ export function Dropdown({
                     : 'text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)] cursor-pointer',
               ].join(' ')}
             >
-              <span>{item.label}</span>
               {item.icon && (
                 <Icon
                   icon={item.icon}
                   size="sm"
                   tone={item.tone === 'danger' ? 'danger' : 'muted'}
+                  className="shrink-0"
                 />
               )}
+              <span className="truncate">{item.label}</span>
             </button>
           ))}
         </div>
