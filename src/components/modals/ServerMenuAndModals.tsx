@@ -2211,6 +2211,11 @@ const CHANNEL_OVERRIDE_PERMS: {
     label: 'Sesli Kanala Katıl',
     description: 'Ses odasına bağlanabilme yetkisi.',
   },
+  {
+    key: 'shareScreen',
+    label: 'Ekran Paylaşımı',
+    description: 'Bu kanalda canlı ekran, pencere veya sekme paylaşabilme yetkisi.',
+  },
 ];
 
 export function CategorySettingsModal({
@@ -2607,6 +2612,7 @@ export function ChannelSettingsModal({
         isPrivate,
         permissionOverrides: overrides,
       });
+      onToast?.('Kanal izinleri kaydedildi.');
       setSubView('main');
     } catch {
       setError('Kanal izinleri kaydedilemedi.');

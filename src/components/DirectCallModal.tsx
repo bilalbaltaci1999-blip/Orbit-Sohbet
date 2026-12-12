@@ -5,6 +5,7 @@ import {
   Mic,
   MicOff,
   Minimize2,
+  MonitorUp,
   Phone,
   PhoneOff,
   RefreshCw,
@@ -28,6 +29,7 @@ interface DirectCallModalProps {
   remoteStream: MediaStream | null;
   isMuted: boolean;
   isCameraEnabled: boolean;
+  isScreenSharing: boolean;
   facingMode: 'user' | 'environment';
   mediaError: string | null;
   durationSec: number;
@@ -45,6 +47,7 @@ interface DirectCallModalProps {
   onEndCall: () => void;
   onToggleMute: () => void;
   onToggleCamera: () => void;
+  onToggleScreenShare: () => void;
   onFlipCamera: () => void;
   onReconnect: () => void;
 }
@@ -64,6 +67,7 @@ export const DirectCallModal: React.FC<DirectCallModalProps> = ({
   remoteStream,
   isMuted,
   isCameraEnabled,
+  isScreenSharing,
   facingMode,
   mediaError,
   durationSec,
@@ -81,6 +85,7 @@ export const DirectCallModal: React.FC<DirectCallModalProps> = ({
   onEndCall,
   onToggleMute,
   onToggleCamera,
+  onToggleScreenShare,
   onFlipCamera,
   onReconnect,
 }) => {
@@ -88,6 +93,7 @@ export const DirectCallModal: React.FC<DirectCallModalProps> = ({
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const [speakerMenuOpen, setSpeakerMenuOpen] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
 
   const supportsSetSinkId = useMemo(() => {
     if (typeof document === 'undefined') return false;
@@ -127,19 +133,19 @@ export const DirectCallModal: React.FC<DirectCallModalProps> = ({
     } else {
       videoEl.srcObject = null;
     }
-  }, [remoteStream, minimized]);
+  }, [remoteStream, minimized, isExpanded]);
 
-  // Attach local video preview
+  // Attach local video / screen share preview
   useEffect(() => {
     const videoEl = localVideoRef.current;
     if (!videoEl) return;
-    if (localStream && isCameraEnabled) {
+    if (localStream && (isCameraEnabled || isScreenSharing)) {
       videoEl.srcObject = localStream;
       void videoEl.play().catch(() => undefined);
     } else {
       videoEl.srcObject = null;
     }
-  }, [isCameraEnabled, localStream, minimized]);
+  }, [isCameraEnabled, isScreenSharing, localStream, minimized, isExpanded]);
 
   const callToShow = activeCall || incomingCall;
   if (!callToShow && phase === 'idle') {
@@ -165,7 +171,7 @@ export const DirectCallModal: React.FC<DirectCallModalProps> = ({
   const hasRemoteVideoTrack =
     Boolean(remoteVideoEnabled) &&
     Boolean(remoteStream && remoteStream.getVideoTracks().some((t) => t.readyState === 'live'));
-  const showVideoStage = hasRemoteVideoTrack || isCameraEnabled;
+  const showVideoStage = hasRemoteVideoTrack || isCameraEnabled || isScreenSharing;
 
   const statusText = (() => {
     if (incomingCall && !activeCall) {
@@ -260,7 +266,11 @@ export const DirectCallModal: React.FC<DirectCallModalProps> = ({
         aria-modal="true"
         aria-label={incomingCall && !activeCall ? 'Gelen Arama' : 'Sesli ve Görüntülü Arama'}
       >
-        <div className="relative flex max-h-[94dvh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#0c0e14] shadow-2xl">
+        <div
+          className={`relative flex max-h-[94dvh] w-full flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#0c0e14] shadow-2xl transition-all ${
+            isExpanded ? 'max-w-5xl' : 'max-w-3xl'
+          }`}
+        >
           {/* Top Bar */}
           <div className="flex items-center justify-between border-b border-white/10 px-4 py-3 sm:px-6">
             <div className="flex min-w-0 items-center gap-3">
@@ -276,14 +286,27 @@ export const DirectCallModal: React.FC<DirectCallModalProps> = ({
               </span>
             </div>
             {activeCall ? (
-              <button
-                type="button"
-                onClick={() => onSetMinimized(true)}
-                aria-label="Aramayı Küçült"
-                className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-white/80 transition hover:bg-white/12 hover:text-white"
-              >
-                <Minimize2 className="h-4 w-4" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {showVideoStage ? (
+                  <button
+                    type="button"
+                    onClick={() => setIsExpanded((v) => !v)}
+                    aria-label={isExpanded ? 'Görünümü Normalleştir' : 'Görünümü Büyüt'}
+                    className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-white/80 transition hover:bg-white/12 hover:text-white"
+                    title={isExpanded ? 'Küçült' : 'Tam Boyut'}
+                  >
+                    {isExpanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => onSetMinimized(true)}
+                  aria-label="Aramayı Küçült"
+                  className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-white/80 transition hover:bg-white/12 hover:text-white"
+                >
+                  <Minimize2 className="h-4 w-4" />
+                </button>
+              </div>
             ) : null}
           </div>
 
@@ -323,7 +346,9 @@ export const DirectCallModal: React.FC<DirectCallModalProps> = ({
                     ref={remoteVideoRef}
                     autoPlay
                     playsInline
-                    className="h-full max-h-[60dvh] w-full object-cover"
+                    className={`h-full w-full ${
+                      isExpanded ? 'max-h-[75dvh] object-contain' : 'max-h-[60dvh] object-contain sm:object-cover'
+                    }`}
                   />
                 ) : (
                   <div className="flex h-full min-h-[260px] flex-col items-center justify-center gap-3 p-6 sm:min-h-[360px]">
@@ -334,7 +359,9 @@ export const DirectCallModal: React.FC<DirectCallModalProps> = ({
                       size="lg"
                     />
                     <p className="text-sm font-medium text-white/80">
-                      {peerName} kamerasını kapattı
+                      {isScreenSharing
+                        ? 'Ekranını paylaşıyorsun'
+                        : `${peerName} kamerasını kapattı`}
                     </p>
                   </div>
                 )}
@@ -346,15 +373,25 @@ export const DirectCallModal: React.FC<DirectCallModalProps> = ({
                   </div>
                 ) : null}
 
-                {isCameraEnabled ? (
-                  <div className="absolute bottom-3 right-3 h-28 w-20 overflow-hidden rounded-2xl border border-white/25 bg-black shadow-xl sm:h-36 sm:w-52">
+                {isCameraEnabled || isScreenSharing ? (
+                  <div className="absolute bottom-3 right-3 h-28 w-24 overflow-hidden rounded-2xl border border-white/25 bg-black shadow-xl sm:h-36 sm:w-52">
                     <video
                       ref={localVideoRef}
                       autoPlay
                       muted
                       playsInline
-                      className={`h-full w-full object-cover ${facingMode === 'user' ? '-scale-x-100' : ''}`}
+                      className={`h-full w-full ${
+                        isScreenSharing
+                          ? 'object-contain bg-black'
+                          : `object-cover ${facingMode === 'user' ? '-scale-x-100' : ''}`
+                      }`}
                     />
+                    {isScreenSharing ? (
+                      <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-md bg-emerald-500/85 px-1.5 py-0.5 text-[10px] font-bold text-white shadow">
+                        <MonitorUp className="h-3 w-3" />
+                        Ekran Paylaşımı
+                      </span>
+                    ) : null}
                   </div>
                 ) : null}
               </div>
@@ -446,7 +483,7 @@ export const DirectCallModal: React.FC<DirectCallModalProps> = ({
                   <span className="hidden sm:inline">{isCameraEnabled ? 'Kamera Açık' : 'Kamera'}</span>
                 </button>
 
-                {isCameraEnabled ? (
+                {isCameraEnabled && !isScreenSharing ? (
                   <button
                     type="button"
                     onClick={onFlipCamera}
@@ -457,6 +494,22 @@ export const DirectCallModal: React.FC<DirectCallModalProps> = ({
                     <SwitchCamera className="h-5 w-5" />
                   </button>
                 ) : null}
+
+                <button
+                  type="button"
+                  onClick={onToggleScreenShare}
+                  aria-label={isScreenSharing ? 'Ekran Paylaşımını Durdur' : 'Ekran Paylaş'}
+                  className={`flex h-12 min-w-[48px] items-center justify-center gap-2 rounded-2xl border px-4 text-sm font-medium transition ${
+                    isScreenSharing
+                      ? 'border-emerald-400/45 bg-emerald-500/25 text-emerald-100 hover:bg-emerald-500/35'
+                      : 'border-white/15 bg-white/8 text-white hover:bg-white/15'
+                  }`}
+                >
+                  <MonitorUp className="h-5 w-5" />
+                  <span className="hidden sm:inline">
+                    {isScreenSharing ? 'Paylaşımı Durdur' : 'Ekran Paylaş'}
+                  </span>
+                </button>
 
                 <div className="relative">
                   <button

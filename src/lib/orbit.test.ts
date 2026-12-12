@@ -4,9 +4,11 @@ import {
   buildServerTagFromName,
   convertEmoticons,
   evaluateBetaInviteCode,
+  extractCaretTriggerToken,
   extractInviteCodeFromInput,
   formatOrbsBalance,
   formatVoiceElapsedDuration,
+  insertTextAtSelection,
   normalizeChannelNameInput,
   normalizeServerTagInput,
   normalizeUsernameInput,
@@ -743,4 +745,119 @@ test('validateServerName accepts clamped 48-char names and rejects >48 chars', (
   assert.equal(validateServerName(exactMax), null);
   assert.notEqual(validateServerName('a'.repeat(49)), null);
 });
+
+test('insertTextAtSelection inserts at start (index 0), mid-caret, or replaces selection accurately', () => {
+  assert.deepEqual(insertTextAtSelection('merhaba', '🔥 ', 0, 0), {
+    nextText: '🔥 merhaba',
+    nextCaret: 3,
+  });
+  assert.deepEqual(insertTextAtSelection('selam dünya', '🚀 ', null, null), {
+    nextText: '🚀 selam dünya',
+    nextCaret: 3,
+  });
+  assert.deepEqual(insertTextAtSelection('Orbit sohbet', ' :orbit:', 5, 5), {
+    nextText: 'Orbit :orbit: sohbet',
+    nextCaret: 13,
+  });
+  assert.deepEqual(insertTextAtSelection('eski metin', 'yeni', 0, 4), {
+    nextText: 'yeni metin',
+    nextCaret: 4,
+  });
+});
+
+test('extractCaretTriggerToken detects @ and : queries strictly up to the caret', () => {
+  assert.deepEqual(extractCaretTriggerToken('@orb', 4, '@'), {
+    query: 'orb',
+    replaceStart: 0,
+    replaceEnd: 4,
+  });
+  assert.deepEqual(extractCaretTriggerToken('Selam :roket sonrası', 12, ':'), {
+    query: 'roket',
+    replaceStart: 6,
+    replaceEnd: 12,
+  });
+  assert.equal(extractCaretTriggerToken('mail@example.com', 16, '@'), null);
+  assert.equal(extractCaretTriggerToken('https://orbit.chat', 18, ':'), null);
+});
+
+test('Default Orbit settings include screenShare quality & audio preferences', () => {
+  const defaults = createDefaultOrbitSettings('uid_screen_test');
+  assert.equal(defaults.voice.screenShareResolution, '1080p');
+  assert.equal(defaults.voice.screenShareFps, 30);
+  assert.equal(defaults.voice.screenShareAudio, true);
+});
+
+test('shareScreen permission respects role defaults and category/channel overrides', () => {
+  const server: OrbitServer = {
+    id: 'srv-screen',
+    name: 'Ekran Test Sunucusu',
+    initials: 'ET',
+    iconColor: 'from-indigo-500 to-cyan-500',
+    template: 'community',
+    ownerUid: 'owner-1',
+    isDiscoverable: false,
+    isVerified: false,
+    boostLevel: 0,
+    memberCount: 2,
+    onlineCount: 1,
+    description: '',
+    inviteCode: 'SCREEN',
+  };
+  const everyoneRole: ServerRoleItem = {
+    id: 'role-everyone',
+    serverId: server.id,
+    name: '@everyone',
+    color: '#94A3B8',
+    position: 0,
+    hoist: false,
+    mentionable: false,
+    isDefault: true,
+    permissions: ['viewChannel', 'connectVoice', 'shareScreen'],
+  };
+  const member: ServerMemberItem = {
+    uid: 'user-2',
+    serverId: server.id,
+    username: 'uye',
+    displayName: 'Üye',
+    avatarId: 'eclipse',
+    role: 'member',
+    roleIds: ['role-everyone'],
+    status: 'online',
+  };
+  const voiceChannel: ServerChannelItem = {
+    id: 'ch-voice-locked',
+    serverId: server.id,
+    name: 'Ses Sahnesi',
+    topic: '',
+    type: 'voice',
+    categoryId: 'cat-1',
+    position: 0,
+    isPrivate: false,
+    createdBy: 'owner-1',
+    permissionOverrides: {
+      'role-everyone': { allow: [], deny: ['shareScreen'] },
+    },
+  };
+  const openChannel: ServerChannelItem = {
+    id: 'ch-voice-open',
+    serverId: server.id,
+    name: 'Genel Ses',
+    topic: '',
+    type: 'voice',
+    categoryId: 'cat-1',
+    position: 1,
+    isPrivate: false,
+    createdBy: 'owner-1',
+  };
+
+  assert.equal(
+    resolveMemberChannelPermissions(server, member, [everyoneRole], openChannel, null).has('shareScreen'),
+    true
+  );
+  assert.equal(
+    resolveMemberChannelPermissions(server, member, [everyoneRole], voiceChannel, null).has('shareScreen'),
+    false
+  );
+});
+
 

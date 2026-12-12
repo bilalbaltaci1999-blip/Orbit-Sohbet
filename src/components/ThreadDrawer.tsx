@@ -6,6 +6,7 @@ import {
   Lock,
   MessageSquareText,
   Send,
+  SmilePlus,
   Unlock,
   Users,
   X,
@@ -20,8 +21,10 @@ import type {
   ThreadMessageItem,
   UserPublicProfile,
 } from '../lib/orbitTypes';
+import { insertTextAtSelection } from '../lib/orbitValidation';
 import { OrbitAvatar } from './OrbitBrand';
 import { OrbitMarkdown } from './OrbitMarkdown';
+import { OrbitMediaPicker } from './OrbitMediaComponents';
 
 function formatAutoArchiveLabel(mins?: number): string {
   if (!mins) return '24 saat';
@@ -42,6 +45,8 @@ export function ThreadDrawer({
   autoArchiveMinutes,
   serverEmojis = [],
   showEmbeds,
+  openLinksInApp = false,
+  linkWarning = false,
   onClose,
   onOpenUserProfile,
   onToast,
@@ -57,6 +62,8 @@ export function ThreadDrawer({
   autoArchiveMinutes?: number;
   serverEmojis?: ServerEmojiItem[];
   showEmbeds: boolean;
+  openLinksInApp?: boolean;
+  linkWarning?: boolean;
   onClose: () => void;
   onOpenUserProfile: (uid: string) => void;
   onToast?: (msg: string) => void;
@@ -64,9 +71,22 @@ export function ThreadDrawer({
   const [replies, setReplies] = useState<ThreadMessageItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [draft, setDraft] = useState('');
+  const [emojiOpen, setEmojiOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [togglingState, setTogglingState] = useState(false);
   const endRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const caretRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+
+  const syncThreadCaret = (el: HTMLInputElement | null) => {
+    if (!el) return;
+    caretRef.current = {
+      start: el.selectionStart ?? el.value.length,
+      end: el.selectionEnd ?? el.value.length,
+    };
+  };
 
   const explicitParticipants = parentMessage.threadParticipantUids || [];
   const participantSet = new Set([
@@ -78,6 +98,11 @@ export function ThreadDrawer({
   const isClosed = Boolean(parentMessage.threadClosed);
   const canModerateThread =
     canManageMessages || parentMessage.authorUid === profile.uid;
+
+  useEffect(() => {
+    setEmojiOpen(false);
+    caretRef.current = { start: 0, end: 0 };
+  }, [parentMessage.id]);
 
   useEffect(() => {
     setLoading(true);
@@ -167,6 +192,8 @@ export function ThreadDrawer({
     if (!clean || !canSendMessages || isClosed || sending) return;
     setSending(true);
     setDraft('');
+    setEmojiOpen(false);
+    caretRef.current = { start: 0, end: 0 };
     try {
       await sendThreadMessage({
         serverId,
@@ -288,6 +315,8 @@ export function ThreadDrawer({
             currentUsername={profile.username}
             serverEmojis={serverEmojis}
             showEmbeds={false}
+            openLinksInApp={openLinksInApp}
+            linkWarning={linkWarning}
           />
         </ScrollArea>
       </div>
@@ -344,6 +373,8 @@ export function ThreadDrawer({
                   currentUsername={profile.username}
                   serverEmojis={serverEmojis}
                   showEmbeds={showEmbeds}
+                  openLinksInApp={openLinksInApp}
+                  linkWarning={linkWarning}
                 />
               </div>
             </div>
@@ -358,26 +389,72 @@ export function ThreadDrawer({
           Bu alt konu arşivlenip kapatıldığı için yeni yanıt gönderilemez.
         </div>
       ) : canSendMessages ? (
-        <form onSubmit={handleSendReply} className="p-3 border-t border-[var(--orb-divider)] shrink-0">
-          <div className="orbit-input rounded-[var(--orb-radius-md)] px-2.5 py-2 flex items-center gap-2">
-            <input
-              type="text"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder="Alt konuya yanıt yaz..."
-              aria-label="Alt konuya yanıt yaz"
-              className="flex-1 bg-transparent text-xs text-[var(--orb-text-primary)] placeholder:text-[var(--orb-text-subtle)] focus:outline-none min-w-0"
-            />
-            <IconButton
-              type="submit"
-              icon={Send}
-              tone="primary"
-              size="sm"
-              disabled={!draft.trim() || sending}
-              label="Alt konuya yanıt gönder"
-            />
-          </div>
-        </form>
+        <div className="p-3 border-t border-[var(--orb-divider)] space-y-2 shrink-0 relative">
+          {emojiOpen && (
+            <div className="flex justify-start">
+              <OrbitMediaPicker
+                mode="emoji"
+                allowGifTab={false}
+                allowStickerTab={false}
+                allowCustomTokens
+                serverEmojis={serverEmojis}
+                onSelectEmoji={(em) => {
+                  const { start, end } = caretRef.current;
+                  const { nextText, nextCaret } = insertTextAtSelection(
+                    draftRef.current,
+                    em,
+                    start,
+                    end
+                  );
+                  setDraft(nextText);
+                  caretRef.current = { start: nextCaret, end: nextCaret };
+                  window.requestAnimationFrame(() => {
+                    const el = inputRef.current;
+                    if (!el) return;
+                    el.focus();
+                    el.setSelectionRange(nextCaret, nextCaret);
+                  });
+                }}
+                onClose={() => setEmojiOpen(false)}
+              />
+            </div>
+          )}
+          <form onSubmit={handleSendReply}>
+            <div className="orbit-input rounded-[var(--orb-radius-md)] px-2.5 py-2 flex items-center gap-1.5">
+              <IconButton
+                icon={SmilePlus}
+                label="Emoji ekle"
+                size="sm"
+                tone={emojiOpen ? 'primary' : 'ghost'}
+                onClick={() => setEmojiOpen((v) => !v)}
+              />
+              <input
+                ref={inputRef}
+                type="text"
+                value={draft}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  syncThreadCaret(e.currentTarget);
+                }}
+                onClick={(e) => syncThreadCaret(e.currentTarget)}
+                onKeyUp={(e) => syncThreadCaret(e.currentTarget)}
+                onSelect={(e) => syncThreadCaret(e.currentTarget)}
+                onFocus={(e) => syncThreadCaret(e.currentTarget)}
+                placeholder="Alt konuya yanıt yaz..."
+                aria-label="Alt konuya yanıt yaz"
+                className="flex-1 bg-transparent text-xs text-[var(--orb-text-primary)] placeholder:text-[var(--orb-text-subtle)] focus:outline-none min-w-0"
+              />
+              <IconButton
+                type="submit"
+                icon={Send}
+                tone="primary"
+                size="sm"
+                disabled={!draft.trim() || sending}
+                label="Alt konuya yanıt gönder"
+              />
+            </div>
+          </form>
+        </div>
       ) : (
         <div className="p-3 border-t border-[var(--orb-divider)] text-[11px] text-[var(--orb-text-muted)] text-center shrink-0">
           Bu kanalda mesaj gönderme iznin yok.
@@ -386,3 +463,4 @@ export function ThreadDrawer({
     </motion.aside>
   );
 }
+

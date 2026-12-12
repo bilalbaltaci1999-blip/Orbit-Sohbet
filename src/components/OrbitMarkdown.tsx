@@ -1,6 +1,6 @@
-import React from 'react';
-import { ExternalLink } from 'lucide-react';
-import { Icon } from '../design-system';
+import React, { useState } from 'react';
+import { Check, Copy, ExternalLink, ShieldAlert } from 'lucide-react';
+import { Button, Icon, Modal } from '../design-system';
 import {
   extractUrlsFromText,
   parseOrbitMarkdown,
@@ -63,7 +63,8 @@ function renderTokens(
   tokens: InlineMarkdownToken[],
   currentUsername: string,
   emojiMap: Map<string, ServerEmojiItem>,
-  onMentionClick?: (handle: string) => void
+  onMentionClick?: (handle: string) => void,
+  onOpenLink?: (url: string) => void
 ) {
   return tokens.map((tok, i) => {
     switch (tok.type) {
@@ -118,7 +119,13 @@ function renderTokens(
             href={tok.url}
             target="_blank"
             rel="noopener noreferrer"
-            onClick={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (onOpenLink) {
+                e.preventDefault();
+                onOpenLink(tok.url);
+              }
+            }}
             className="text-[var(--orb-info-text)] hover:underline break-all"
           >
             {tok.url}
@@ -134,15 +141,22 @@ export function OrbitMarkdown({
   content,
   currentUsername,
   showEmbeds = true,
+  openLinksInApp = false,
+  linkWarning = false,
   serverEmojis = [],
   onMentionClick,
 }: {
   content: string;
   currentUsername: string;
   showEmbeds?: boolean;
+  openLinksInApp?: boolean;
+  linkWarning?: boolean;
   serverEmojis?: ServerEmojiItem[];
   onMentionClick?: (handle: string) => void;
 }) {
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [copiedUrl, setCopiedUrl] = useState(false);
+
   const standaloneSticker = extractStandaloneSticker(content);
   if (standaloneSticker) {
     return (
@@ -158,11 +172,28 @@ export function OrbitMarkdown({
     );
   }
 
+  const shouldInterceptLink = Boolean(openLinksInApp || linkWarning);
+  const handleInterceptLink = shouldInterceptLink
+    ? (url: string) => {
+        setCopiedUrl(false);
+        setPreviewUrl(url);
+      }
+    : undefined;
+
   const blocks = parseOrbitMarkdown(content);
   const urls = showEmbeds ? extractUrlsFromText(content) : [];
   const emojiMap = new Map<string, ServerEmojiItem>();
   for (const em of serverEmojis) {
     emojiMap.set(em.name, em);
+  }
+
+  let previewHost = '';
+  if (previewUrl) {
+    try {
+      previewHost = new URL(previewUrl).hostname;
+    } catch {
+      previewHost = previewUrl;
+    }
   }
 
   return (
@@ -190,13 +221,27 @@ export function OrbitMarkdown({
               key={idx}
               className="pl-3 border-l-2 border-[var(--orb-border-strong)] text-[var(--orb-text-muted)] italic"
             >
-              {renderTokens(block.tokens, currentUsername, emojiMap, onMentionClick)}
+              {renderTokens(
+                block.tokens,
+                currentUsername,
+                emojiMap,
+                onMentionClick,
+                handleInterceptLink
+              )}
             </div>
           );
         }
 
         return (
-          <p key={idx}>{renderTokens(block.tokens, currentUsername, emojiMap, onMentionClick)}</p>
+          <p key={idx}>
+            {renderTokens(
+              block.tokens,
+              currentUsername,
+              emojiMap,
+              onMentionClick,
+              handleInterceptLink
+            )}
+          </p>
         );
       })}
 
@@ -215,7 +260,13 @@ export function OrbitMarkdown({
                 href={url}
                 target="_blank"
                 rel="noopener noreferrer"
-                onClick={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (handleInterceptLink) {
+                    e.preventDefault();
+                    handleInterceptLink(url);
+                  }
+                }}
                 className="block max-w-sm rounded-[var(--orb-radius-lg)] orbit-surface hover:border-[var(--orb-accent)] px-3 py-2.5 transition-colors"
               >
                 <div className="flex items-center justify-between gap-2">
@@ -230,6 +281,63 @@ export function OrbitMarkdown({
           })}
         </div>
       )}
+
+      <Modal
+        open={Boolean(previewUrl)}
+        onClose={() => setPreviewUrl(null)}
+        title="Harici Bağlantı Önizlemesi"
+        description={previewHost || 'Dış web bağlantısı'}
+        size="sm"
+      >
+        {previewUrl && (
+          <div className="space-y-4">
+            {linkWarning && (
+              <div className="rounded-[var(--orb-radius-md)] border border-[var(--orb-warning)] bg-[var(--orb-warning-soft)] p-3 flex items-start gap-2.5 text-xs text-[var(--orb-warning-text)]">
+                <Icon icon={ShieldAlert} size="sm" tone="warning" className="shrink-0 mt-0.5" />
+                <span>
+                  Orbit dışındaki bir web adresini açmak üzeresin. Yalnızca güvendiğin kaynaklara
+                  devam et.
+                </span>
+              </div>
+            )}
+
+            <div className="rounded-[var(--orb-radius-lg)] border border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)] p-3 space-y-1.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--orb-info-text)]">
+                {previewHost}
+              </p>
+              <p className="text-xs font-mono text-[var(--orb-text-primary)] break-all select-all">
+                {previewUrl}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                leftIcon={copiedUrl ? Check : Copy}
+                onClick={() => {
+                  void navigator.clipboard?.writeText(previewUrl);
+                  setCopiedUrl(true);
+                }}
+              >
+                {copiedUrl ? 'Kopyalandı' : 'Bağlantıyı Kopyala'}
+              </Button>
+              <a
+                href={previewUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setPreviewUrl(null)}
+                className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-[var(--orb-radius-md)] bg-[var(--orb-accent)] text-[var(--orb-text-on-accent)] text-xs font-semibold hover:opacity-90 transition-opacity"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Tarayıcıda Aç</span>
+              </a>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }
+

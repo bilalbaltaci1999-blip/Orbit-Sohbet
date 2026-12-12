@@ -896,4 +896,47 @@ export function buildServerTagFromName(serverName: string, fallback = 'ORBIT'): 
   return normalizedFallback || 'ORBIT';
 }
 
+export function insertTextAtSelection(
+  text: string,
+  snippet: string,
+  selectionStart?: number | null,
+  selectionEnd?: number | null
+): { nextText: string; nextCaret: number } {
+  const len = text.length;
+  const rawStart = typeof selectionStart === 'number' && !Number.isNaN(selectionStart) ? selectionStart : 0;
+  const rawEnd = typeof selectionEnd === 'number' && !Number.isNaN(selectionEnd) ? selectionEnd : rawStart;
+  const start = Math.max(0, Math.min(len, rawStart));
+  const end = Math.max(start, Math.min(len, rawEnd));
+  const nextText = `${text.slice(0, start)}${snippet}${text.slice(end)}`;
+  return {
+    nextText,
+    nextCaret: start + snippet.length,
+  };
+}
+
+export function extractCaretTriggerToken(
+  text: string,
+  caretPos: number | null | undefined,
+  trigger: '@' | ':'
+): { query: string; replaceStart: number; replaceEnd: number } | null {
+  const clampedCaret =
+    typeof caretPos === 'number' && !Number.isNaN(caretPos)
+      ? Math.max(0, Math.min(text.length, caretPos))
+      : text.length;
+  const beforeCaret = text.slice(0, clampedCaret);
+  const pattern =
+    trigger === '@'
+      ? /(?:^|\s)@([a-zA-Z0-9_çğıöşüÇĞİÖŞÜ.-]{0,24})$/
+      : /(?:^|\s):([a-zA-Z0-9_]{1,24})$/;
+  const match = beforeCaret.match(pattern);
+  if (!match) return null;
+  const query = match[1] || '';
+  const tokenLength = 1 + query.length;
+  return {
+    query,
+    replaceStart: clampedCaret - tokenLength,
+    replaceEnd: clampedCaret,
+  };
+}
+
 

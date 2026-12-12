@@ -1512,6 +1512,30 @@ export async function ensureOrbitStarterHubs(profile: UserPublicProfile): Promis
             hasUpgrades = true;
           }
 
+          for (const rDoc of roleSnap.docs) {
+            if (rDoc.id !== 'role-everyone' && rDoc.id !== 'role-founder' && rDoc.id !== 'role-mod') {
+              continue;
+            }
+            const rData = rDoc.data() as {
+              permissions?: string[];
+              createdAt?: { toMillis?: () => number };
+              updatedAt?: { toMillis?: () => number };
+            };
+            const perms = Array.isArray(rData.permissions) ? rData.permissions : [];
+            const isUntouchedSeededRole =
+              !rData.updatedAt ||
+              (typeof rData.createdAt?.toMillis === 'function' &&
+                typeof rData.updatedAt?.toMillis === 'function' &&
+                Math.abs(rData.createdAt.toMillis() - rData.updatedAt.toMillis()) < 1000);
+            if (isUntouchedSeededRole && !perms.includes('shareScreen')) {
+              upgradeBatch.update(doc(db, 'servers', officialServerId, 'roles', rDoc.id), {
+                permissions: Array.from(new Set([...perms, 'shareScreen'])),
+                updatedAt: now,
+              });
+              hasUpgrades = true;
+            }
+          }
+
           if (!rulesMsgSnap.exists()) {
             upgradeBatch.set(
               doc(db, 'servers', officialServerId, 'channels', 'ch-kurallar', 'messages', 'msg-bot-rules'),

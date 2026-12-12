@@ -29,6 +29,7 @@ import {
   LayoutGrid,
   Link2,
   Loader2,
+  Maximize2,
   Megaphone,
   Menu,
   MessagesSquare,
@@ -36,6 +37,7 @@ import {
   MessageSquareText,
   Mic,
   MicOff,
+  Minimize2,
   MonitorUp,
   Pencil,
   PhoneCall,
@@ -57,6 +59,7 @@ import {
   Video,
   VideoOff,
   Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -121,11 +124,14 @@ import {
   type UserPublicProfile,
 } from '../lib/orbitTypes';
 import { getHighestMemberRole } from '../lib/orbitPermissions';
+import { ORBIT_STICKERS } from '../lib/orbitStickers';
 import {
   convertEmoticons,
+  extractCaretTriggerToken,
   formatAudioDuration,
   formatVoiceElapsedDuration,
   getRemainingSlowmodeSeconds,
+  insertTextAtSelection,
   toggleMessageReaction,
   validateAttachmentPayload,
   validateReminderNote,
@@ -185,35 +191,86 @@ function RemoteVideoTile({
   label,
   badge,
   muted = false,
+  allowAudioToggle = false,
+  onExpand,
 }: {
   stream: MediaStream;
   label: string;
   badge: string;
   muted?: boolean;
+  allowAudioToggle?: boolean;
+  onExpand?: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [tileMuted, setTileMuted] = useState(muted);
+
+  useEffect(() => {
+    setTileMuted(muted);
+  }, [muted]);
+
   useEffect(() => {
     const el = videoRef.current;
     if (el) {
       el.srcObject = stream;
+      el.muted = tileMuted || muted;
       void el.play().catch(() => undefined);
     }
-  }, [stream]);
+  }, [stream, tileMuted, muted]);
+
   return (
-    <div className="orbit-surface rounded-[var(--orb-radius-lg)] overflow-hidden border border-[var(--orb-border-subtle)] bg-black/80">
-      <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/10 bg-black/50">
-        <span className="text-xs font-semibold text-white truncate">{label}</span>
-        <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-200 border border-indigo-400/25">
-          {badge}
-        </span>
+    <div className="orbit-surface rounded-[var(--orb-radius-lg)] overflow-hidden border border-[var(--orb-border-subtle)] bg-black/80 group">
+      <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-white/10 bg-black/60">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-xs font-semibold text-white truncate">{label}</span>
+          <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-200 border border-indigo-400/25 shrink-0">
+            {badge}
+          </span>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          {allowAudioToggle && stream.getAudioTracks().length > 0 && (
+            <button
+              type="button"
+              onClick={() => setTileMuted((v) => !v)}
+              title={tileMuted ? 'Yayın sesini aç' : 'Yayın sesini kapat'}
+              aria-label={tileMuted ? 'Yayın sesini aç' : 'Yayın sesini kapat'}
+              className="p-1 rounded text-white/80 hover:text-white hover:bg-white/10 cursor-pointer"
+            >
+              <Icon icon={tileMuted ? VolumeX : Volume2} size="xs" />
+            </button>
+          )}
+          {onExpand && (
+            <button
+              type="button"
+              onClick={onExpand}
+              title="Tam ekranda izle"
+              aria-label="Tam ekranda izle"
+              className="p-1 rounded text-white/80 hover:text-white hover:bg-white/10 cursor-pointer"
+            >
+              <Icon icon={Maximize2} size="xs" />
+            </button>
+          )}
+        </div>
       </div>
-      <video
-        ref={videoRef}
-        autoPlay
-        playsInline
-        muted={muted}
-        className="w-full max-h-60 object-contain bg-black"
-      />
+      <div
+        role={onExpand ? 'button' : undefined}
+        tabIndex={onExpand ? 0 : undefined}
+        onClick={() => onExpand?.()}
+        onKeyDown={(e) => {
+          if (onExpand && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            onExpand();
+          }
+        }}
+        className={onExpand ? 'cursor-pointer relative' : 'relative'}
+      >
+        <video
+          ref={videoRef}
+          autoPlay
+          playsInline
+          muted={tileMuted || muted}
+          className="w-full max-h-60 object-contain bg-black"
+        />
+      </div>
     </div>
   );
 }
@@ -247,6 +304,10 @@ function MessageRow({
   serverEmojis = [],
   showReactions,
   showEmbeds,
+  openLinksInApp,
+  linkWarning,
+  dataSaverMode,
+  showImageDescriptions,
   doubleTapEnabled,
   doubleTapEmoji,
   onRevealSpoiler,
@@ -292,6 +353,10 @@ function MessageRow({
   serverEmojis?: ServerEmojiItem[];
   showReactions: boolean;
   showEmbeds: boolean;
+  openLinksInApp: boolean;
+  linkWarning: boolean;
+  dataSaverMode: boolean;
+  showImageDescriptions: boolean;
   doubleTapEnabled: boolean;
   doubleTapEmoji: string;
   onRevealSpoiler: () => void;
@@ -309,6 +374,7 @@ function MessageRow({
   onDelete: () => void;
   onLongPress: () => void;
 }) {
+  const [loadSaverGif, setLoadSaverGif] = useState(false);
   const channelMsg = !isDm ? (msg as ChannelMessageItem) : null;
   const isOrbitSystemOrBot =
     msg.authorUid === 'orbit-bot' ||
@@ -729,6 +795,8 @@ function MessageRow({
                   currentUsername={viewerUsername}
                   serverEmojis={serverEmojis}
                   showEmbeds={showEmbeds}
+                  openLinksInApp={openLinksInApp}
+                  linkWarning={linkWarning}
                   onMentionClick={onMentionClick}
                 />
                 {msg.editedAt && (
@@ -741,7 +809,7 @@ function MessageRow({
               <button
                 type="button"
                 onClick={() => onOpenImageLightbox(msg.attachmentUrl!, msg.attachmentName)}
-                className="block rounded-[var(--orb-radius-lg)] overflow-hidden border border-[var(--orb-border-subtle)] hover:border-[var(--orb-accent)] transition-colors cursor-pointer bg-[var(--orb-bg-primary)]"
+                className="block text-left rounded-[var(--orb-radius-lg)] overflow-hidden border border-[var(--orb-border-subtle)] hover:border-[var(--orb-accent)] transition-colors cursor-pointer bg-[var(--orb-bg-primary)] max-w-[320px]"
               >
                 <img
                   src={msg.attachmentUrl}
@@ -749,19 +817,35 @@ function MessageRow({
                   referrerPolicy="no-referrer"
                   className="max-w-[320px] max-h-[260px] object-cover"
                 />
+                {showImageDescriptions && msg.attachmentName && (
+                  <span className="block px-2.5 py-1 text-[11px] text-[var(--orb-text-muted)] bg-[var(--orb-bg-dock)] border-t border-[var(--orb-border-subtle)] truncate">
+                    {msg.attachmentName}
+                  </span>
+                )}
               </button>
             )}
 
             {msg.attachmentUrl && msg.attachmentType === 'gif' && (
-              <OrbitAnimatedGif
-                url={msg.attachmentUrl}
-                name={msg.attachmentName}
-                onClick={
-                  msg.attachmentUrl.startsWith('gif://')
-                    ? undefined
-                    : () => onOpenImageLightbox(msg.attachmentUrl!, msg.attachmentName || 'Paylaşılan GIF')
-                }
-              />
+              dataSaverMode && !msg.attachmentUrl.startsWith('gif://') && !loadSaverGif ? (
+                <button
+                  type="button"
+                  onClick={() => setLoadSaverGif(true)}
+                  className="px-3 py-2 rounded-[var(--orb-radius-md)] orbit-surface hover:border-[var(--orb-accent)] text-xs text-[var(--orb-text-muted)] inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <Icon icon={Film} size="xs" tone="accent" />
+                  <span>Veri Tasarrufu Açık · GIF&apos;i Yükle ({msg.attachmentName || 'GIF'})</span>
+                </button>
+              ) : (
+                <OrbitAnimatedGif
+                  url={msg.attachmentUrl}
+                  name={msg.attachmentName}
+                  onClick={
+                    msg.attachmentUrl.startsWith('gif://')
+                      ? undefined
+                      : () => onOpenImageLightbox(msg.attachmentUrl!, msg.attachmentName || 'Paylaşılan GIF')
+                  }
+                />
+              )
             )}
 
             {msg.attachmentUrl && msg.attachmentType === 'voice' && (
@@ -793,7 +877,9 @@ function MessageRow({
 
         {showReactions && msg.reactions && Object.keys(msg.reactions).length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 pt-1">
-            {Object.entries(msg.reactions).map(([emoji, count]) => {
+            {Object.entries(msg.reactions)
+              .sort(([aKey, aCnt], [bKey, bCnt]) => (bCnt - aCnt) || aKey.localeCompare(bKey))
+              .map(([emoji, count]) => {
               const reactedByViewer = Boolean(msg.reactionUsers?.[emoji]?.includes(viewerUid));
               const customName =
                 emoji.startsWith(':') && emoji.endsWith(':') ? emoji.slice(1, -1) : null;
@@ -864,6 +950,7 @@ export function ChannelStage({
   canSendMessages = true,
   canManageMessages = false,
   canConnectVoice = true,
+  canShareScreen = true,
   canMentionEveryone = false,
   canAttachFiles = true,
   canEmbedLinks = true,
@@ -929,6 +1016,7 @@ export function ChannelStage({
   canSendMessages?: boolean;
   canManageMessages?: boolean;
   canConnectVoice?: boolean;
+  canShareScreen?: boolean;
   canMentionEveryone?: boolean;
   canAttachFiles?: boolean;
   canEmbedLinks?: boolean;
@@ -1034,13 +1122,35 @@ export function ChannelStage({
   const [editingDoubleTapEmoji, setEditingDoubleTapEmoji] = useState(false);
   const [scrollMetrics, setScrollMetrics] = useState({ scrollTop: 0, viewportHeight: 640 });
   const [showJumpToBottom, setShowJumpToBottom] = useState(false);
+  const [composerCaretPos, setComposerCaretPos] = useState(0);
+  const [expandedStream, setExpandedStream] = useState<{
+    stream: MediaStream;
+    label: string;
+    badge: string;
+    isLocalScreen?: boolean;
+    mirror?: boolean;
+    muted?: boolean;
+  } | null>(null);
+  const [revealedPreviewStreams, setRevealedPreviewStreams] = useState<Record<string, boolean>>({});
   const feedRef = useRef<HTMLDivElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const composerInputRef = useRef<HTMLInputElement | null>(null);
+  const composerSelectionRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
+  const composerTextRef = useRef(composerText);
+  composerTextRef.current = composerText;
+  const expandedVideoRef = useRef<HTMLVideoElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const screenVideoRef = useRef<HTMLVideoElement | null>(null);
   const cameraVideoRef = useRef<HTMLVideoElement | null>(null);
   const voiceRecorder = useVoiceMessageRecorder();
+
+  const syncComposerCaret = (el: HTMLInputElement | null) => {
+    if (!el) return;
+    const start = el.selectionStart ?? el.value.length;
+    const end = el.selectionEnd ?? el.value.length;
+    composerSelectionRef.current = { start, end };
+    setComposerCaretPos(start);
+  };
 
   const screenStream = voiceScreenStream;
   const screenShareError = voiceScreenShareError;
@@ -1056,7 +1166,10 @@ export function ChannelStage({
   const effectiveCanAttach = Boolean(dmThread || canAttachFiles);
   const effectiveCanReact = Boolean(dmThread || canAddReactions);
   const effectiveCanThread = Boolean(!dmThread && canCreateThreads);
-  const effectiveShowEmbeds = settings.chat.showEmbeds && Boolean(dmThread || canEmbedLinks);
+  const effectiveShowEmbeds =
+    !settings.chat.dataSaverMode &&
+    settings.chat.showEmbeds &&
+    Boolean(dmThread || canEmbedLinks);
   const slowmodeSeconds = !dmThread && channel?.slowmodeSeconds ? channel.slowmodeSeconds : 0;
   const lastSentInCurrentChannel = channel ? lastSentByChannel[channel.id] : undefined;
   const remainingSlowmodeSec = !dmThread && channel
@@ -1225,6 +1338,11 @@ export function ChannelStage({
     setEditingDraft('');
     setActiveThreadMessageId(null);
     setShowJumpToBottom(false);
+    setExpandedStream(null);
+    setRevealedPreviewStreams({});
+    composerSelectionRef.current = { start: 0, end: 0 };
+    setComposerCaretPos(0);
+    setScrollMetrics({ scrollTop: 0, viewportHeight: feedRef.current?.clientHeight || 640 });
     setComposerText(draftKey ? loadDraft(draftKey) : '');
   }, [channel?.id, dmThread?.id, draftKey]);
 
@@ -1232,15 +1350,35 @@ export function ChannelStage({
     const videoEl = screenVideoRef.current;
     if (videoEl) {
       videoEl.srcObject = screenStream;
+      if (screenStream) void videoEl.play().catch(() => undefined);
     }
-  }, [screenStream, settings.voice.hideStreamPreviews]);
+  }, [screenStream, settings.voice.hideStreamPreviews, revealedPreviewStreams]);
 
   useEffect(() => {
     const camEl = cameraVideoRef.current;
     if (camEl) {
       camEl.srcObject = voiceCameraStream;
+      if (voiceCameraStream) void camEl.play().catch(() => undefined);
     }
-  }, [voiceCameraStream, settings.voice.hideStreamPreviews]);
+  }, [voiceCameraStream, settings.voice.hideStreamPreviews, revealedPreviewStreams]);
+
+  useEffect(() => {
+    const el = expandedVideoRef.current;
+    if (el && expandedStream) {
+      el.srcObject = expandedStream.stream;
+      el.muted = Boolean(expandedStream.muted ?? voiceDeafened);
+      void el.play().catch(() => undefined);
+    }
+  }, [expandedStream, voiceDeafened]);
+
+  useEffect(() => {
+    if (!expandedStream) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExpandedStream(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [expandedStream]);
 
   useEffect(() => {
     if (voiceRecorder.error) {
@@ -1751,83 +1889,99 @@ export function ChannelStage({
                         : typeof m.voiceJoinedAtMs === 'number' && m.voiceJoinedAtMs > 0
                           ? m.voiceJoinedAtMs
                           : null;
-                    return (
-                      <button
-                        key={m.uid}
-                        type="button"
-                        onClick={() => onOpenUserProfile(m.uid)}
-                        className={`orbit-surface rounded-[var(--orb-radius-lg)] p-4 flex flex-col items-center gap-2.5 transition-colors hover:bg-[var(--orb-bg-hover)] cursor-pointer ${
-                          participantSpeaking ? 'ring-2 ring-[var(--orb-success)]' : ''
-                        }`}
-                      >
-                        <div className="relative flex items-center justify-center">
-                          {participantSpeaking && !settings.accessibility.reducedMotion && (
-                            <motion.span
-                              aria-hidden="true"
-                              initial={{ scale: 1, opacity: 0.7 }}
-                              animate={{ scale: [1, 1.24, 1], opacity: [0.65, 0, 0.65] }}
-                              transition={{ duration: 1.2, repeat: Infinity, ease: 'easeOut' }}
-                              className="absolute inset-0 rounded-full border-2 border-[var(--orb-success)] pointer-events-none"
-                            />
-                          )}
-                          <OrbitAvatar
-                            avatarId={m.avatarId}
-                            customUrl={
-                              m.serverAvatarUrl ||
-                              m.customAvatarUrl ||
-                              (m.uid === profile.uid ? profile.customAvatarUrl : undefined)
-                            }
-                            displayName={m.displayName}
-                            size="lg"
-                            frame={m.avatarFrame}
-                          />
-                          {(() => {
-                            const participantStatus: OrbitPresenceStatus =
-                              m.uid === profile.uid ? profile.status : m.status || 'online';
-                            return (
-                              <span
-                                title={ORBIT_STATUS_META[participantStatus].label}
-                                className={`absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full border-2 border-[var(--orb-bg-surface)] ${
-                                  ORBIT_STATUS_META[participantStatus].dotClass
-                                }`}
+                      const isSharingScreen =
+                        m.uid === profile.uid
+                          ? Boolean(screenStream)
+                          : Boolean(voiceRemotePeers[m.uid]?.screenEnabled);
+                      return (
+                        <button
+                          key={m.uid}
+                          type="button"
+                          onClick={() => onOpenUserProfile(m.uid)}
+                          className={`orbit-surface rounded-[var(--orb-radius-lg)] p-4 flex flex-col items-center gap-2.5 transition-colors hover:bg-[var(--orb-bg-hover)] cursor-pointer ${
+                            participantSpeaking
+                              ? 'ring-2 ring-[var(--orb-success)]'
+                              : isSharingScreen
+                                ? 'ring-1 ring-[var(--orb-accent)]'
+                                : ''
+                          }`}
+                        >
+                          <div className="relative flex items-center justify-center">
+                            {participantSpeaking && !settings.accessibility.reducedMotion && (
+                              <motion.span
+                                aria-hidden="true"
+                                initial={{ scale: 1, opacity: 0.7 }}
+                                animate={{ scale: [1, 1.24, 1], opacity: [0.65, 0, 0.65] }}
+                                transition={{ duration: 1.2, repeat: Infinity, ease: 'easeOut' }}
+                                className="absolute inset-0 rounded-full border-2 border-[var(--orb-success)] pointer-events-none"
                               />
-                            );
-                          })()}
-                        </div>
-                        <div className="text-center min-w-0 w-full">
-                          <p className="text-xs font-semibold text-[var(--orb-text-primary)] truncate">
-                            {m.displayName}
-                          </p>
-                          <p className="text-[10px] text-[var(--orb-text-muted)] inline-flex items-center justify-center gap-1">
-                            {m.voiceDeafened ? (
-                              <>
-                                <Icon icon={HeadphoneOff} size="xs" tone="danger" />
-                                <span>Sağır</span>
-                              </>
-                            ) : m.voiceMuted ? (
-                              <>
-                                <Icon icon={MicOff} size="xs" tone="danger" />
-                                <span>Susturuldu</span>
-                              </>
-                            ) : participantSpeaking ? (
-                              <span className="text-[var(--orb-success-text)] font-semibold">
-                                Konuşuyor
-                              </span>
-                            ) : (
-                              'Konuşmaya Açık'
                             )}
-                          </p>
-                          {participantStartedAtMs && (
-                            <p className="mt-1 inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-[var(--orb-radius-sm)] bg-[var(--orb-success-soft)] text-[10px] font-semibold text-[var(--orb-success-text)]">
-                              <Icon icon={Clock} size="xs" tone="success" className="w-2.5 h-2.5" />
-                              <VoiceElapsedClock startedAtMs={participantStartedAtMs} />
+                            <OrbitAvatar
+                              avatarId={m.avatarId}
+                              customUrl={
+                                m.serverAvatarUrl ||
+                                m.customAvatarUrl ||
+                                (m.uid === profile.uid ? profile.customAvatarUrl : undefined)
+                              }
+                              displayName={m.displayName}
+                              size="lg"
+                              frame={m.avatarFrame}
+                            />
+                            {(() => {
+                              const participantStatus: OrbitPresenceStatus =
+                                m.uid === profile.uid ? profile.status : m.status || 'online';
+                              return (
+                                <span
+                                  title={ORBIT_STATUS_META[participantStatus].label}
+                                  className={`absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full border-2 border-[var(--orb-bg-surface)] ${
+                                    ORBIT_STATUS_META[participantStatus].dotClass
+                                  }`}
+                                />
+                              );
+                            })()}
+                          </div>
+                          <div className="text-center min-w-0 w-full">
+                            <p className="text-xs font-semibold text-[var(--orb-text-primary)] truncate">
+                              {m.displayName}
                             </p>
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })
-                )}
+                            <p className="text-[10px] text-[var(--orb-text-muted)] inline-flex items-center justify-center gap-1">
+                              {m.voiceDeafened ? (
+                                <>
+                                  <Icon icon={HeadphoneOff} size="xs" tone="danger" />
+                                  <span>Sağır</span>
+                                </>
+                              ) : m.voiceMuted ? (
+                                <>
+                                  <Icon icon={MicOff} size="xs" tone="danger" />
+                                  <span>Susturuldu</span>
+                                </>
+                              ) : participantSpeaking ? (
+                                <span className="text-[var(--orb-success-text)] font-semibold">
+                                  Konuşuyor
+                                </span>
+                              ) : (
+                                'Konuşmaya Açık'
+                              )}
+                            </p>
+                            <div className="mt-1 flex flex-wrap items-center justify-center gap-1">
+                              {isSharingScreen && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--orb-radius-sm)] bg-[var(--orb-accent-soft)] text-[10px] font-bold text-[var(--orb-accent-text)]">
+                                  <Icon icon={MonitorUp} size="xs" tone="accent" className="w-2.5 h-2.5" />
+                                  <span>Ekran Paylaşıyor</span>
+                                </span>
+                              )}
+                              {participantStartedAtMs && (
+                                <span className="inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-[var(--orb-radius-sm)] bg-[var(--orb-success-soft)] text-[10px] font-semibold text-[var(--orb-success-text)]">
+                                  <Icon icon={Clock} size="xs" tone="success" className="w-2.5 h-2.5" />
+                                  <VoiceElapsedClock startedAtMs={participantStartedAtMs} />
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })
+                  )}
               </div>
 
               {isInThisVoice && (
@@ -1942,9 +2096,14 @@ export function ChannelStage({
                       variant={screenStream ? 'primary' : 'secondary'}
                       size="sm"
                       leftIcon={MonitorUp}
+                      disabled={!screenStream && !canShareScreen}
                       onClick={() => handleToggleScreenShare()}
                     >
-                      {screenStream ? 'Paylaşımı Durdur' : 'Ekran Paylaş'}
+                      {screenStream
+                        ? 'Paylaşımı Durdur'
+                        : !canShareScreen
+                          ? 'Ekran İzni Yok'
+                          : 'Ekran Paylaş'}
                     </Button>
                   </div>
 
@@ -1964,18 +2123,48 @@ export function ChannelStage({
                           <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
                           <span>Senin Kameran Açık</span>
                         </span>
-                        <Button
-                          variant="danger"
-                          size="sm"
-                          onClick={() => onStopVoiceCamera?.()}
-                        >
-                          Kamerayı Kapat
-                        </Button>
+                        <div className="flex items-center gap-1.5">
+                          {(!settings.voice.hideStreamPreviews || revealedPreviewStreams['local-cam']) && (
+                            <IconButton
+                              icon={Maximize2}
+                              label="Kamerayı büyüt"
+                              size="sm"
+                              onClick={() =>
+                                setExpandedStream({
+                                  stream: voiceCameraStream,
+                                  label: `${profile.displayName} (Kameran)`,
+                                  badge: 'Kamera',
+                                  mirror: true,
+                                  muted: true,
+                                })
+                              }
+                            />
+                          )}
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            onClick={() => onStopVoiceCamera?.()}
+                          >
+                            Kamerayı Kapat
+                          </Button>
+                        </div>
                       </div>
-                      {settings.voice.hideStreamPreviews ? (
-                        <p className="text-[11px] text-[var(--orb-text-muted)] text-center py-2">
-                          Yayın önizlemesi Ses ve Görüntü ayarların gereği gizlendi.
-                        </p>
+                      {settings.voice.hideStreamPreviews && !revealedPreviewStreams['local-cam'] ? (
+                        <div className="text-center py-2 space-y-2">
+                          <p className="text-[11px] text-[var(--orb-text-muted)]">
+                            Yayın önizlemesi Ses ve Görüntü ayarların gereği gizlendi.
+                          </p>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            leftIcon={Eye}
+                            onClick={() =>
+                              setRevealedPreviewStreams((prev) => ({ ...prev, 'local-cam': true }))
+                            }
+                          >
+                            Önizlemeyi Göster
+                          </Button>
+                        </div>
                       ) : (
                         <video
                           ref={cameraVideoRef}
@@ -1991,64 +2180,145 @@ export function ChannelStage({
                   {screenStream && (
                     <div className="orbit-surface rounded-[var(--orb-radius-lg)] p-3 space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-[var(--orb-accent-text)] inline-flex items-center gap-1.5">
-                          <span className="w-2 h-2 rounded-full bg-[var(--orb-danger)] animate-pulse" />
-                          <span>
+                        <span className="text-xs font-semibold text-[var(--orb-accent-text)] inline-flex items-center gap-1.5 min-w-0">
+                          <span className="w-2 h-2 rounded-full bg-[var(--orb-danger)] animate-pulse shrink-0" />
+                          <span className="truncate">
                             Canlı Ekran Paylaşımı:{' '}
                             {screenStream.getVideoTracks()[0]?.label || 'Ekran Akışı'}
                           </span>
                         </span>
-                        <Button
-                          variant="danger"
-                          size="sm"
-                          onClick={stopScreenShare}
-                        >
-                          Durdur
-                        </Button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {(!settings.voice.hideStreamPreviews || revealedPreviewStreams['local-screen']) && (
+                            <IconButton
+                              icon={Maximize2}
+                              label="Ekran paylaşımını büyüt"
+                              size="sm"
+                              onClick={() =>
+                                setExpandedStream({
+                                  stream: screenStream,
+                                  label: screenStream.getVideoTracks()[0]?.label || 'Senin Ekranın',
+                                  badge: 'Senin Ekranın',
+                                  isLocalScreen: true,
+                                  muted: true,
+                                })
+                              }
+                            />
+                          )}
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            onClick={stopScreenShare}
+                          >
+                            Durdur
+                          </Button>
+                        </div>
                       </div>
-                      {settings.voice.hideStreamPreviews ? (
-                        <p className="text-[11px] text-[var(--orb-text-muted)] text-center py-2">
-                          Yayın önizlemesi Ses ve Görüntü ayarların gereği gizlendi.
-                        </p>
+                      {settings.voice.hideStreamPreviews && !revealedPreviewStreams['local-screen'] ? (
+                        <div className="text-center py-2 space-y-2">
+                          <p className="text-[11px] text-[var(--orb-text-muted)]">
+                            Yayın önizlemesi Ses ve Görüntü ayarların gereği gizlendi.
+                          </p>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            leftIcon={Eye}
+                            onClick={() =>
+                              setRevealedPreviewStreams((prev) => ({
+                                ...prev,
+                                'local-screen': true,
+                              }))
+                            }
+                          >
+                            Önizlemeyi Göster
+                          </Button>
+                        </div>
                       ) : (
                         <video
                           ref={screenVideoRef}
                           autoPlay
                           playsInline
                           muted
-                          className="w-full max-h-64 rounded-[var(--orb-radius-md)] bg-black object-contain border border-[var(--orb-border-subtle)]"
+                          onClick={() =>
+                            setExpandedStream({
+                              stream: screenStream,
+                              label: screenStream.getVideoTracks()[0]?.label || 'Senin Ekranın',
+                              badge: 'Senin Ekranın',
+                              isLocalScreen: true,
+                              muted: true,
+                            })
+                          }
+                          className="w-full max-h-64 rounded-[var(--orb-radius-md)] bg-black object-contain border border-[var(--orb-border-subtle)] cursor-pointer"
                         />
                       )}
                     </div>
                   )}
 
                   {/* Remote Voice Participants Camera / Screen Share Streams */}
-                  {!settings.voice.hideStreamPreviews &&
-                    Object.values(voiceRemotePeers).some(
-                      (rp) => rp.videoStream && (rp.videoEnabled || rp.screenEnabled)
-                    ) && (
-                      <div className="space-y-2.5">
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
-                          Canlı Katılımcı Yayınları
-                        </p>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          {Object.values(voiceRemotePeers)
-                            .filter((rp) => rp.videoStream && (rp.videoEnabled || rp.screenEnabled))
-                            .map((rp) => {
-                              const peerMember = voiceMembers.find((m) => m.uid === rp.uid);
+                  {Object.values(voiceRemotePeers).some(
+                    (rp) => rp.videoStream && (rp.videoEnabled || rp.screenEnabled)
+                  ) && (
+                    <div className="space-y-2.5">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
+                        Canlı Katılımcı Yayınları
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {Object.values(voiceRemotePeers)
+                          .filter((rp) => rp.videoStream && (rp.videoEnabled || rp.screenEnabled))
+                          .map((rp) => {
+                            const peerMember = voiceMembers.find((m) => m.uid === rp.uid);
+                            const peerLabel = peerMember?.displayName || 'Üye';
+                            const badgeLabel = rp.screenEnabled ? 'Ekran Paylaşımı' : 'Kamera';
+                            const isHidden =
+                              settings.voice.hideStreamPreviews && !revealedPreviewStreams[rp.uid];
+                            if (isHidden) {
                               return (
-                                <RemoteVideoTile
+                                <div
                                   key={rp.uid}
-                                  stream={rp.videoStream!}
-                                  label={peerMember?.displayName || 'Üye'}
-                                  badge={rp.screenEnabled ? 'Ekran Paylaşımı' : 'Kamera'}
-                                  muted
-                                />
+                                  className="orbit-surface rounded-[var(--orb-radius-lg)] p-4 flex flex-col items-center justify-center gap-2 text-center border border-[var(--orb-border-subtle)]"
+                                >
+                                  <p className="text-xs font-semibold text-[var(--orb-text-primary)]">
+                                    {peerLabel} · {badgeLabel}
+                                  </p>
+                                  <p className="text-[11px] text-[var(--orb-text-muted)]">
+                                    Yayın önizlemesi gizlendi.
+                                  </p>
+                                  <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    leftIcon={Eye}
+                                    onClick={() =>
+                                      setRevealedPreviewStreams((prev) => ({
+                                        ...prev,
+                                        [rp.uid]: true,
+                                      }))
+                                    }
+                                  >
+                                    Önizlemeyi Göster
+                                  </Button>
+                                </div>
                               );
-                            })}
-                        </div>
+                            }
+                            return (
+                              <RemoteVideoTile
+                                key={rp.uid}
+                                stream={rp.videoStream!}
+                                label={peerLabel}
+                                badge={badgeLabel}
+                                muted
+                                onExpand={() =>
+                                  setExpandedStream({
+                                    stream: rp.videoStream!,
+                                    label: peerLabel,
+                                    badge: badgeLabel,
+                                    muted: true,
+                                  })
+                                }
+                              />
+                            );
+                          })}
                       </div>
-                    )}
+                    </div>
+                  )}
 
                   {/* Soundboard */}
                   <div className="space-y-2">
@@ -2076,6 +2346,65 @@ export function ChannelStage({
           </motion.div>
           </div>
         </ScrollArea>
+
+        {/* Fullscreen / Theater Screen Share Viewer */}
+        <AnimatePresence>
+          {expandedStream && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-[var(--orb-z-modal)] bg-black/90 backdrop-blur-sm flex flex-col p-3 sm:p-6"
+              onClick={() => setExpandedStream(null)}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="flex items-center justify-between gap-3 pb-3 text-white shrink-0"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Badge tone="accent" size="sm">
+                    {expandedStream.badge}
+                  </Badge>
+                  <p className="text-sm font-bold truncate">{expandedStream.label}</p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {expandedStream.isLocalScreen && (
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={() => {
+                        stopScreenShare();
+                        setExpandedStream(null);
+                      }}
+                    >
+                      Paylaşımı Durdur
+                    </Button>
+                  )}
+                  <IconButton
+                    icon={Minimize2}
+                    label="Tam ekrandan çık"
+                    size="sm"
+                    onClick={() => setExpandedStream(null)}
+                  />
+                </div>
+              </div>
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="flex-1 min-h-0 flex items-center justify-center"
+              >
+                <video
+                  ref={expandedVideoRef}
+                  autoPlay
+                  playsInline
+                  muted={Boolean(expandedStream.muted ?? voiceDeafened)}
+                  className={`max-w-full max-h-full rounded-[var(--orb-radius-xl)] bg-black object-contain border border-white/15 ${
+                    expandedStream.mirror ? '-scale-x-100' : ''
+                  }`}
+                />
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     );
   }
@@ -2100,10 +2429,12 @@ export function ChannelStage({
       ? messages.find((m) => m.id === activeThreadMessageId) || null
       : null;
 
-  const mentionMatch = !dmThread ? composerText.match(/(?:^|\s)@([a-zA-Z0-9_]*)$/) : null;
+  const mentionMatch = !dmThread
+    ? extractCaretTriggerToken(composerText, composerCaretPos, '@')
+    : null;
   const mentionSuggestions = mentionMatch
     ? (() => {
-        const q = mentionMatch[1].toLowerCase();
+        const q = mentionMatch.query.toLowerCase();
         const items: { handle: string; label: string; sublabel: string }[] = [];
         if (canMentionEveryone && 'herkes'.startsWith(q)) {
           items.push({
@@ -2130,10 +2461,25 @@ export function ChannelStage({
     : [];
 
   const applyMentionSuggestion = (handle: string) => {
-    setComposerText((prev) =>
-      prev.replace(/(^|\s)@([a-zA-Z0-9_]*)$/, `$1@${handle} `)
-    );
-    composerInputRef.current?.focus();
+    const token = extractCaretTriggerToken(composerTextRef.current, composerCaretPos, '@');
+    const snippet = `@${handle} `;
+    const res = token
+      ? insertTextAtSelection(composerTextRef.current, snippet, token.replaceStart, token.replaceEnd)
+      : insertTextAtSelection(
+          composerTextRef.current,
+          snippet,
+          composerSelectionRef.current.start,
+          composerSelectionRef.current.end
+        );
+    setComposerText(res.nextText);
+    composerSelectionRef.current = { start: res.nextCaret, end: res.nextCaret };
+    setComposerCaretPos(res.nextCaret);
+    window.requestAnimationFrame(() => {
+      const el = composerInputRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(res.nextCaret, res.nextCaret);
+    });
   };
 
   const jumpToMessageById = (targetId: string) => {
@@ -2292,19 +2638,45 @@ export function ChannelStage({
     }
   };
 
-  const emojiMatch = composerText.match(/(?:^|\s):([a-z0-9_]*)$/);
+  const emojiMatch = extractCaretTriggerToken(composerText, composerCaretPos, ':');
   const customEmojiSuggestions =
     emojiMatch && serverEmojis.length > 0 && settings.chat.showEmojiSuggestions
       ? serverEmojis
-          .filter((em) => em.name.includes(emojiMatch[1].toLowerCase()))
+          .filter((em) => em.name.includes(emojiMatch.query.toLowerCase()))
           .slice(0, 6)
       : [];
+  const stickerSuggestions =
+    emojiMatch && settings.chat.stickersInAutocomplete
+      ? ORBIT_STICKERS.filter((st) => {
+          const q = emojiMatch.query.toLowerCase();
+          return (
+            st.id.includes(q) ||
+            st.label.toLowerCase().includes(q) ||
+            st.keywords.some((k) => k.toLowerCase().includes(q))
+          );
+        }).slice(0, 4)
+      : [];
 
-  const applyCustomEmojiSuggestion = (name: string) => {
-    setComposerText((prev) =>
-      prev.replace(/(^|\s):([a-z0-9_]*)$/, `$1:${name}: `)
-    );
-    composerInputRef.current?.focus();
+  const applyAutocompleteToken = (tokenText: string) => {
+    const match = extractCaretTriggerToken(composerTextRef.current, composerCaretPos, ':');
+    const snippet = `${tokenText} `;
+    const res = match
+      ? insertTextAtSelection(composerTextRef.current, snippet, match.replaceStart, match.replaceEnd)
+      : insertTextAtSelection(
+          composerTextRef.current,
+          snippet,
+          composerSelectionRef.current.start,
+          composerSelectionRef.current.end
+        );
+    setComposerText(res.nextText);
+    composerSelectionRef.current = { start: res.nextCaret, end: res.nextCaret };
+    setComposerCaretPos(res.nextCaret);
+    window.requestAnimationFrame(() => {
+      const el = composerInputRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(res.nextCaret, res.nextCaret);
+    });
   };
 
   const slashMatch = !dmThread ? composerText.match(/^\/([a-zçğıöşüA-ZÇĞİÖŞÜ0-9_-]*)$/) : null;
@@ -2506,10 +2878,24 @@ export function ChannelStage({
                   sublabel: `@${authorHandle}`,
                   icon: <AtSign className="w-[18px] h-[18px]" />,
                   onClick: () => {
-                    setComposerText(
-                      (prev) => `${prev}${prev.endsWith(' ') || !prev ? '' : ' '}@${authorHandle} `
+                    const { start, end } = composerSelectionRef.current;
+                    const before = composerTextRef.current.slice(0, start);
+                    const prefix = before && !before.endsWith(' ') ? ' ' : '';
+                    const res = insertTextAtSelection(
+                      composerTextRef.current,
+                      `${prefix}@${authorHandle} `,
+                      start,
+                      end
                     );
-                    composerInputRef.current?.focus();
+                    setComposerText(res.nextText);
+                    composerSelectionRef.current = { start: res.nextCaret, end: res.nextCaret };
+                    setComposerCaretPos(res.nextCaret);
+                    window.requestAnimationFrame(() => {
+                      const el = composerInputRef.current;
+                      if (!el) return;
+                      el.focus();
+                      el.setSelectionRange(res.nextCaret, res.nextCaret);
+                    });
                   },
                 },
               ]
@@ -3098,7 +3484,7 @@ export function ChannelStage({
             )
           ) : (
             (() => {
-              const shouldVirtualize = activeMessages.length > 60;
+              const shouldVirtualize = activeMessages.length > 120;
               const ESTIMATED_ROW_HEIGHT = 68;
               const startIdx = shouldVirtualize
                 ? Math.max(0, Math.floor(scrollMetrics.scrollTop / ESTIMATED_ROW_HEIGHT) - 12)
@@ -3217,6 +3603,10 @@ export function ChannelStage({
                           serverEmojis={serverEmojis}
                           showReactions={settings.chat.showEmojiReactions}
                           showEmbeds={effectiveShowEmbeds}
+                          openLinksInApp={settings.browser.openLinksInApp}
+                          linkWarning={settings.privacy.linkWarning}
+                          dataSaverMode={settings.chat.dataSaverMode}
+                          showImageDescriptions={settings.chat.showImageDescriptions}
                           doubleTapEnabled={settings.chat.doubleTapToReact}
                           doubleTapEmoji={settings.chat.doubleTapEmoji || '❤️'}
                           onRevealSpoiler={() =>
@@ -3542,8 +3932,17 @@ export function ChannelStage({
                     serverEmojis={serverEmojis}
                     onSwitchTab={(tab) => setPickerMode(tab)}
                     onSelectEmoji={(em) => {
-                      setComposerText((prev) => `${prev}${em}`);
-                      composerInputRef.current?.focus();
+                      const { start, end } = composerSelectionRef.current;
+                      const res = insertTextAtSelection(composerTextRef.current, em, start, end);
+                      setComposerText(res.nextText);
+                      composerSelectionRef.current = { start: res.nextCaret, end: res.nextCaret };
+                      setComposerCaretPos(res.nextCaret);
+                      window.requestAnimationFrame(() => {
+                        const el = composerInputRef.current;
+                        if (!el) return;
+                        el.focus();
+                        el.setSelectionRange(res.nextCaret, res.nextCaret);
+                      });
                     }}
                     onSelectSticker={(token) => void handleSendStickerImmediate(token)}
                     onSelectGif={(gif) => void handleSendGifImmediate(gif)}
@@ -3577,16 +3976,20 @@ export function ChannelStage({
               )}
             </AnimatePresence>
 
-            {customEmojiSuggestions.length > 0 && (
+            {(customEmojiSuggestions.length > 0 || stickerSuggestions.length > 0) && (
               <div className="orbit-panel rounded-[var(--orb-radius-lg)] p-1.5 space-y-0.5 mb-1 max-w-sm">
                 <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
-                  Sunucu Emojileri
+                  {customEmojiSuggestions.length > 0 && stickerSuggestions.length > 0
+                    ? 'Emojiler ve Çıkartmalar'
+                    : customEmojiSuggestions.length > 0
+                      ? 'Sunucu Emojileri'
+                      : 'Orbit Çıkartmaları'}
                 </p>
                 {customEmojiSuggestions.map((em) => (
                   <button
                     key={em.id}
                     type="button"
-                    onClick={() => applyCustomEmojiSuggestion(em.name)}
+                    onClick={() => applyAutocompleteToken(`:${em.name}:`)}
                     className="w-full min-h-[36px] px-2.5 py-1.5 rounded-[var(--orb-radius-md)] text-left hover:bg-[var(--orb-bg-hover)] flex items-center gap-2 cursor-pointer"
                   >
                     <img
@@ -3596,6 +3999,21 @@ export function ChannelStage({
                     />
                     <span className="text-xs font-mono text-[var(--orb-text-primary)]">
                       :{em.name}:
+                    </span>
+                  </button>
+                ))}
+                {stickerSuggestions.map((st) => (
+                  <button
+                    key={`auto-${st.id}`}
+                    type="button"
+                    onClick={() => applyAutocompleteToken(st.token)}
+                    className="w-full min-h-[36px] px-2.5 py-1.5 rounded-[var(--orb-radius-md)] text-left hover:bg-[var(--orb-bg-hover)] flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <span className="text-xs font-semibold text-[var(--orb-text-primary)]">
+                      🦊 {st.label}
+                    </span>
+                    <span className="text-[11px] font-mono text-[var(--orb-text-muted)]">
+                      {st.token}
                     </span>
                   </button>
                 ))}
@@ -3722,7 +4140,14 @@ export function ChannelStage({
                   ref={composerInputRef}
                   type="text"
                   value={composerText}
-                  onChange={(e) => setComposerText(e.target.value)}
+                  onChange={(e) => {
+                    setComposerText(e.target.value);
+                    syncComposerCaret(e.currentTarget);
+                  }}
+                  onClick={(e) => syncComposerCaret(e.currentTarget)}
+                  onKeyUp={(e) => syncComposerCaret(e.currentTarget)}
+                  onSelect={(e) => syncComposerCaret(e.currentTarget)}
+                  onFocus={(e) => syncComposerCaret(e.currentTarget)}
                   onPaste={(e) => {
                     if (!effectiveCanAttach) return;
                     const files = e.clipboardData?.files;
@@ -3958,7 +4383,9 @@ export function ChannelStage({
         >
           {inspectReactionsMsg && (
             <div className="space-y-3">
-              {Object.entries(inspectReactionsMsg.reactions || {}).map(([emoji, count]) => {
+              {Object.entries(inspectReactionsMsg.reactions || {})
+                .sort(([aKey, aCnt], [bKey, bCnt]) => (bCnt - aCnt) || aKey.localeCompare(bKey))
+                .map(([emoji, count]) => {
                 const uids = inspectReactionsMsg.reactionUsers?.[emoji] || [];
                 const customName =
                   emoji.startsWith(':') && emoji.endsWith(':') ? emoji.slice(1, -1) : null;
@@ -4376,6 +4803,8 @@ export function ChannelStage({
             autoArchiveMinutes={channel.threadAutoArchiveMinutes}
             serverEmojis={serverEmojis}
             showEmbeds={effectiveShowEmbeds}
+            openLinksInApp={settings.browser.openLinksInApp}
+            linkWarning={settings.privacy.linkWarning}
             onClose={() => setActiveThreadMessageId(null)}
             onOpenUserProfile={onOpenUserProfile}
             onToast={onToast}

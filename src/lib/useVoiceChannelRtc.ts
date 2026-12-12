@@ -27,12 +27,24 @@ export interface VoiceRemotePeerMedia {
   connectionState: RTCPeerConnectionState;
 }
 
+export interface ScreenShareMeta {
+  width?: number;
+  height?: number;
+  frameRate?: number;
+  hasAudio: boolean;
+  label: string;
+}
+
 export interface UseVoiceChannelRtcOptions {
   selfUid: string | null;
   serverId: string | null;
   channelId: string | null;
   muted: boolean;
   deafened: boolean;
+  canShareScreen?: boolean;
+  screenShareResolution?: '720p' | '1080p' | 'source';
+  screenShareFps?: 15 | 30 | 60;
+  screenShareAudio?: boolean;
   inputMode: 'voice_activity' | 'push_to_talk';
   autoSensitivity: boolean;
   manualSensitivity: number;
@@ -67,6 +79,10 @@ export function useVoiceChannelRtc({
   channelId,
   muted,
   deafened,
+  canShareScreen = true,
+  screenShareResolution = '1080p',
+  screenShareFps = 30,
+  screenShareAudio = true,
   inputMode,
   autoSensitivity,
   manualSensitivity,
@@ -85,6 +101,7 @@ export function useVoiceChannelRtc({
   const [micError, setMicError] = useState<string | null>(null);
   const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
   const [screenStream, setScreenStream] = useState<MediaStream | null>(null);
+  const [screenShareMeta, setScreenShareMeta] = useState<ScreenShareMeta | null>(null);
   const [screenShareError, setScreenShareError] = useState<string | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [isPttPressed, setIsPttPressed] = useState(false);
@@ -97,6 +114,9 @@ export function useVoiceChannelRtc({
   const localAudioStreamRef = useRef<MediaStream | null>(null);
   const cameraStreamRef = useRef<MediaStream | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
+  const mixedAudioContextRef = useRef<AudioContext | null>(null);
+  const mixedAudioStreamRef = useRef<MediaStream | null>(null);
+  const mixedSourceKeyRef = useRef<string>('');
   const peerDocsRef = useRef<Record<string, VoiceChannelPeerDoc>>({});
   const holdUntilRef = useRef<number>(0);
   const onDevicesChangedRef = useRef(onDevicesChanged);
@@ -111,14 +131,40 @@ export function useVoiceChannelRtc({
     !deafened &&
     (inputMode === 'voice_activity' || isPttPressed);
 
+  const cleanupMixedAudio = useCallback(() => {
+    mixedSourceKeyRef.current = '';
+    if (mixedAudioStreamRef.current) {
+      mixedAudioStreamRef.current.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {
+          // ignore
+        }
+      });
+      mixedAudioStreamRef.current = null;
+    }
+    if (mixedAudioContextRef.current && mixedAudioContextRef.current.state !== 'closed') {
+      void mixedAudioContextRef.current.close().catch(() => undefined);
+    }
+    mixedAudioContextRef.current = null;
+  }, []);
+
   const refreshRemotePeerSnapshot = useCallback(() => {
     const next: Record<string, VoiceRemotePeerMedia> = {};
     peersRef.current.forEach((rec, uid) => {
       const meta = peerDocsRef.current[uid];
+      const hasLiveAudio = rec.remoteAudioStream
+        .getAudioTracks()
+        .some((t) => t.readyState === 'live');
+      const hasLiveVideo = Boolean(
+        meta &&
+          (meta.videoEnabled || meta.screenEnabled) &&
+          rec.remoteVideoStream.getVideoTracks().some((t) => t.readyState === 'live')
+      );
       next[uid] = {
         uid,
-        audioStream: rec.remoteAudioStream.getAudioTracks().length > 0 ? rec.remoteAudioStream : null,
-        videoStream: rec.remoteVideoStream.getVideoTracks().length > 0 ? rec.remoteVideoStream : null,
+        audioStream: hasLiveAudio ? rec.remoteAudioStream : null,
+        videoStream: hasLiveVideo ? rec.remoteVideoStream : null,
         audioEnabled: meta ? meta.audioEnabled : true,
         videoEnabled: meta ? meta.videoEnabled : false,
         screenEnabled: meta ? meta.screenEnabled : false,
@@ -200,8 +246,63 @@ export function useVoiceChannelRtc({
     return null;
   }, []);
 
+  // Mix microphone + display audio into a single outbound WebRTC audio track when screen sharing includes audio
+  const getActiveLocalAudioTrack = useCallback((): MediaStreamTrack | null => {
+    const micTrack =
+      localAudioStreamRef.current?.getAudioTracks().find((t) => t.readyState === 'live') || null;
+    const screenAudioTrack =
+      screenStreamRef.current?.getAudioTracks().find((t) => t.readyState === 'live') || null;
+
+    if (!screenAudioTrack) {
+      cleanupMixedAudio();
+      return micTrack;
+    }
+
+    if (!micTrack) {
+      cleanupMixedAudio();
+      return screenAudioTrack;
+    }
+
+    const sourceKey = `${micTrack.id}:${screenAudioTrack.id}`;
+    const existingMixedTrack = mixedAudioStreamRef.current?.getAudioTracks()[0];
+    if (
+      mixedSourceKeyRef.current === sourceKey &&
+      existingMixedTrack &&
+      existingMixedTrack.readyState === 'live'
+    ) {
+      return existingMixedTrack;
+    }
+
+    cleanupMixedAudio();
+
+    const AudioCtx =
+      typeof window !== 'undefined'
+        ? window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+        : undefined;
+    if (!AudioCtx) {
+      return micTrack;
+    }
+
+    try {
+      const ctx = new AudioCtx();
+      const dest = ctx.createMediaStreamDestination();
+      const micSource = ctx.createMediaStreamSource(new MediaStream([micTrack]));
+      const screenSource = ctx.createMediaStreamSource(new MediaStream([screenAudioTrack]));
+      micSource.connect(dest);
+      screenSource.connect(dest);
+      mixedAudioContextRef.current = ctx;
+      mixedAudioStreamRef.current = dest.stream;
+      mixedSourceKeyRef.current = sourceKey;
+      return dest.stream.getAudioTracks()[0] || micTrack;
+    } catch {
+      cleanupMixedAudio();
+      return micTrack;
+    }
+  }, [cleanupMixedAudio]);
+
   const syncOutboundTracksToAllPeers = useCallback(async () => {
-    const audioTrack = localAudioStreamRef.current?.getAudioTracks()[0] || null;
+    const audioTrack = getActiveLocalAudioTrack();
     const videoTrack = getActiveLocalVideoTrack();
     await Promise.allSettled(
       Array.from(peersRef.current.values()).map(async (rec) => {
@@ -213,7 +314,7 @@ export function useVoiceChannelRtc({
         }
       })
     );
-  }, [getActiveLocalVideoTrack]);
+  }, [getActiveLocalAudioTrack, getActiveLocalVideoTrack]);
 
   // Capture microphone stream & measure RMS speaking state while in voice channel
   useEffect(() => {
@@ -380,8 +481,20 @@ export function useVoiceChannelRtc({
       screenStreamRef.current = null;
       return null;
     });
+    setScreenShareMeta(null);
+    cleanupMixedAudio();
     void syncOutboundTracksToAllPeers();
-  }, [syncOutboundTracksToAllPeers]);
+  }, [cleanupMixedAudio, syncOutboundTracksToAllPeers]);
+
+  // Immediately stop active screen share if server/channel permission is revoked mid-session
+  useEffect(() => {
+    if (canShareScreen === false && screenStreamRef.current) {
+      stopScreenShare();
+      const msg = 'Ekran paylaşımı iznin kaldırıldığı için yayın durduruldu.';
+      setScreenShareError(msg);
+      onNoticeRef.current?.(msg);
+    }
+  }, [canShareScreen, stopScreenShare]);
 
   const toggleCamera = useCallback(async () => {
     setCameraError(null);
@@ -426,6 +539,12 @@ export function useVoiceChannelRtc({
       stopScreenShare();
       return;
     }
+    if (canShareScreen === false) {
+      const msg = 'Bu kanalda ekran paylaşımı iznin bulunmuyor.';
+      setScreenShareError(msg);
+      onNoticeRef.current?.(msg);
+      return;
+    }
     if (
       typeof navigator === 'undefined' ||
       !navigator.mediaDevices ||
@@ -436,29 +555,83 @@ export function useVoiceChannelRtc({
       onNoticeRef.current?.(msg);
       return;
     }
+
+    const fps = screenShareFps || 30;
+    const videoConstraints: MediaTrackConstraints =
+      screenShareResolution === '720p'
+        ? { width: { ideal: 1280, max: 1280 }, height: { ideal: 720, max: 720 }, frameRate: { ideal: fps, max: fps } }
+        : screenShareResolution === '1080p'
+          ? { width: { ideal: 1920, max: 1920 }, height: { ideal: 1080, max: 1080 }, frameRate: { ideal: fps, max: fps } }
+          : { frameRate: { ideal: fps, max: fps } };
+    const wantAudio = screenShareAudio !== false;
+
     try {
-      const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { frameRate: { ideal: 24, max: 30 } },
-        audio: false,
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getDisplayMedia({
+          video: videoConstraints,
+          audio: wantAudio,
+        });
+      } catch (firstErr) {
+        const firstName =
+          typeof firstErr === 'object' && firstErr !== null && 'name' in firstErr
+            ? String((firstErr as { name?: unknown }).name)
+            : '';
+        if (
+          wantAudio &&
+          firstName !== 'AbortError' &&
+          firstName !== 'NotAllowedError' &&
+          firstName !== 'PermissionDeniedError'
+        ) {
+          stream = await navigator.mediaDevices.getDisplayMedia({
+            video: videoConstraints,
+            audio: false,
+          });
+        } else {
+          throw firstErr;
+        }
+      }
+
+      const primaryVideoTrack = stream.getVideoTracks()[0];
+      const trackSettings = primaryVideoTrack?.getSettings?.();
+      const hasAudio = stream.getAudioTracks().some((t) => t.readyState === 'live');
+      const meta: ScreenShareMeta = {
+        width: trackSettings?.width,
+        height: trackSettings?.height,
+        frameRate: trackSettings?.frameRate,
+        hasAudio,
+        label: primaryVideoTrack?.label || 'Ekran Akışı',
+      };
+
       stream.getVideoTracks().forEach((track) => {
         track.addEventListener('ended', () => {
           if (screenStreamRef.current === stream) {
+            stream.getTracks().forEach((t) => {
+              try {
+                t.stop();
+              } catch {
+                // ignore
+              }
+            });
             screenStreamRef.current = null;
             setScreenStream(null);
+            setScreenShareMeta(null);
+            cleanupMixedAudio();
             void syncOutboundTracksToAllPeers();
           }
         });
       });
+
       screenStreamRef.current = stream;
       setScreenStream(stream);
+      setScreenShareMeta(meta);
       await syncOutboundTracksToAllPeers();
     } catch (err) {
       const name =
         typeof err === 'object' && err !== null && 'name' in err
           ? String((err as { name?: unknown }).name)
           : '';
-      if (name === 'AbortError' || name === 'NotAllowedError') {
+      if (name === 'AbortError' || name === 'NotAllowedError' || name === 'PermissionDeniedError') {
         const msg = 'Ekran paylaşımı izni verilmedi veya seçim iptal edildi.';
         setScreenShareError(msg);
         onNoticeRef.current?.(msg);
@@ -468,7 +641,15 @@ export function useVoiceChannelRtc({
         onNoticeRef.current?.(msg);
       }
     }
-  }, [stopScreenShare, syncOutboundTracksToAllPeers]);
+  }, [
+    canShareScreen,
+    cleanupMixedAudio,
+    screenShareAudio,
+    screenShareFps,
+    screenShareResolution,
+    stopScreenShare,
+    syncOutboundTracksToAllPeers,
+  ]);
 
   // Publish own voicePeer doc when joining/toggling media
   useEffect(() => {
@@ -546,7 +727,7 @@ export function useVoiceChannelRtc({
       }
 
       const audioTransceiver = pc.addTransceiver('audio', { direction: 'sendrecv' });
-      const localAudioTrack = localAudioStreamRef.current?.getAudioTracks()[0] || null;
+      const localAudioTrack = getActiveLocalAudioTrack();
       if (localAudioTrack) {
         await audioTransceiver.sender.replaceTrack(localAudioTrack).catch(() => undefined);
       }
@@ -582,10 +763,18 @@ export function useVoiceChannelRtc({
             rec.audioEl.srcObject = rec.remoteAudioStream;
             void rec.audioEl.play().catch(() => undefined);
           }
+          track.addEventListener('ended', () => {
+            rec.remoteAudioStream.removeTrack(track);
+            refreshRemotePeerSnapshot();
+          });
         } else if (track.kind === 'video') {
           if (!rec.remoteVideoStream.getTracks().some((t) => t.id === track.id)) {
             rec.remoteVideoStream.addTrack(track);
           }
+          track.addEventListener('ended', () => {
+            rec.remoteVideoStream.removeTrack(track);
+            refreshRemotePeerSnapshot();
+          });
         }
         refreshRemotePeerSnapshot();
       };
@@ -770,9 +959,20 @@ export function useVoiceChannelRtc({
         screenStreamRef.current = null;
         setScreenStream(null);
       }
+      setScreenShareMeta(null);
+      cleanupMixedAudio();
       void removeVoiceChannelPeer(activeServerId, activeChannelId, selfUid);
     };
-  }, [channelId, cleanupPeerRecord, getActiveLocalVideoTrack, refreshRemotePeerSnapshot, selfUid, serverId]);
+  }, [
+    channelId,
+    cleanupMixedAudio,
+    cleanupPeerRecord,
+    getActiveLocalAudioTrack,
+    getActiveLocalVideoTrack,
+    refreshRemotePeerSnapshot,
+    selfUid,
+    serverId,
+  ]);
 
   return {
     micLevel,
@@ -780,6 +980,7 @@ export function useVoiceChannelRtc({
     micError,
     cameraStream,
     screenStream,
+    screenShareMeta,
     cameraError,
     screenShareError,
     isPttPressed,

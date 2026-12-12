@@ -18,6 +18,7 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  Command,
   Compass,
   Copy,
   Crown,
@@ -33,12 +34,14 @@ import {
   MessagesSquare,
   Mic,
   MicOff,
+  MonitorUp,
   Palette,
   PhoneOff,
   Pin,
   Plus,
   RotateCcw,
   ScrollText,
+  Search,
   Settings,
   ShieldOff,
   Signal,
@@ -518,6 +521,8 @@ export function OrbitWorkspace() {
   const [inviteToServersOpen, setInviteToServersOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notifications, setNotifications] = useState<OrbitNotificationItem[]>([]);
+  const [launchPadOpen, setLaunchPadOpen] = useState(false);
+  const [launchPadQuery, setLaunchPadQuery] = useState('');
   const [liveNotifBanner, setLiveNotifBanner] = useState<OrbitNotificationItem | null>(null);
   const [toastText, setToastText] = useState<string | null>(null);
   const [starterReady, setStarterReady] = useState(false);
@@ -649,6 +654,28 @@ export function OrbitWorkspace() {
     void refreshDevices();
   }, [refreshDevices]);
 
+  const connectedVoiceCanShareScreen = useMemo(() => {
+    if (!voiceConnectedChannelId || !voiceConnectedServerId) return false;
+    if (voiceConnectedServerId !== activeServerId) return true;
+    const rawSelf = rawMembers.find((m) => m.uid === user?.uid) || null;
+    if (!rawSelf) return false;
+    const voiceCh = channels.find((c) => c.id === voiceConnectedChannelId) || null;
+    const voiceCat = categories.find((c) => c.id === voiceCh?.categoryId) || null;
+    return resolveMemberChannelPermissions(activeServer, rawSelf, roles, voiceCh, voiceCat).has(
+      'shareScreen'
+    );
+  }, [
+    activeServer,
+    activeServerId,
+    categories,
+    channels,
+    rawMembers,
+    roles,
+    user?.uid,
+    voiceConnectedChannelId,
+    voiceConnectedServerId,
+  ]);
+
   const {
     micLevel: liveMicLevel,
     isSpeaking: liveIsSpeaking,
@@ -671,6 +698,7 @@ export function OrbitWorkspace() {
     channelId: voiceConnectedChannelId,
     muted: voiceMuted,
     deafened: voiceDeafened,
+    canShareScreen: connectedVoiceCanShareScreen,
     inputMode: settings.voice.inputMode,
     autoSensitivity: settings.voice.autoSensitivity,
     manualSensitivity: settings.voice.manualSensitivity,
@@ -681,6 +709,9 @@ export function OrbitWorkspace() {
     outputDeviceId: settings.voice.voiceOutputDeviceId,
     videoDeviceId: settings.voice.voiceVideoDeviceId,
     outputVolume: settings.voice.outputVolume,
+    screenShareResolution: settings.voice.screenShareResolution ?? '1080p',
+    screenShareFps: settings.voice.screenShareFps ?? 30,
+    screenShareAudio: settings.voice.screenShareAudio !== false,
     onDevicesChanged: handleVoiceDevicesChanged,
     onNotice: showToast,
   });
@@ -701,6 +732,9 @@ export function OrbitWorkspace() {
       noiseSuppression: settings.voice.noiseSuppression !== 'none',
       autoGainControl: settings.voice.autoGainControl,
       outputVolume: settings.voice.outputVolume,
+      screenShareResolution: settings.voice.screenShareResolution ?? '1080p',
+      screenShareFps: settings.voice.screenShareFps ?? 30,
+      screenShareAudio: settings.voice.screenShareAudio !== false,
       muteRingtone:
         profile?.status === 'dnd' ||
         Boolean(settings.notifications.allDisabled) ||
@@ -711,6 +745,24 @@ export function OrbitWorkspace() {
     },
     onNotice: showToast,
   });
+
+  // Global LaunchPad Quick-Switcher (Ctrl+K / Cmd+K) when launchPadMode !== 'disabled'
+  useEffect(() => {
+    const mode = settings.advanced.launchPadMode;
+    if (mode === 'disabled') {
+      setLaunchPadOpen(false);
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setLaunchPadQuery('');
+        setLaunchPadOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [settings.advanced.launchPadMode]);
 
   const activeVoiceStorageKey = profile?.uid ? `orbit_active_voice_${profile.uid}` : null;
   const voiceRestoredUidRef = useRef<string | null>(null);
@@ -2965,6 +3017,13 @@ export function OrbitWorkspace() {
                                     : typeof vm.voiceJoinedAtMs === 'number' && vm.voiceJoinedAtMs > 0
                                       ? vm.voiceJoinedAtMs
                                       : null;
+                                const vmSharingScreen =
+                                  vm.uid === profile.uid
+                                    ? Boolean(voiceScreenStream)
+                                    : Boolean(
+                                        voiceChannelPeerDocs.find((p) => p.uid === vm.uid)
+                                          ?.screenEnabled
+                                      );
                                 return (
                                   <button
                                     key={vm.uid}
@@ -3008,6 +3067,15 @@ export function OrbitWorkspace() {
                                       </span>
                                     </span>
                                     <span className="flex items-center gap-1.5 shrink-0">
+                                      {vmSharingScreen && (
+                                        <span
+                                          title="Ekran Paylaşıyor"
+                                          className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[9px] font-bold uppercase bg-[var(--orb-success-soft)] text-[var(--orb-success-text)]"
+                                        >
+                                          <Icon icon={MonitorUp} size="xs" className="w-2.5 h-2.5" />
+                                          Ekran
+                                        </span>
+                                      )}
                                       {memberVoiceStartedAtMs && (
                                         <span className="text-[10px] font-semibold text-[var(--orb-success-text)] tabular-nums">
                                           <VoiceElapsedClock startedAtMs={memberVoiceStartedAtMs} />
@@ -3277,6 +3345,9 @@ export function OrbitWorkspace() {
                   }
                   canConnectVoice={
                     mainMode === 'server' && activeChannelPermissions.has('connectVoice')
+                  }
+                  canShareScreen={
+                    mainMode === 'server' && activeChannelPermissions.has('shareScreen')
                   }
                   canMentionEveryone={
                     mainMode === 'server' &&
@@ -4351,6 +4422,7 @@ export function OrbitWorkspace() {
         remoteStream={directCall.remoteStream}
         isMuted={directCall.isMuted}
         isCameraEnabled={directCall.isCameraEnabled}
+        isScreenSharing={directCall.isScreenSharing}
         facingMode={directCall.facingMode}
         mediaError={directCall.mediaError}
         durationSec={directCall.durationSec}
@@ -4373,9 +4445,191 @@ export function OrbitWorkspace() {
         onEndCall={() => void directCall.endCall()}
         onToggleMute={() => void directCall.toggleMute()}
         onToggleCamera={() => void directCall.toggleCamera()}
+        onToggleScreenShare={() => void directCall.toggleScreenShare()}
         onFlipCamera={() => void directCall.flipCamera()}
         onReconnect={() => void directCall.reconnectMedia()}
       />
+
+      {/* Orbit LaunchPad Quick Switcher (Ctrl/Cmd+K & Pull Tab) */}
+      {settings.advanced.launchPadMode === 'pull_tab' && !launchPadOpen && (
+        <button
+          type="button"
+          onClick={() => {
+            setLaunchPadQuery('');
+            setLaunchPadOpen(true);
+          }}
+          aria-label="Orbit LaunchPad Hızlı Geçiş (Ctrl+K)"
+          title="Orbit LaunchPad (Ctrl+K)"
+          className="hidden lg:flex fixed right-0 top-1/2 -translate-y-1/2 z-[var(--orb-z-dropdown)] items-center justify-center w-6 h-16 rounded-l-[var(--orb-radius-md)] orbit-surface border border-r-0 border-[var(--orb-border)] text-[var(--orb-text-muted)] hover:text-[var(--orb-accent-text)] hover:w-7 transition-all shadow-[var(--orb-shadow-3)] cursor-pointer"
+        >
+          <Icon icon={Command} size="xs" />
+        </button>
+      )}
+
+      {settings.advanced.launchPadMode === 'right_edge' && !launchPadOpen && (
+        <button
+          type="button"
+          onClick={() => {
+            setLaunchPadQuery('');
+            setLaunchPadOpen(true);
+          }}
+          aria-label="Sağ Kenar LaunchPad Aç"
+          title="Orbit LaunchPad (Ctrl+K)"
+          className="hidden lg:block fixed right-0 inset-y-24 w-2 z-[var(--orb-z-dropdown)] hover:w-3 hover:bg-[var(--orb-accent)]/35 transition-all cursor-pointer"
+        />
+      )}
+
+      <Modal
+        open={launchPadOpen}
+        onClose={() => setLaunchPadOpen(false)}
+        title="Orbit LaunchPad · Hızlı Geçiş"
+        description="Sunuculara, kanallara, DM sohbetlerine ve eylemlere anında atla (Ctrl+K)"
+        size="md"
+      >
+        {(() => {
+          const qNorm = launchPadQuery.trim().toLowerCase();
+          const quickItems: Array<{
+            id: string;
+            label: string;
+            sub: string;
+            kind: string;
+            onSelect: () => void;
+          }> = [
+            ...joinedServers.map((srv) => ({
+              id: `srv-${srv.serverId}`,
+              label: srv.name,
+              sub: 'Sunucu',
+              kind: 'Sunucu',
+              onSelect: () => enterServer(srv.serverId),
+            })),
+            ...visibleChannels.map((ch) => ({
+              id: `ch-${ch.id}`,
+              label: `#${ch.name}`,
+              sub: activeServer?.name || 'Kanal',
+              kind: ch.type === 'voice' ? 'Ses' : 'Kanal',
+              onSelect: () => {
+                setMainMode('server');
+                setActiveChannelId(ch.id);
+                setMobileDrawerOpen(false);
+              },
+            })),
+            ...dmThreads.map((t) => {
+              const otherUid = t.participantUids.find((uid) => uid !== profile.uid);
+              const peer = otherUid ? t.participantProfiles?.[otherUid] : undefined;
+              return {
+                id: `dm-${t.id}`,
+                label: peer?.displayName || 'DM Sohbeti',
+                sub: peer?.username ? `@${peer.username}` : 'Direkt Mesaj',
+                kind: 'DM',
+                onSelect: () => {
+                  setActiveDmThreadId(t.id);
+                  setMainMode('dm');
+                  setMobileDrawerOpen(false);
+                },
+              };
+            }),
+            {
+              id: 'act-settings',
+              label: 'Ayarları Aç',
+              sub: 'Ses, ekran paylaşımı, görünüm ve hesap ayarları',
+              kind: 'Eylem',
+              onSelect: () => {
+                setSettingsInitialPage('root');
+                setSettingsOpen(true);
+              },
+            },
+            {
+              id: 'act-discover',
+              label: 'Toplulukları Keşfet',
+              sub: 'Onaylı ve herkese açık topluluklara göz at',
+              kind: 'Eylem',
+              onSelect: () => setMainMode('discover'),
+            },
+            {
+              id: 'act-notifs',
+              label: 'Bildirim Merkezi',
+              sub: `${unreadNotificationsCount} okunmamış bildirim`,
+              kind: 'Eylem',
+              onSelect: () => setNotificationsOpen(true),
+            },
+            ...(voiceConnectedChannelId
+              ? [
+                  {
+                    id: 'act-voice-disconnect',
+                    label: 'Ses Bağlantısını Kes',
+                    sub: voiceConnectedInfo?.channelName || 'Aktif ses odası',
+                    kind: 'Ses',
+                    onSelect: () => void handleDisconnectVoice(),
+                  },
+                ]
+              : []),
+          ].filter(
+            (item) =>
+              !qNorm ||
+              item.label.toLowerCase().includes(qNorm) ||
+              item.sub.toLowerCase().includes(qNorm)
+          );
+
+          return (
+            <div className="space-y-3">
+              <div className="relative">
+                <Icon
+                  icon={Search}
+                  size="sm"
+                  tone="muted"
+                  className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                />
+                <input
+                  type="text"
+                  autoFocus
+                  value={launchPadQuery}
+                  onChange={(e) => setLaunchPadQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && quickItems[0]) {
+                      e.preventDefault();
+                      quickItems[0].onSelect();
+                      setLaunchPadOpen(false);
+                    }
+                  }}
+                  placeholder="Kanal, sunucu, arkadaş veya komut ara..."
+                  className="w-full h-10 pl-9 pr-3 rounded-[var(--orb-radius-md)] orbit-input text-sm text-[var(--orb-text-primary)] placeholder:text-[var(--orb-text-muted)]"
+                />
+              </div>
+              <div className="max-h-72 overflow-y-auto space-y-1">
+                {quickItems.length === 0 ? (
+                  <p className="py-8 text-center text-xs text-[var(--orb-text-muted)]">
+                    Eşleşen kanal, sunucu veya eylem bulunamadı.
+                  </p>
+                ) : (
+                  quickItems.slice(0, 18).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        item.onSelect();
+                        setLaunchPadOpen(false);
+                      }}
+                      className="w-full px-3 py-2 rounded-[var(--orb-radius-md)] hover:bg-[var(--orb-bg-hover)] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-[var(--orb-text-primary)] truncate">
+                          {item.label}
+                        </p>
+                        <p className="text-[11px] text-[var(--orb-text-muted)] truncate">
+                          {item.sub}
+                        </p>
+                      </div>
+                      <Badge size="sm" tone="neutral">
+                        {item.kind}
+                      </Badge>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
 
       <OrbitNotificationCenter
         open={notificationsOpen}

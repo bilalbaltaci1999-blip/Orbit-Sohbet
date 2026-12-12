@@ -18,6 +18,7 @@ export const ALL_ORBIT_PERMISSIONS: OrbitPermissionKey[] = [
   'viewChannel',
   'sendMessages',
   'connectVoice',
+  'shareScreen',
   'attachFiles',
   'embedLinks',
   'addReactions',
@@ -32,6 +33,7 @@ export const DEFAULT_EVERYONE_PERMISSIONS: OrbitPermissionKey[] = [
   'viewChannel',
   'sendMessages',
   'connectVoice',
+  'shareScreen',
   'attachFiles',
   'embedLinks',
   'addReactions',
@@ -102,6 +104,12 @@ export const ORBIT_PERMISSION_META: {
     key: 'connectVoice',
     label: 'Sesli Kanala Katıl',
     description: 'Ses odalarına bağlanabilir ve ses panelini kullanabilir.',
+    category: 'channel',
+  },
+  {
+    key: 'shareScreen',
+    label: 'Ekran Paylaşımı',
+    description: 'Ses kanallarında canlı ekran, pencere ve sekme yayını başlatabilir.',
     category: 'channel',
   },
   {
@@ -204,6 +212,7 @@ export function resolveMemberServerPermissions(
     perms.add('deleteMessages');
     perms.add('manageEmojis');
     perms.add('manageInvites');
+    perms.add('shareScreen');
   }
 
   if (perms.has('administrator')) {

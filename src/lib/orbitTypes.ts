@@ -45,6 +45,7 @@ export type OrbitPermissionKey =
   | 'viewChannel'
   | 'sendMessages'
   | 'connectVoice'
+  | 'shareScreen'
   | 'attachFiles'
   | 'embedLinks'
   | 'addReactions'
@@ -163,6 +164,9 @@ export interface OrbitUserSettings {
     voiceVideoDeviceId?: string;
     voiceCuesEnabled?: boolean;
     voiceSoundTheme?: 'orbit' | 'soft' | 'classic';
+    screenShareResolution?: '720p' | '1080p' | 'source';
+    screenShareFps?: 15 | 30 | 60;
+    screenShareAudio?: boolean;
   };
   chat: {
     showLinkedMedia: boolean;
@@ -737,6 +741,9 @@ export function createDefaultOrbitSettings(uid: string): OrbitUserSettings {
       voiceVideoDeviceId: '',
       voiceCuesEnabled: true,
       voiceSoundTheme: 'orbit',
+      screenShareResolution: '1080p',
+      screenShareFps: 30,
+      screenShareAudio: true,
     },
     chat: {
       showLinkedMedia: true,

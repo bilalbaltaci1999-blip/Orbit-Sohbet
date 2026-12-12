@@ -33,6 +33,7 @@ import {
   Mail,
   MessageSquare,
   Mic,
+  MonitorUp,
   MoreHorizontal,
   Palette,
   Plus,
@@ -294,41 +295,6 @@ export function SettingsModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
-  if (!open || !profile || !user) return null;
-
-  const openDesignCatalog = () => {
-    window.history.pushState({}, '', '/design-system');
-    window.dispatchEvent(new PopStateEvent('popstate'));
-    onClose();
-  };
-
-  const desktopActivePage: Exclude<SettingsPage, 'root'> =
-    page === 'root' || page === 'security' ? 'account' : page;
-
-  const pageTitles: Record<SettingsPage, string> = {
-    root: 'Orbit Ayarları',
-    account: 'Hesabım',
-    profile: 'Profili Düzenle',
-    privacy: 'Veri ve Gizlilik',
-    devices: 'Cihazlar',
-    security: 'Hesabım',
-    voice: 'Ses ve Görüntü',
-    appearance: 'Görünüm',
-    accessibility: 'Erişilebilirlik',
-    language: 'Dil',
-    chat: 'Sohbet',
-    typing: 'Yazıyor Göstergesi',
-    browser: 'Web Tarayıcısı',
-    notifications: 'Bildirimler',
-    connections: 'Bağlı Uygulamalar',
-    appIcon: 'Uygulama Simgesi',
-    advanced: 'Gelişmiş',
-    reportBug: 'Sorun Bildir ve Fikir Paylaş',
-    support: 'Orbit Destek Merkezi',
-    credits: 'Teşekkürler Sicili',
-    whatsNew: 'Yenilikler',
-  };
-
   useEffect(() => {
     if (!open || page !== 'voice' || !cameraTesting) {
       setCameraTestStream((prev) => {
@@ -379,6 +345,41 @@ export function SettingsModal({
       if (cameraTestStream) void el.play().catch(() => undefined);
     }
   }, [cameraTestStream]);
+
+  if (!open || !profile || !user) return null;
+
+  const openDesignCatalog = () => {
+    window.history.pushState({}, '', '/design-system');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    onClose();
+  };
+
+  const desktopActivePage: Exclude<SettingsPage, 'root'> =
+    page === 'root' || page === 'security' ? 'account' : page;
+
+  const pageTitles: Record<SettingsPage, string> = {
+    root: 'Orbit Ayarları',
+    account: 'Hesabım',
+    profile: 'Profili Düzenle',
+    privacy: 'Veri ve Gizlilik',
+    devices: 'Cihazlar',
+    security: 'Hesabım',
+    voice: 'Ses ve Görüntü',
+    appearance: 'Görünüm',
+    accessibility: 'Erişilebilirlik',
+    language: 'Dil',
+    chat: 'Sohbet',
+    typing: 'Yazıyor Göstergesi',
+    browser: 'Web Tarayıcısı',
+    notifications: 'Bildirimler',
+    connections: 'Bağlı Uygulamalar',
+    appIcon: 'Uygulama Simgesi',
+    advanced: 'Gelişmiş',
+    reportBug: 'Sorun Bildir ve Fikir Paylaş',
+    support: 'Orbit Destek Merkezi',
+    credits: 'Teşekkürler Sicili',
+    whatsNew: 'Yenilikler',
+  };
 
   const handleToggleMicTest = () => setMicTesting((v) => !v);
   const handleToggleCameraTest = () => setCameraTesting((v) => !v);
@@ -1393,6 +1394,68 @@ export function SettingsModal({
                             void updateSettings((p) => ({
                               ...p,
                               voice: { ...p.voice, hideStreamPreviews: v },
+                            }))
+                          }
+                        />
+                      </Card>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <p className="px-1 text-xs font-semibold text-[var(--orb-text-muted)] flex items-center gap-1.5">
+                        <Icon icon={MonitorUp} size="xs" tone="accent" />
+                        <span>Ekran Paylaşımı Kalitesi</span>
+                      </p>
+                      <Card padding="none" surface="dock" className="divide-y divide-[var(--orb-divider)] overflow-hidden">
+                        <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <Select
+                            label="Yayın Çözünürlüğü"
+                            size="sm"
+                            aria-label="Ekran paylaşımı çözünürlüğü"
+                            value={settings.voice.screenShareResolution ?? '1080p'}
+                            onChange={(e) =>
+                              void updateSettings((p) => ({
+                                ...p,
+                                voice: {
+                                  ...p.voice,
+                                  screenShareResolution: e.target.value as '720p' | '1080p' | 'source',
+                                },
+                              }))
+                            }
+                            options={[
+                              { value: '720p', label: '720p HD (Düşük Bant Genişliği)' },
+                              { value: '1080p', label: '1080p Full HD (Önerilen)' },
+                              { value: 'source', label: 'Kaynak Çözünürlüğü (Kayıpsız)' },
+                            ]}
+                          />
+                          <Select
+                            label="Kare Hızı (FPS)"
+                            size="sm"
+                            aria-label="Ekran paylaşımı kare hızı"
+                            value={String(settings.voice.screenShareFps ?? 30)}
+                            onChange={(e) =>
+                              void updateSettings((p) => ({
+                                ...p,
+                                voice: {
+                                  ...p.voice,
+                                  screenShareFps: Number(e.target.value) as 15 | 30 | 60,
+                                },
+                              }))
+                            }
+                            options={[
+                              { value: '15', label: '15 FPS (Metin & Tasarruf)' },
+                              { value: '30', label: '30 FPS (Standart Akıcı)' },
+                              { value: '60', label: '60 FPS (Yüksek Akıcılık)' },
+                            ]}
+                          />
+                        </div>
+                        <Switch
+                          label="Paylaşılan Sekme / Sistem Sesini Aktar"
+                          description="Ekran veya tarayıcı sekmesi paylaşırken mikrofonunla birlikte sekme sesini de yayına ekler."
+                          checked={settings.voice.screenShareAudio ?? true}
+                          onChange={(v) =>
+                            void updateSettings((p) => ({
+                              ...p,
+                              voice: { ...p.voice, screenShareAudio: v },
                             }))
                           }
                         />
@@ -2981,7 +3044,7 @@ export function SettingsModal({
                       <p className="text-xs text-[var(--orb-text-muted)] leading-relaxed whitespace-pre-line">
                         {page === 'support'
                           ? 'Herhangi bir teknik sorun, arayüz önerisi veya özellik talebi için Sorun Bildir ve Fikir Paylaş sayfasını kullanabilir ya da doğrudan Orbit Destek ekibine ulaşabilirsin. Tüm tanılama paketleri gizlilik için e-posta ve oturum anahtarlarından arındırılır.'
-                          : '• Orbit Onaylı Resmi Sunucu & Orbit Bot: Komut sistemi (/yardim, /kurallar, /durum, /anket, /duyuru), sadeleştirilmiş kanal düzeni ve doğrulama rozeti.\n• Gelişmiş Animasyonlu Orbit Rozetleri: Hata Avcısı Gümüş & Altın, Orbit Nova, Orbit Takviyecisi, Moderatör, Görev Tamamlandı ve Doğrulanmış Bot Geliştiricisi.\n• Resmî Teşekkürler Sicili & Sorun Bildir Merkezi: Eklenen hata/öneri katkıları, katkıcı profilleri ve canlı bildirim takibi.\n• Kanallar & Roller ve Ses Efektleri: Tek ekrandan rol/kanal yönetimi ve özelleştirilebilir sese katılma/ayrılma tonları.'}
+                          : '• Gerçek WebRTC Ekran Paylaşımı & Ayrı İzin: Ses odalarında ve 1:1 aramalarda 720p/1080p/Kaynak çözünürlük, 15/30/60 FPS, sistem/sekme sesi aktarımı, tam ekran izleme ve özel "Ekran Paylaşımı" rol/kanal izni.\n• Gelişmiş Sohbet & İmleç Düzeni: Emoji ve @bahsetme eklemeleri artık sona atmak yerine doğrudan imleç konumuna (veya metin başlangıcına) eklenir; alt konu (thread) emoji seçicisi ve tutarlı tepki sıralaması aktif.\n• LaunchPad (Ctrl/Cmd+K) & Akıllı Ayarlar: Sunucu, kanal ve DM\'ler arası hızlı geçiş, güvenli uygulama içi bağlantı önizlemesi, veri tasarrufu modu ve gelişmiş ayar kararlılığı.\n• Orbit Onaylı Resmi Sunucu & Animasyonlu Rozetler: Orbit Özel Bot (/yardim, /kurallar, /durum, /anket), Resmî Teşekkürler Sicili ve 8+ animasyonlu rozet.'}
                       </p>
 
                       {page === 'support' && (
@@ -3028,7 +3091,7 @@ export function SettingsModal({
                       )}
                     </Card>
 
-                    {page === 'support' && (debugPayloadJson || true) && (
+                    {page === 'support' && debugPayloadJson && (
                       <Card padding="md" surface="dock" className="space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
                           <p className="text-xs font-semibold text-[var(--orb-text-primary)]">
