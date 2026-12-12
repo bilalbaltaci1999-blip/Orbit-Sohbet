@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Orbit",
-  "short_name": "Orbit",
+  "name": "Orbit Sohbet",
+  "short_name": "Orbit Sohbet",
   "description": "Toplulukların yeni yörüngesi. Sesli odalar, anlık kanallar ve rol tabanlı sunucu yönetimiyle hızlı, güvenli ve düzenli bir sohbet deneyimi.",
   "lang": "tr",
   "dir": "ltr",
@@ -13,12 +13,6 @@
   "background_color": "#1E1F22",
   "categories": ["social", "communication"],
   "icons": [
-    {
-      "src": "/assets/aistudio/IMG_1953_524fd786.jpeg",
-      "sizes": "512x512",
-      "type": "image/jpeg",
-      "purpose": "any"
-    },
     {
       "src": "/pwa-192x192.png",
       "sizes": "192x192",
