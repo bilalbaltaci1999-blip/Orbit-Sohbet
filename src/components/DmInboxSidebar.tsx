@@ -234,7 +234,7 @@ export function DmInboxSidebar({
     [threads, profile.uid, liveProfilesByUid, searchQuery]
   );
 
-  const isFriendsViewActive = activeThreadId === null;
+  const isFriendsViewActive = activeThreadId === null && !activeGroupChatId;
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
