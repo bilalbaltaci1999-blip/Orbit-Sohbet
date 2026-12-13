@@ -955,7 +955,8 @@ export async function createOrbitApp(options: {
     const giphyApiKey = cleanEnvString(env.GIPHY_API_KEY) || cleanEnvString(env.VITE_GIPHY_API_KEY);
     res.json({
       ok: true,
-      klipyConfigured: Boolean(apiKey || giphyApiKey),
+      klipyConfigured: Boolean(apiKey),
+      giphyConfigured: Boolean(giphyApiKey),
       activeProvider: apiKey ? 'klipy' : giphyApiKey ? 'giphy' : 'orbit',
     });
   });
