@@ -234,7 +234,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Resolve RBAC admin session and watch moderator record changes
   const refreshAdminSession = useCallback(async () => {
-    const current = auth.currentUser;
+    let current = auth.currentUser;
+    if (current) {
+      // Firebase keeps emailVerified on a cached User object until reload().
+      // Refresh the user and ID token before evaluating owner/admin access.
+      try {
+        await current.reload();
+        await current.getIdToken(true);
+      } catch {
+        // Continue with the current session so a transient refresh failure
+        // does not crash the app; resolveAdminSession will still enforce access.
+      }
+      current = auth.currentUser;
+    }
     const resolved = await resolveAdminSession(current);
     setAdminSession(resolved);
   }, []);
@@ -246,16 +258,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     let cancelled = false;
-    void resolveAdminSession(user).then((resolved) => {
-      if (!cancelled) {
-        setAdminSession(resolved);
+    // Refresh cached Firebase claims first. In particular, emailVerified can
+    // remain false in a long-lived browser session after the user verifies
+    // their address in another tab/device.
+    void (async () => {
+      try {
+        await user.reload();
+        await user.getIdToken(true);
+      } catch {
+        // The resolver still performs strict verification and returns a safe
+        // denied session if Firebase cannot refresh the current identity.
       }
-    });
+      const current = auth.currentUser || user;
+      const resolved = await resolveAdminSession(current);
+      if (!cancelled) setAdminSession(resolved);
+    })();
     const unsubMod = onSnapshot(
       doc(db, 'platformModerators', user.uid),
       () => {
         if (!cancelled) {
-          void resolveAdminSession(user).then((resolved) => {
+          void resolveAdminSession(auth.currentUser || user).then((resolved) => {
             if (!cancelled) setAdminSession(resolved);
           });
         }
