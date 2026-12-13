@@ -1004,6 +1004,22 @@ export async function createOrbitApp(options: {
       const giphyApiKey = cleanEnvString(env.GIPHY_API_KEY) || cleanEnvString(env.VITE_GIPHY_API_KEY);
       const cacheKey = `trending:${apiKey ? 'klipy' : giphyApiKey ? 'giphy' : 'live'}:${page}:${perPage}`;
 
+      // Return a warm cache before contacting GIPHY; otherwise every trending
+      // request would bypass the cache and consume provider quota.
+      if (!forceRefresh) {
+        const cached = getKlipyCache(cacheKey);
+        if (cached) {
+          res.json({
+            ok: true,
+            configured: true,
+            items: cached.items,
+            page: cached.page,
+            hasNext: cached.hasNext,
+          });
+          return;
+        }
+      }
+
       if (giphyApiKey && !apiKey) {
         const giphy = await fetchFromGiphyUpstream('trending', giphyApiKey, { page, perPage });
         if (giphy.ok) {
