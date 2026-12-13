@@ -5,6 +5,7 @@ import { useOrbitSettings } from '../context/SettingsContext';
 import {
   ORBIT_STATUS_META,
   type DmThreadItem,
+  type GroupChatItem,
   type OrbitAvatarId,
   type OrbitPresenceStatus,
   type UserPersonalNote,
@@ -178,6 +179,10 @@ export function DmInboxSidebar({
   onOpenFriendsView,
   onSelectThread,
   onOpenUserProfile,
+  groupChats = [],
+  activeGroupChatId = null,
+  onSelectGroupChat,
+  onOpenCreateGroup,
 }: {
   profile: UserPublicProfile;
   threads: DmThreadItem[];
@@ -188,6 +193,10 @@ export function DmInboxSidebar({
   onOpenFriendsView: (tab?: OrbitFriendsTabId) => void;
   onSelectThread: (threadId: string) => void;
   onOpenUserProfile: (peerUid: string) => void;
+  groupChats?: GroupChatItem[];
+  activeGroupChatId?: string | null;
+  onSelectGroupChat?: (groupId: string) => void;
+  onOpenCreateGroup?: () => void;
 }) {
   const { settings } = useOrbitSettings();
   const [searchOpen, setSearchOpen] = useState(false);
@@ -319,6 +328,55 @@ export function DmInboxSidebar({
             )}
           </span>
         </button>
+
+        {(groupChats.length > 0 || onOpenCreateGroup) && (
+          <section className="space-y-1.5" aria-label="Grup sohbetleri">
+            <div className="px-2 pt-1 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
+                Grup Sohbetleri
+              </span>
+              {onOpenCreateGroup && (
+                <Button variant="secondary" size="sm" leftIcon={Users} onClick={onOpenCreateGroup}>
+                  Grup
+                </Button>
+              )}
+            </div>
+            {groupChats.map((group) => {
+              const active = activeGroupChatId === group.id;
+              const unread = Boolean(group.lastMessage && group.lastSenderUid && group.lastSenderUid !== profile.uid && !active);
+              return (
+                <button
+                  key={group.id}
+                  type="button"
+                  onClick={() => onSelectGroupChat?.(group.id)}
+                  className={`w-full min-h-[44px] px-2 py-1.5 rounded-[var(--orb-radius-md)] flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[var(--orb-bg-active)] text-[var(--orb-text-primary)]'
+                      : 'text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)]'
+                  }`}
+                  aria-label={group.name}
+                >
+                  {group.photoUrl ? (
+                    <img src={group.photoUrl} alt="" className="w-8 h-8 rounded-lg object-cover shrink-0" />
+                  ) : (
+                    <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-600 to-violet-700 flex items-center justify-center text-[11px] font-bold text-white shrink-0">
+                      {group.initials || group.name.slice(0, 2).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="min-w-0 flex-1">
+                    <span className={`block truncate text-[13px] ${unread ? 'font-bold' : 'font-medium'} text-[var(--orb-text-primary)]`}>
+                      {group.name}
+                    </span>
+                    <span className="block truncate text-[11px] text-[var(--orb-text-muted)]">
+                      {group.lastMessage || `${group.memberUids.length} üye`}
+                    </span>
+                  </span>
+                  {unread && <span className="w-2 h-2 rounded-full bg-[var(--orb-accent)] shrink-0" aria-label="Okunmamış mesaj" />}
+                </button>
+              );
+            })}
+          </section>
+        )}
 
         {/* Active Peers Strip */}
         {settings.appearance.showDmActivityCards && threads.length > 0 && (
