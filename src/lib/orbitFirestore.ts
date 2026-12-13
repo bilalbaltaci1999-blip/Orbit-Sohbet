@@ -4037,21 +4037,31 @@ export async function sendServerInviteViaDm(input: {
   sender: UserPublicProfile;
   recipient: UserPublicProfile;
   server: OrbitServer | null | undefined;
-  serverRef: JoinedServerRef;
+  serverRef?: JoinedServerRef;
   expiresInHours?: number;
+  maxUses?: number;
   customNote?: string;
-}): Promise<{ inviteUrl: string; invite: ServerInviteItem; threadId: string }> {
+  existingCode?: string;
+}): Promise<{ inviteUrl: string; invite: ServerInviteItem; threadId: string; code: string }> {
   if (!input.server) {
     throw new Error('Sunucu ayrıntıları yüklenemedi. Lütfen tekrar deneyin.');
   }
   if (!input.sender.uid || !input.recipient.uid || input.sender.uid === input.recipient.uid) {
     throw new Error('Davet göndermek için geçerli bir alıcı seçin.');
   }
-  const invite = await createServerInviteWithOptions({
-    server: input.server,
-    createdBy: input.sender.uid,
-    expiresInHours: input.expiresInHours,
-  });
+  let invite: ServerInviteItem | null = null;
+  if (input.existingCode) {
+    const existing = await fetchInvitePreview(input.existingCode);
+    if (existing?.serverId === input.server.id) invite = existing;
+  }
+  if (!invite) {
+    invite = await createServerInviteWithOptions({
+      server: input.server,
+      createdBy: input.sender.uid,
+      expiresInHours: input.expiresInHours,
+      maxUses: input.maxUses,
+    });
+  }
   const inviteUrl = `https://orbitsohbet.com/davet/${encodeURIComponent(invite.code)}`;
   const note = (input.customNote || '').trim().slice(0, 500);
   const message = [
@@ -4067,6 +4077,6 @@ export async function sendServerInviteViaDm(input: {
     profile: input.sender,
     content: message,
   });
-  return { inviteUrl, invite, threadId };
+  return { inviteUrl, invite, threadId, code: invite.code };
 }
 
