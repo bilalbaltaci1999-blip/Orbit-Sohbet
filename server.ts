@@ -14,6 +14,7 @@ import {
   foldTurkishText,
   getTurkishGifFallbackQuery,
   normalizeKlipyApiResponse,
+  sanitizeKlipyMediaUrl,
   sanitizeKlipySearchQuery,
   type KlipyGifItem,
 } from './src/lib/orbitKlipy.ts';
@@ -105,6 +106,7 @@ function resolveCombinedEnv(): Record<string, string | undefined> {
     SMTP_FROM_EMAIL: process.env.SMTP_FROM_EMAIL || fileEnv.SMTP_FROM_EMAIL,
     SMTP_FROM: process.env.SMTP_FROM || fileEnv.SMTP_FROM,
     EMAIL_FROM: process.env.EMAIL_FROM || fileEnv.EMAIL_FROM,
+    GIPHY_API_KEY: process.env.GIPHY_API_KEY || fileEnv.GIPHY_API_KEY,
     KLIPY_API_KEY: process.env.KLIPY_API_KEY || fileEnv.KLIPY_API_KEY,
     VITE_KLIPY_API_KEY: process.env.VITE_KLIPY_API_KEY || fileEnv.VITE_KLIPY_API_KEY,
     KLIPY_KEY: process.env.KLIPY_KEY || fileEnv.KLIPY_KEY,
