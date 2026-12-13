@@ -174,6 +174,11 @@ export function RoleManagerModal({
       setError('Rol adı boş olamaz.');
       return;
     }
+    const maxAllowedPos = actorIsOwner ? 499 : Math.max(1, actorHighestPos - 1);
+    const parsedPos = Number(rolePosition);
+    const safePos = activeRole.isDefault
+      ? 0
+      : Math.max(1, Math.min(maxAllowedPos, Number.isFinite(parsedPos) && parsedPos >= 1 ? Math.round(parsedPos) : 1));
     setBusy(true);
     setError(null);
     try {
@@ -182,11 +187,12 @@ export function RoleManagerModal({
         roleId: activeRole.id,
         name: activeRole.isDefault ? '@herkes' : roleName.trim(),
         color: roleColor,
-        position: activeRole.isDefault ? 0 : rolePosition,
+        position: safePos,
         permissions: rolePermissions,
         mentionable: roleMentionable,
         hoist: activeRole.isDefault ? false : roleHoist,
       });
+      setRolePosition(safePos);
       onToast(`${activeRole.isDefault ? '@herkes' : roleName.trim()} rolü kaydedildi.`);
     } catch {
       setError('Rol değişiklikleri kaydedilemedi.');
@@ -353,9 +359,17 @@ export function RoleManagerModal({
                 </p>
               ) : (
                 <>
+                  {!canEditSelected && (
+                    <div className="rounded-[var(--orb-radius-lg)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] px-3.5 py-2.5 text-xs text-[var(--orb-text-muted)]">
+                      {!canManageRoles
+                        ? 'Rol izinlerini yalnızca rol yönetimi yetkisine sahip üyeler düzenleyebilir.'
+                        : 'Bu rol senin en yüksek rolünden yukarıda veya eşit seviyede olduğu için düzenlenemez.'}
+                    </div>
+                  )}
+
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
-                      <p className="text-xs font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
+                      <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
                         Düzenlenen Rol
                       </p>
                       <h3
@@ -390,7 +404,7 @@ export function RoleManagerModal({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <Input
-                      label="ROL ADI"
+                      label="Rol Adı"
                       type="text"
                       maxLength={32}
                       disabled={!canEditSelected || activeRole.isDefault}
@@ -399,20 +413,28 @@ export function RoleManagerModal({
                     />
 
                     <Input
-                      label="ÖNCELİK SIRASI (0–499)"
+                      label="Öncelik Sırası (0–499)"
                       type="number"
                       min={activeRole.isDefault ? 0 : 1}
                       max={actorIsOwner ? 499 : Math.max(1, actorHighestPos - 1)}
                       disabled={!canEditSelected || activeRole.isDefault}
                       value={rolePosition}
-                      onChange={(e) => setRolePosition(Number(e.target.value) || 1)}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        if (raw === '') {
+                          setRolePosition(0);
+                          return;
+                        }
+                        const n = Number(raw);
+                        if (Number.isFinite(n)) setRolePosition(n);
+                      }}
                       className="tabular-nums"
                     />
                   </div>
 
                   {/* Color Swatches */}
                   <div className="space-y-2">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
+                    <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
                       Rol Rengi
                     </p>
                     <div className="flex flex-wrap gap-2">
@@ -465,7 +487,7 @@ export function RoleManagerModal({
                   {/* Permission Matrix */}
                   <div className="space-y-4">
                     <div className="flex items-center justify-between px-1">
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
+                      <p className="text-xs font-semibold text-[var(--orb-text-muted)]">
                         İzinler ({rolePermissions.length}/{ORBIT_PERMISSION_META.length})
                       </p>
                     </div>
@@ -517,7 +539,7 @@ export function RoleManagerModal({
               leftIcon={Search}
               value={memberSearch}
               onChange={(e) => setMemberSearch(e.target.value)}
-              placeholder="Üye adı veya @kullaniciadi ile ara..."
+              placeholder="Üye adı veya @kullanıcı_adı ile ara..."
               aria-label="Üye ara"
             />
 

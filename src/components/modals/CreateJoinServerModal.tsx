@@ -353,7 +353,7 @@ export function CreateJoinServerModal({
               </button>
 
               <div className="space-y-1.5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)] px-1">
+                <p className="text-xs font-semibold text-[var(--orb-text-muted)] px-1">
                   Bir şablon kullanarak başla
                 </p>
                 <div className="orbit-surface rounded-[var(--orb-radius-lg)] divide-y divide-[var(--orb-divider)] overflow-hidden">
@@ -548,8 +548,9 @@ export function CreateJoinServerModal({
                       icon={X}
                       label="Kapat"
                       size="sm"
+                      tone="secondary"
                       onClick={resetAndClose}
-                      className="!bg-[var(--orb-backdrop)] !text-white"
+                      className="bg-black/55 hover:bg-black/75 text-white border-white/15 backdrop-blur-xs"
                     />
                   </div>
                 </div>

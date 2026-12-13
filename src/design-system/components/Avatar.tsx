@@ -40,11 +40,11 @@ const FRAME_CLASSES: Record<string, string> = {
 };
 
 export const AVATAR_STATUS_LABELS: Record<AvatarStatus, string> = {
-  online: 'Çevrimiçi',
+  online: 'Çevrim içi',
   idle: 'Boşta',
   dnd: 'Rahatsız Etme',
   invisible: 'Görünmez',
-  offline: 'Çevrimdışı',
+  offline: 'Çevrim dışı',
 };
 
 export function getAvatarInitials(displayName: string): string {

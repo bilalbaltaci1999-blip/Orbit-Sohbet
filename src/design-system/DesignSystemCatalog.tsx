@@ -664,10 +664,10 @@ export function DesignSystemCatalog({ onBack }: { onBack?: () => void }) {
                     content: (
                       <div className="space-y-2">
                         <ListItem
-                          leading={<Avatar displayName="Orbit Resmi" size="sm" status="online" />}
-                          title="Orbit Resmi Topluluğu"
+                          leading={<Avatar displayName="Orbit Resmî" size="sm" status="online" />}
+                          title="Orbit Resmî Topluluğu"
                           description="Aktif sesli ve yazılı sohbet kanalları"
-                          trailing={<Badge tone="success">Çevrimiçi</Badge>}
+                          trailing={<Badge tone="success">Çevrim içi</Badge>}
                           active
                           onClick={() => {}}
                         />

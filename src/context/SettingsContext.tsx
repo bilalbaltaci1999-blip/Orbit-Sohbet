@@ -106,6 +106,10 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const root = document.documentElement;
     root.setAttribute('data-orbit-theme', effectiveTheme);
+    root.setAttribute('data-orbit-chat-theme', settings.appearance.chatTheme || 'default');
+    root.setAttribute('data-orbit-font', settings.appearance.fontFamily || 'jakarta');
+    root.setAttribute('data-orbit-bubble', settings.appearance.chatBubbleStyle || 'flat');
+    root.setAttribute('lang', settings.language === 'en' ? 'en' : 'tr');
     if (settings.accessibility.highContrastText) {
       root.setAttribute('data-orbit-contrast', 'high');
     } else {
@@ -117,7 +121,15 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       root.classList.add('dark');
     }
     root.style.fontSize = settings.accessibility.largeFontScale ? '17px' : '';
-  }, [effectiveTheme, settings.accessibility.largeFontScale, settings.accessibility.highContrastText]);
+  }, [
+    effectiveTheme,
+    settings.accessibility.largeFontScale,
+    settings.accessibility.highContrastText,
+    settings.appearance.chatTheme,
+    settings.appearance.fontFamily,
+    settings.appearance.chatBubbleStyle,
+    settings.language,
+  ]);
 
   const latestSettingsRef = React.useRef(settings);
   latestSettingsRef.current = settings;

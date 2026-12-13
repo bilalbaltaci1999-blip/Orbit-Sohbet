@@ -41,7 +41,11 @@ import {
 import {
   compressAvatarFileToDataUrl,
   compressBannerFileToDataUrl,
+  detectAnimatedImageFile,
+  isAnimatedImageDataUrl,
+  readFileAsDataUrl,
 } from '../lib/orbitMediaUtils';
+import { ImageCropModal } from './modals/ImageCropModal';
 import {
   ORBIT_AVATAR_ASSETS,
   ORBIT_AVATAR_DECORATION_PRESETS,
@@ -100,7 +104,7 @@ interface ServerSnapshot {
 function getBannerGradient(styleId?: string): string {
   return (
     ORBIT_BANNER_PRESETS.find((b) => b.id === styleId)?.grad ||
-    'from-indigo-700 via-violet-700 to-slate-900'
+    'from-indigo-600 via-violet-700 to-purple-900'
   );
 }
 
@@ -179,6 +183,11 @@ export function OrbitProfileEditor({
   const { settings } = useOrbitSettings();
   const [serverProfileSaving, setServerProfileSaving] = useState(false);
   const [serverProfileNotice, setServerProfileNotice] = useState<NoticeState | null>(null);
+  const [cropModalState, setCropModalState] = useState<{
+    mode: 'avatar' | 'banner';
+    target: 'main' | 'server';
+    sourceDataUrl: string;
+  } | null>(null);
 
   const loadedUidRef = useRef<string | null>(null);
   const earnedPreviewBadges = useMemo(
@@ -394,12 +403,22 @@ export function OrbitProfileEditor({
     setAvatarUploading(true);
     setProfileNotice(null);
     try {
-      const dataUrl = await compressAvatarFileToDataUrl(file);
-      setCustomAvatarUrl(dataUrl);
-      setProfileNotice({
-        type: 'info',
-        text: 'Yeni profil fotoğrafı hazırlandı. Kalıcı olması için Kaydet butonuna bas.',
-      });
+      const animated = await detectAnimatedImageFile(file);
+      if (animated) {
+        const dataUrl = await compressAvatarFileToDataUrl(file);
+        setCustomAvatarUrl(dataUrl);
+        setProfileNotice({
+          type: 'info',
+          text: 'Hareketli profil fotoğrafı kareleri korunarak hazırlandı. Kalıcı olması için Kaydet butonuna bas.',
+        });
+      } else {
+        const rawDataUrl = await readFileAsDataUrl(file);
+        setCropModalState({
+          mode: 'avatar',
+          target: 'main',
+          sourceDataUrl: rawDataUrl,
+        });
+      }
     } catch (err) {
       setProfileNotice({
         type: 'error',
@@ -417,12 +436,22 @@ export function OrbitProfileEditor({
     setBannerUploading(true);
     setProfileNotice(null);
     try {
-      const dataUrl = await compressBannerFileToDataUrl(file);
-      setCustomBannerUrl(dataUrl);
-      setProfileNotice({
-        type: 'info',
-        text: 'Yeni profil afişi hazırlandı. Kalıcı olması için Kaydet butonuna bas.',
-      });
+      const animated = await detectAnimatedImageFile(file);
+      if (animated) {
+        const dataUrl = await compressBannerFileToDataUrl(file);
+        setCustomBannerUrl(dataUrl);
+        setProfileNotice({
+          type: 'info',
+          text: 'Hareketli profil afişi hazırlandı. Kalıcı olması için Kaydet butonuna bas.',
+        });
+      } else {
+        const rawDataUrl = await readFileAsDataUrl(file);
+        setCropModalState({
+          mode: 'banner',
+          target: 'main',
+          sourceDataUrl: rawDataUrl,
+        });
+      }
     } catch (err) {
       setProfileNotice({
         type: 'error',
@@ -440,12 +469,22 @@ export function OrbitProfileEditor({
     setServerAvatarUploading(true);
     setServerProfileNotice(null);
     try {
-      const dataUrl = await compressAvatarFileToDataUrl(file);
-      setServerAvatarUrl(dataUrl);
-      setServerProfileNotice({
-        type: 'info',
-        text: 'Sunucuya özel avatar hazırlandı. Uygulamak için Kaydet butonuna bas.',
-      });
+      const animated = await detectAnimatedImageFile(file);
+      if (animated) {
+        const dataUrl = await compressAvatarFileToDataUrl(file);
+        setServerAvatarUrl(dataUrl);
+        setServerProfileNotice({
+          type: 'info',
+          text: 'Hareketli sunucu avatarı kareleri korunarak hazırlandı. Uygulamak için Kaydet butonuna bas.',
+        });
+      } else {
+        const rawDataUrl = await readFileAsDataUrl(file);
+        setCropModalState({
+          mode: 'avatar',
+          target: 'server',
+          sourceDataUrl: rawDataUrl,
+        });
+      }
     } catch (err) {
       setServerProfileNotice({
         type: 'error',
@@ -463,12 +502,22 @@ export function OrbitProfileEditor({
     setServerBannerUploading(true);
     setServerProfileNotice(null);
     try {
-      const dataUrl = await compressBannerFileToDataUrl(file);
-      setServerBannerUrl(dataUrl);
-      setServerProfileNotice({
-        type: 'info',
-        text: 'Sunucuya özel afiş hazırlandı. Uygulamak için Kaydet butonuna bas.',
-      });
+      const animated = await detectAnimatedImageFile(file);
+      if (animated) {
+        const dataUrl = await compressBannerFileToDataUrl(file);
+        setServerBannerUrl(dataUrl);
+        setServerProfileNotice({
+          type: 'info',
+          text: 'Hareketli sunucu afişi hazırlandı. Uygulamak için Kaydet butonuna bas.',
+        });
+      } else {
+        const rawDataUrl = await readFileAsDataUrl(file);
+        setCropModalState({
+          mode: 'banner',
+          target: 'server',
+          sourceDataUrl: rawDataUrl,
+        });
+      }
     } catch (err) {
       setServerProfileNotice({
         type: 'error',
@@ -879,10 +928,6 @@ export function OrbitProfileEditor({
                 />
               )}
               <OrbitProfileEffectOverlay effectId={profileEffect} />
-              <div
-                aria-hidden="true"
-                className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-transparent"
-              />
               <div className="absolute top-2 right-2 flex items-center gap-1.5">
                 <button
                   type="button"
@@ -917,7 +962,7 @@ export function OrbitProfileEditor({
                   onClick={handleTriggerAvatarUpload}
                   disabled={avatarUploading || serverAvatarUploading}
                   aria-label="Profil fotoğrafını değiştir"
-                  className="relative rounded-full p-1 bg-[var(--orb-bg-primary)] shadow-[var(--orb-shadow-2)] shrink-0 group cursor-pointer"
+                  className="relative rounded-full p-1 bg-[var(--orb-bg-dock)] shadow-[var(--orb-shadow-2)] shrink-0 group cursor-pointer"
                 >
                   <OrbitAvatar
                     avatarId={previewAvatarId}
@@ -930,7 +975,7 @@ export function OrbitProfileEditor({
                   {/* Live presence indicator */}
                   <span
                     title={statusMeta.label}
-                    className={`absolute bottom-1 right-1 w-3.5 h-3.5 rounded-full border-2 border-[var(--orb-bg-primary)] ${statusMeta.dotClass}`}
+                    className={`absolute bottom-1 right-1 w-3.5 h-3.5 rounded-full border-2 border-[var(--orb-bg-dock)] ${statusMeta.dotClass}`}
                   />
                   {/* Always-visible touch edit badge */}
                   <span
@@ -954,6 +999,11 @@ export function OrbitProfileEditor({
                   <p className="text-base font-bold text-[var(--orb-text-primary)] truncate">
                     <OrbitDisplayName name={previewDisplayName} styleId={previewDisplayStyle} />
                   </p>
+                  {isAnimatedImageDataUrl(previewAvatarUrl) && (
+                    <Badge tone="accent" size="sm">
+                      Hareketli
+                    </Badge>
+                  )}
                   {!isServerScope && serverTagLabel && (
                     <button
                       type="button"
@@ -965,7 +1015,7 @@ export function OrbitProfileEditor({
                       title="Sunucu etiketini düzenle"
                       className="cursor-pointer"
                     >
-                      <Badge tone="accent" size="sm" className="font-mono tracking-wider uppercase">
+                      <Badge tone="accent" size="sm" className="font-mono uppercase">
                         {serverTagLabel}
                       </Badge>
                     </button>
@@ -1242,11 +1292,20 @@ export function OrbitProfileEditor({
                   <div className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <p className="text-sm font-bold text-[var(--orb-text-primary)]">
-                          {isServerScope ? 'Sunucu Avatarı' : 'Profil Fotoğrafı'}
-                        </p>
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-bold text-[var(--orb-text-primary)]">
+                            {isServerScope ? 'Sunucu Avatarı' : 'Profil Fotoğrafı'}
+                          </p>
+                          {isAnimatedImageDataUrl(
+                            isServerScope ? serverAvatarUrl : customAvatarUrl
+                          ) && (
+                            <Badge tone="accent" size="sm">
+                              Hareketli
+                            </Badge>
+                          )}
+                        </div>
                         <p className="text-xs text-[var(--orb-text-muted)]">
-                          Cihazından fotoğraf yükle veya hazır Orbit avatarlarından seç.
+                          PNG/JPG yükleyip kırpabilir, hareketli GIF/WebP yükleyebilir veya hazır avatar seçebilirsin.
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
@@ -1334,7 +1393,7 @@ export function OrbitProfileEditor({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <p className="text-sm font-bold text-[var(--orb-text-primary)]">
-                          {isServerScope ? 'Sunucu Profil Afişi' : 'Profil Afişi (Banner)'}
+                          {isServerScope ? 'Sunucu Profil Afişi' : 'Profil Afişi'}
                         </p>
                         <p className="text-xs text-[var(--orb-text-muted)]">
                           {isServerScope
@@ -1711,7 +1770,7 @@ export function OrbitProfileEditor({
       <Modal
         open={serverPickerOpen}
         onClose={() => setServerPickerOpen(false)}
-        title="Bir sunucu seç"
+        title="Sunucu Seç"
         size="sm"
       >
         <div className="space-y-3">
@@ -1829,7 +1888,7 @@ export function OrbitProfileEditor({
             placeholder="ORBIT veya DEV26"
             hint="2–5 karakter; harf (A-Z) ve sayı (0-9) kullanabilirsin."
             error={tagDraftError || undefined}
-            className="font-mono uppercase tracking-wider"
+            className="font-mono uppercase"
           />
 
           {joinedServers.length > 0 && (
@@ -1876,7 +1935,7 @@ export function OrbitProfileEditor({
                         </span>
                       </span>
                       <span className="inline-flex items-center gap-2 shrink-0">
-                        <Badge tone="accent" size="sm" className="font-mono tracking-wider uppercase">
+                        <Badge tone="accent" size="sm" className="font-mono uppercase">
                           {suggestedTag}
                         </Badge>
                         {selected && <Icon icon={Check} size="sm" tone="accent" />}
@@ -1889,6 +1948,45 @@ export function OrbitProfileEditor({
           )}
         </div>
       </Modal>
+
+      <ImageCropModal
+        open={Boolean(cropModalState)}
+        mode={cropModalState?.mode || 'avatar'}
+        sourceDataUrl={cropModalState?.sourceDataUrl || ''}
+        onClose={() => setCropModalState(null)}
+        onConfirm={(croppedUrl: string) => {
+          if (!cropModalState) return;
+          if (cropModalState.target === 'server') {
+            if (cropModalState.mode === 'avatar') {
+              setServerAvatarUrl(croppedUrl);
+              setServerProfileNotice({
+                type: 'info',
+                text: 'Sunucuya özel avatar kırpıldı. Uygulamak için Kaydet butonuna bas.',
+              });
+            } else {
+              setServerBannerUrl(croppedUrl);
+              setServerProfileNotice({
+                type: 'info',
+                text: 'Sunucuya özel afiş kırpıldı. Uygulamak için Kaydet butonuna bas.',
+              });
+            }
+          } else {
+            if (cropModalState.mode === 'avatar') {
+              setCustomAvatarUrl(croppedUrl);
+              setProfileNotice({
+                type: 'info',
+                text: 'Profil fotoğrafı kırpıldı ve hazırlandı. Kalıcı olması için Kaydet butonuna bas.',
+              });
+            } else {
+              setCustomBannerUrl(croppedUrl);
+              setProfileNotice({
+                type: 'info',
+                text: 'Profil afişi kırpıldı ve hazırlandı. Kalıcı olması için Kaydet butonuna bas.',
+              });
+            }
+          }
+        }}
+      />
     </div>
   );
 }

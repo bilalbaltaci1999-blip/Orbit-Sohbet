@@ -1,5 +1,7 @@
 import { getMessaging, getToken, isSupported, onMessage } from 'firebase/messaging';
 import { app, resolvedFirebaseMessagingSenderId } from './firebase';
+import { orbitClientConfig } from './orbitConfig';
+import { resolveOrbitApiUrl } from './orbitApi';
 
 export type BrowserPushPermission = 'granted' | 'denied' | 'default' | 'unsupported';
 
@@ -60,7 +62,7 @@ export async function registerOrbitServiceWorker(): Promise<ServiceWorkerRegistr
 
 export async function fetchPushServerConfig(): Promise<PushServerConfig | null> {
   try {
-    const res = await fetch('/api/push/config', { method: 'GET' });
+    const res = await fetch(resolveOrbitApiUrl('/api/push/config'), { method: 'GET' });
     if (!res.ok) return null;
     const data = (await res.json()) as Partial<PushServerConfig> & { ok?: boolean };
     if (!data.ok) return null;
@@ -76,9 +78,7 @@ export async function fetchPushServerConfig(): Promise<PushServerConfig | null> 
 }
 
 export async function resolveVapidPublicKey(): Promise<string> {
-  const clientEnv =
-    ((import.meta as unknown as { env?: Record<string, string | undefined> }).env
-      ?.VITE_FIREBASE_VAPID_KEY || '').trim();
+  const clientEnv = orbitClientConfig.vapidPublicKey.trim();
   if (clientEnv) return clientEnv;
   const serverCfg = await fetchPushServerConfig();
   return (serverCfg?.vapidPublicKey || '').trim();

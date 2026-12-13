@@ -452,6 +452,7 @@ export function OrbitVoicePlayer({
 
 export function OrbitMediaPicker({
   mode,
+  allowEmojiTab = true,
   allowGifTab = true,
   allowStickerTab = true,
   allowCustomTokens = true,
@@ -463,6 +464,7 @@ export function OrbitMediaPicker({
   onClose,
 }: {
   mode: 'emoji' | 'sticker' | 'gif';
+  allowEmojiTab?: boolean;
   allowGifTab?: boolean;
   allowStickerTab?: boolean;
   allowCustomTokens?: boolean;
@@ -578,14 +580,13 @@ export function OrbitMediaPicker({
         setKlipyPage(res.page);
         setKlipyHasNext(res.hasNext);
         setKlipyItems((prev) => {
-          if (!opts.append) return res.items;
-          const seen = new Set(prev.map((item) => item.id));
-          const merged = [...prev];
+          const base = opts.append ? prev : [];
+          const seen = new Set(base.map((item) => item.id));
+          const merged = [...base];
           for (const item of res.items) {
-            if (!seen.has(item.id)) {
-              seen.add(item.id);
-              merged.push(item);
-            }
+            if (!item.id || seen.has(item.id)) continue;
+            seen.add(item.id);
+            merged.push(item);
           }
           return merged;
         });
@@ -752,16 +753,18 @@ export function OrbitMediaPicker({
     >
       <div className="px-3 pt-3 pb-2 border-b border-[var(--orb-divider)] flex items-center justify-between gap-2">
         <div className="flex items-center gap-1 overflow-x-auto">
-          <Button
-            variant={mode === 'emoji' ? 'primary' : 'ghost'}
-            size="sm"
-            onClick={() => {
-              setSearchQuery('');
-              onSwitchTab?.('emoji');
-            }}
-          >
-            😊 Emojiler
-          </Button>
+          {allowEmojiTab && (
+            <Button
+              variant={mode === 'emoji' ? 'primary' : 'ghost'}
+              size="sm"
+              onClick={() => {
+                setSearchQuery('');
+                onSwitchTab?.('emoji');
+              }}
+            >
+              😊 Emojiler
+            </Button>
+          )}
           {allowStickerTab && (
             <Button
               variant={mode === 'sticker' ? 'primary' : 'ghost'}
@@ -774,18 +777,23 @@ export function OrbitMediaPicker({
               🦊 Çıkartma
             </Button>
           )}
-          {allowGifTab && (
-            <Button
-              variant={mode === 'gif' ? 'primary' : 'ghost'}
-              size="sm"
-              onClick={() => {
-                setSearchQuery('');
-                onSwitchTab?.('gif');
-              }}
-            >
-              🎞️ GIF
-            </Button>
-          )}
+          {allowGifTab &&
+            (allowEmojiTab || allowStickerTab ? (
+              <Button
+                variant={mode === 'gif' ? 'primary' : 'ghost'}
+                size="sm"
+                onClick={() => {
+                  setSearchQuery('');
+                  onSwitchTab?.('gif');
+                }}
+              >
+                🎞️ GIF
+              </Button>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-bold text-[var(--orb-text-primary)]">
+                🎞️ GIF
+              </span>
+            ))}
         </div>
         <IconButton icon={X} label="Seçiciyi kapat" size="sm" onClick={onClose} />
       </div>
@@ -821,7 +829,7 @@ export function OrbitMediaPicker({
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5" role="group" aria-label="Emoji ten tonu seçici">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--orb-text-muted)]">
+                <span className="text-[11px] font-semibold text-[var(--orb-text-muted)]">
                   Ten Tonu:
                 </span>
                 {EMOJI_SKIN_TONES.map((tone) => {
@@ -995,7 +1003,7 @@ export function OrbitMediaPicker({
             <div className="space-y-3.5">
               {emojiCategory === 'all' && !searchQuery.trim() && recentEmojis.length > 0 && (
                 <div className="space-y-1.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)] px-1 flex items-center justify-between">
+                  <p className="text-[11px] font-semibold text-[var(--orb-text-muted)] px-1 flex items-center justify-between">
                     <span>Sık &amp; Son Kullanılanlar</span>
                     <span>{recentEmojis.slice(0, 8).length}</span>
                   </p>
@@ -1037,7 +1045,7 @@ export function OrbitMediaPicker({
               {(emojiCategory === 'server' || emojiCategory === 'all') &&
                 filteredServerEmojis.length > 0 && (
                   <div className="space-y-1.5">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)] px-1 flex items-center justify-between">
+                    <p className="text-[11px] font-semibold text-[var(--orb-text-muted)] px-1 flex items-center justify-between">
                       <span>Sunucu Emojileri</span>
                       <span>{filteredServerEmojis.length}</span>
                     </p>
@@ -1085,7 +1093,7 @@ export function OrbitMediaPicker({
               {groupedEmojiSections.length > 0 ? (
                 groupedEmojiSections.map((section) => (
                   <div key={section.id} className="space-y-1.5">
-                    <p className="sticky top-0 z-10 bg-[var(--orb-bg-surface)]/95 backdrop-blur-sm py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)] px-1 flex items-center justify-between">
+                    <p className="sticky top-0 z-10 bg-[var(--orb-bg-surface)]/95 backdrop-blur-sm py-0.5 text-[11px] font-semibold text-[var(--orb-text-muted)] px-1 flex items-center justify-between">
                       <span className="inline-flex items-center gap-1">
                         <span>{section.icon}</span>
                         <span>{section.label}</span>
@@ -1181,8 +1189,8 @@ export function OrbitMediaPicker({
                   <Icon icon={Loader2} size="xs" tone="accent" className="animate-spin" />
                   <span>
                     {debouncedGifQuery
-                      ? `"${debouncedGifQuery}" için GIF'ler aranıyor...`
-                      : 'Trend GIF\'ler yükleniyor...'}
+                      ? `"${debouncedGifQuery}" için GIF’ler aranıyor...`
+                      : 'Trend GIF’ler yükleniyor...'}
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-2" aria-hidden="true">
@@ -1221,15 +1229,15 @@ export function OrbitMediaPicker({
             {!klipyLoading && hasLiveKlipyItems && (
               <div className="space-y-2">
                 <div className="flex items-center justify-between px-0.5">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
+                  <span className="text-[11px] font-semibold text-[var(--orb-text-muted)]">
                     {debouncedGifQuery
                       ? `${klipyItems[0]?.source === 'klipy' ? 'Klipy' : 'Canlı'} Sonuçları · "${debouncedGifQuery}"`
                       : gifCategory === 'trending'
-                        ? `${klipyItems[0]?.source === 'klipy' ? 'Klipy' : 'Orbit Canlı'} · Trend GIF'ler`
+                        ? `${klipyItems[0]?.source === 'klipy' ? 'Klipy' : 'Orbit Canlı'} · Trend GIF’ler`
                         : `${klipyItems[0]?.source === 'klipy' ? 'Klipy' : 'Orbit Canlı'} · ${GIF_CATEGORIES.find((c) => c.id === gifCategory)?.label || 'GIF'}`}
                   </span>
-                  <span className="text-[10px] font-semibold text-[var(--orb-text-subtle)]">
-                    {klipyItems[0]?.source === 'klipy' ? 'KLIPY' : 'CANLI GIF'}
+                  <span className="text-[11px] font-semibold text-[var(--orb-text-subtle)]">
+                    {klipyItems[0]?.source === 'klipy' ? 'Klipy' : 'Canlı GIF'}
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -1261,7 +1269,7 @@ export function OrbitMediaPicker({
 
             {shouldShowFallbackPresets && fallbackOrbitGifs.length > 0 && (
               <div className="space-y-1.5">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)] px-0.5">
+                <p className="text-[11px] font-semibold text-[var(--orb-text-muted)] px-0.5">
                   {gifCategory === 'trending' ? 'Orbit Popüler GIF\'ler' : 'Orbit GIF Koleksiyonu'}
                 </p>
                 <div className="grid grid-cols-2 gap-2">

@@ -193,7 +193,7 @@ export function OrbitNotificationCenter({
 
       {/* Quick Presence Strip */}
       <div className="px-3 py-2.5 border-b border-[var(--orb-divider)] bg-[var(--orb-bg-dock)]/60 space-y-2 shrink-0">
-        <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Çevrimiçi durumu seç">
+        <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Çevrim içi durumu seç">
           {(Object.keys(ORBIT_STATUS_META) as OrbitPresenceStatus[]).map((st) => {
             const active = currentStatus === st;
             return (
@@ -341,7 +341,7 @@ export function OrbitNotificationCenter({
                   </div>
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <div className="flex items-center justify-between gap-1.5">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--orb-accent-text)] truncate">
+                      <span className="text-[11px] font-semibold text-[var(--orb-accent-text)] truncate">
                         {getNotificationCategoryLabel(item.type)}
                       </span>
                       <span className="text-[10px] text-[var(--orb-text-muted)] tabular-nums shrink-0 inline-flex items-center gap-1">

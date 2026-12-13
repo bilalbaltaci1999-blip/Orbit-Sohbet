@@ -74,14 +74,14 @@ const SHOP_FRAMES = [
 ];
 
 const SHOP_BANNERS = [
-  { id: 'nebula', name: 'Derin Nebula', grad: 'from-indigo-700 via-violet-700 to-slate-900', price: 0 },
-  { id: 'azure', name: 'Okyanus Ufku', grad: 'from-sky-500 via-blue-700 to-slate-900', price: 450 },
-  { id: 'aurora', name: 'Kuzey Işıkları', grad: 'from-emerald-600 via-teal-700 to-indigo-950', price: 700 },
-  { id: 'gold', name: 'Güneş Tutulması', grad: 'from-amber-500 via-orange-600 to-slate-900', price: 850 },
+  { id: 'nebula', name: 'Derin Nebula', grad: 'from-indigo-600 via-violet-700 to-purple-900', price: 0 },
+  { id: 'azure', name: 'Okyanus Ufku', grad: 'from-sky-500 via-blue-600 to-indigo-800', price: 450 },
+  { id: 'aurora', name: 'Kuzey Işıkları', grad: 'from-emerald-500 via-teal-600 to-cyan-800', price: 700 },
+  { id: 'gold', name: 'Güneş Tutulması', grad: 'from-amber-400 via-orange-500 to-rose-700', price: 850 },
 ];
 
 const QUEST_LIST = [
-  { id: 'q-beta', title: 'Kurucu Beta Keşfi', desc: 'Orbit Resmi Topluluğu kanallarına göz at ve bir tepki bırak', reward: 350 },
+  { id: 'q-beta', title: 'Kurucu Beta Keşfi', desc: 'Orbit Resmî Topluluğu kanallarına göz at ve bir tepki bırak', reward: 350 },
   { id: 'q-voice', title: 'Akustik Test', desc: 'Sesli Sohbet odasına katıl veya mikrofon testi yap', reward: 500 },
   { id: 'q-feedback', title: 'Topluluk Sesi', desc: 'Beta Merkezi üzerinden bir özellik önerisi paylaş', reward: 750 },
 ];
@@ -117,6 +117,7 @@ export function OrbitHubViews({
   const { settings, updateSettings } = useOrbitSettings();
   const [discoverServers, setDiscoverServers] = useState<OrbitServer[]>([]);
   const [discoverSearch, setDiscoverSearch] = useState('');
+  const [discoverError, setDiscoverError] = useState<string | null>(null);
   const [claimedQuests, setClaimedQuests] = useState<string[]>(() => {
     try {
       const saved = window.localStorage.getItem(`orbit_claimed_quests_${profile.uid}`);
@@ -159,7 +160,14 @@ export function OrbitHubViews({
     const unsub = onSnapshot(
       q,
       (snap) => {
-        setDiscoverServers(snap.docs.map((d) => d.data() as OrbitServer));
+        const seen = new Set<string>();
+        const list: OrbitServer[] = [];
+        for (const d of snap.docs) {
+          if (seen.has(d.id)) continue;
+          seen.add(d.id);
+          list.push({ ...(d.data() as OrbitServer), id: d.id });
+        }
+        setDiscoverServers(list);
       },
       (err) => {
         console.error('Discover servers listener error:', err);
@@ -181,10 +189,13 @@ export function OrbitHubViews({
     const unsub = onSnapshot(
       q,
       (snap) => {
-        const list = snap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<BetaFeedbackItem, 'id'>),
-        }));
+        const seen = new Set<string>();
+        const list: BetaFeedbackItem[] = [];
+        for (const d of snap.docs) {
+          if (seen.has(d.id)) continue;
+          seen.add(d.id);
+          list.push({ ...(d.data() as Omit<BetaFeedbackItem, 'id'>), id: d.id });
+        }
         list.sort((a, b) => (b.createdAt?.toMillis() || 0) - (a.createdAt?.toMillis() || 0));
         setMyFeedback(list);
       },
@@ -319,7 +330,7 @@ export function OrbitHubViews({
       setFeedbackDetails('');
       setFeedbackNotice({
         type: 'success',
-        text: "Geri bildirimin iletildi ve adın Teşekkürler Onur Duvarı'na eklendi!",
+        text: 'Geri bildirimin iletildi ve adın Teşekkürler Onur Duvarı’na eklendi!',
       });
     } catch {
       setFeedbackNotice({ type: 'error', text: 'Geri bildirim gönderilirken hata oluştu.' });
@@ -426,6 +437,21 @@ export function OrbitHubViews({
                   </div>
                 </div>
 
+                {discoverError && (
+                  <div
+                    role="alert"
+                    className="rounded-[var(--orb-radius-lg)] border border-[var(--orb-danger)] bg-[var(--orb-danger-soft)] px-3.5 py-2.5 text-xs text-[var(--orb-danger-text)] flex items-center justify-between gap-2"
+                  >
+                    <span>{discoverError}</span>
+                    <IconButton
+                      icon={X}
+                      label="Hatayı kapat"
+                      size="sm"
+                      onClick={() => setDiscoverError(null)}
+                    />
+                  </div>
+                )}
+
                 {filteredDiscover.length === 0 ? (
                   discoverSearch.trim() ? (
                     <OrbitSearchEmptyState
@@ -514,6 +540,7 @@ export function OrbitHubViews({
                                 if (joined) {
                                   onEnterServer(srv.id);
                                 } else {
+                                  setDiscoverError(null);
                                   setJoiningServerId(srv.id);
                                   void joinServerViaInvite(profile, {
                                     code: srv.inviteCode,
@@ -531,6 +558,13 @@ export function OrbitHubViews({
                                     createdBy: srv.ownerUid,
                                   })
                                     .then(() => onEnterServer(srv.id))
+                                    .catch((err) => {
+                                      setDiscoverError(
+                                        err instanceof Error && err.message
+                                          ? err.message
+                                          : `${srv.name} topluluğuna katılınamadı. Lütfen tekrar dene.`
+                                      );
+                                    })
                                     .finally(() => setJoiningServerId(null));
                                 }
                               }}
@@ -610,8 +644,20 @@ export function OrbitHubViews({
               </div>
 
               {shopNotice && (
-                <div className="rounded-[var(--orb-radius-md)] border border-[var(--orb-border-subtle)] bg-[var(--orb-accent-soft)] p-3 text-xs text-[var(--orb-accent-text)]">
-                  {shopNotice}
+                <div
+                  role="status"
+                  className="rounded-[var(--orb-radius-lg)] border border-[var(--orb-border-subtle)] bg-[var(--orb-accent-soft)] px-3.5 py-2.5 text-xs text-[var(--orb-accent-text)] flex items-center justify-between gap-2.5"
+                >
+                  <span className="inline-flex items-center gap-2 min-w-0">
+                    <Icon icon={CheckCircle2} size="sm" tone="accent" className="shrink-0" />
+                    <span className="leading-relaxed">{shopNotice}</span>
+                  </span>
+                  <IconButton
+                    icon={X}
+                    label="Bildirimi kapat"
+                    size="sm"
+                    onClick={() => setShopNotice(null)}
+                  />
                 </div>
               )}
 
@@ -660,6 +706,7 @@ export function OrbitHubViews({
                             variant={equipped ? 'secondary' : 'primary'}
                             size="sm"
                             onClick={() => void handleEquipOrBuyFrame(frame.id, frame.price)}
+                            className="tabular-nums"
                           >
                             {equipped ? 'Kullanımda' : frame.price === 0 ? 'Seç' : `${frame.price} ORBS`}
                           </Button>
@@ -700,6 +747,7 @@ export function OrbitHubViews({
                               variant={equipped ? 'secondary' : 'primary'}
                               size="sm"
                               onClick={() => void handleEquipOrBuyBanner(banner.id, banner.price)}
+                              className="tabular-nums"
                             >
                               {equipped ? 'Aktif' : banner.price === 0 ? 'Seç' : `${banner.price} ORBS`}
                             </Button>
@@ -752,8 +800,20 @@ export function OrbitHubViews({
                 </div>
               </Card>
               {shopNotice && (
-                <div className="rounded-[var(--orb-radius-md)] border border-[var(--orb-border-subtle)] bg-[var(--orb-accent-soft)] p-3 text-xs text-[var(--orb-accent-text)]">
-                  {shopNotice}
+                <div
+                  role="status"
+                  className="rounded-[var(--orb-radius-lg)] border border-[var(--orb-border-subtle)] bg-[var(--orb-accent-soft)] px-3.5 py-2.5 text-xs text-[var(--orb-accent-text)] flex items-center justify-between gap-2.5"
+                >
+                  <span className="inline-flex items-center gap-2 min-w-0">
+                    <Icon icon={CheckCircle2} size="sm" tone="accent" className="shrink-0" />
+                    <span className="leading-relaxed">{shopNotice}</span>
+                  </span>
+                  <IconButton
+                    icon={X}
+                    label="Bildirimi kapat"
+                    size="sm"
+                    onClick={() => setShopNotice(null)}
+                  />
                 </div>
               )}
             </div>
@@ -852,7 +912,7 @@ export function OrbitHubViews({
                       </div>
                       {feedbackNotice.type === 'success' && onOpenCredits && (
                         <Button variant="secondary" size="sm" onClick={onOpenCredits}>
-                          Teşekkürler Duvarını Gör
+                          Teşekkürler Duvarı’nı Gör
                         </Button>
                       )}
                     </motion.div>
