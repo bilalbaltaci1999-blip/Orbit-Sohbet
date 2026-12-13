@@ -430,6 +430,8 @@ export function ServerInviteModal({
   server,
   profile,
   contacts,
+  friendUids = [],
+  serverMemberUids = [],
   canManageInvites,
   onClose,
   onToast,
@@ -438,6 +440,8 @@ export function ServerInviteModal({
   server: OrbitServer | null;
   profile: UserPublicProfile;
   contacts: UserPublicProfile[];
+  friendUids?: string[];
+  serverMemberUids?: string[];
   canManageInvites: boolean;
   onClose: () => void;
   onToast?: (msg: string) => void;
@@ -477,8 +481,12 @@ export function ServerInviteModal({
           c.displayName.toLocaleLowerCase('tr').includes(q) ||
           c.username.toLocaleLowerCase('tr').includes(q)
       )
+      .sort((a, b) => {
+        const rank = (uid: string) => serverMemberUids.includes(uid) ? 2 : friendUids.includes(uid) ? 0 : 1;
+        return rank(a.uid) - rank(b.uid) || a.displayName.localeCompare(b.displayName, 'tr');
+      })
       .slice(0, 30);
-  }, [contacts, profile.uid, search]);
+  }, [contacts, profile.uid, search, friendUids, serverMemberUids]);
 
   if (!open || !server) return null;
 
@@ -600,12 +608,24 @@ export function ServerInviteModal({
                 </p>
               </div>
             ) : (
-              filteredContacts.map((c) => {
+              filteredContacts.map((c, index) => {
                 const invited = Boolean(invitedUids[c.uid]);
                 const busy = invitingUid === c.uid;
+                const isMember = serverMemberUids.includes(c.uid);
+                const isFriend = friendUids.includes(c.uid);
+                const groupLabel = isMember ? 'Sunucuda' : isFriend ? 'Arkadaşların' : 'Diğer kişiler';
+                const previous = filteredContacts[index - 1];
+                const previousLabel = previous
+                  ? serverMemberUids.includes(previous.uid) ? 'Sunucuda' : friendUids.includes(previous.uid) ? 'Arkadaşların' : 'Diğer kişiler'
+                  : '';
                 return (
+                  <React.Fragment key={c.uid}>
+                  {groupLabel !== previousLabel && (
+                    <p className="px-3.5 py-2 text-[11px] font-bold uppercase tracking-wider text-[var(--orb-text-muted)]">
+                      {groupLabel}
+                    </p>
+                  )}
                   <div
-                    key={c.uid}
                     className="px-3.5 py-2.5 flex items-center justify-between gap-3"
                   >
                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -632,6 +652,9 @@ export function ServerInviteModal({
                       </div>
                     </div>
 
+                    {isMember ? (
+                      <span className="text-[11px] font-semibold text-[var(--orb-text-muted)]">Sunucuda</span>
+                    ) : (
                     <Button
                       type="button"
                       variant="secondary"
@@ -648,7 +671,9 @@ export function ServerInviteModal({
                     >
                       {invited ? 'Davet edildi' : 'Davet et'}
                     </Button>
+                    )}
                   </div>
+                  </React.Fragment>
                 );
               })
             )}
