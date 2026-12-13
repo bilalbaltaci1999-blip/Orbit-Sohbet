@@ -5,7 +5,7 @@ Bu doküman Orbit projesindeki tüm ortam değişkenlerinin tek merkezî referan
 
 ---
 
-## 1. Kanonik Ortam Değişkenleri (27 Değişken)
+## 1. Kanonik Ortam Değişkenleri (28 Değişken)
 
 | İsim | Kullanım Amacı | İlgili Servis | Zorunluluk Durumu | Kullanıldığı Ortam | Güvenli Yapılandırma Yöntemi |
 |---|---|---|---|---|---|
@@ -33,6 +33,7 @@ Bu doküman Orbit projesindeki tüm ortam değişkenlerinin tek merkezî referan
 | `SMTP_PASS` | SMTP uygulama şifresi veya API anahtarı (**GİZLİ**) | SMTP / OTP | Koşullu | `server` (Yalnızca Vercel/Backend) | Vercel Environment Variables (Encrypted Secret) |
 | `SMTP_FROM_NAME` | Giden e-postalarda görünen gönderici adı (`Orbit`) | SMTP / OTP | İsteğe Bağlı | `server` | Vercel Environment Variables |
 | `SMTP_FROM_EMAIL` | Giden e-postalarda `From` e-posta adresi | SMTP / OTP | İsteğe Bağlı | `server` | Vercel Environment Variables |
+| `GIPHY_API_KEY` | GIPHY GIF arama/trend proxy anahtarı (**GİZLİ**); Klipy anahtarından ayrıdır | GIPHY GIF | İsteğe Bağlı | `server` (Yalnızca Backend) | Vercel Environment Variables (Encrypted Secret). `VITE_` ön eki kullanmayın. |
 | `KLIPY_API_KEY` | Klipy GIF arama/trend proxy anahtarı (**GİZLİ**) | Klipy GIF | İsteğe Bağlı | `server` (Yalnızca Vercel/Backend) | Vercel Environment Variables (Encrypted Secret). Yoksa yerleşik GIF akışı çalışır. |
 | `ORBIT_PLATFORM_OWNER_EMAILS` | Platform sahibi doğrulanmış e-posta adresleri (virgüllü sunucu listesi) | Yönetim Paneli RBAC | İsteğe Bağlı | `server` (Yalnızca Backend) | Vercel Environment Variables veya `.env` |
 | `ORBIT_PLATFORM_OWNER_UIDS` | Platform sahibi Firebase UID listesi (virgüllü sunucu listesi) | Yönetim Paneli RBAC | İsteğe Bağlı | `server` (Yalnızca Backend) | Vercel Environment Variables veya `.env` |
@@ -44,7 +45,7 @@ Bu doküman Orbit projesindeki tüm ortam değişkenlerinin tek merkezî referan
 Tüm gerçek gizli anahtarlar Vercel proje ayarlarındaki **Settings → Environment Variables** bölümünde tutulur:
 
 1. **Production**
-   - Gizli anahtarlar: `GEMINI_API_KEY`, `OTP_HMAC_SECRET`, `SMTP_PASS`, `KLIPY_API_KEY`
+   - Gizli anahtarlar: `GEMINI_API_KEY`, `OTP_HMAC_SECRET`, `SMTP_PASS`, `GIPHY_API_KEY`, `KLIPY_API_KEY`
    - Sunucu yapılandırması: `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL`, `CORS_ALLOWED_ORIGINS` (canlı frontend domainleri), `FIREBASE_PROJECT_ID`
    - İstemci yapılandırması (isteğe bağlı / `firebase-applet-config.json` yedeği): `VITE_FIREBASE_*`, `VITE_FIREBASE_VAPID_KEY`, `VITE_ORBIT_MAINTENANCE`
 2. **Preview**
@@ -59,7 +60,7 @@ Tüm gerçek gizli anahtarlar Vercel proje ayarlarındaki **Settings → Environ
 
 Orbit’in çalışması tek bir Google AI Studio hesabının Secrets paneline bağlı değildir:
 
-1. **Gizli Anahtarlar Yalnızca Backend’de:** `GEMINI_API_KEY`, `OTP_HMAC_SECRET`, `SMTP_PASS` ve `KLIPY_API_KEY` asla Vite frontend paketine (`import.meta.env`) dâhil edilmez; tüm çağrılar `/api/gemini/assist`, `/api/auth/*`, `/api/smtp/*`, `/api/gifs/*` üzerinden sunucuda çalışır.
+1. **Gizli Anahtarlar Yalnızca Backend’de:** `GEMINI_API_KEY`, `OTP_HMAC_SECRET`, `SMTP_PASS`, `GIPHY_API_KEY` ve `KLIPY_API_KEY` asla Vite frontend paketine (`import.meta.env`) dâhil edilmez; tüm çağrılar `/api/gemini/assist`, `/api/auth/*`, `/api/smtp/*`, `/api/gifs/*` üzerinden sunucuda çalışır.
 2. **Yetkilendirme ve Hız Sınırlaması:** Tüm hassas backend uç noktaları Firebase ID Token (`Authorization: Bearer <idToken>`) doğrular, kullanıcı başına rate limit uygular (`checkRateLimit`) ve CORS tarafında yalnızca `CORS_ALLOWED_ORIGINS` içindeki açık domainlere izin verir (wildcard `*` kesinlikle reddedilir).
 3. **İkinci AI Studio Hesabından Bağlantı:**
    - İkinci AI Studio hesabında projeyi açtığınızda gizli anahtar girmeniz **gerekmez**.
