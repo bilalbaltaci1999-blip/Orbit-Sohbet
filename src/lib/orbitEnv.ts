@@ -285,6 +285,19 @@ export const ORBIT_ENV_CATALOG: readonly OrbitEnvDefinition[] = [
     affectedFeatures: ['Giden e-posta gönderici adresi'],
   },
 
+  // GIF Providers (separate credentials; Klipy remains independent from GIPHY)
+  {
+    name: 'GIPHY_API_KEY',
+    scope: 'server',
+    service: 'klipy',
+    requirement: 'optional',
+    secret: true,
+    description:
+      'GIPHY GIF API sunucu anahtarı. KLIPY_API_KEY ile ayrı tutulur; GIPHY sağlayıcısı yalnızca kendi anahtarıyla etkinleşir.',
+    formatHint: 'GIPHY API key (yalnızca sunucu; VITE_ ön eki kullanmayın)',
+    affectedFeatures: ['GIPHY GIF trend & arama proxy’si'],
+  },
+
   // Klipy GIF Service
   {
     name: 'KLIPY_API_KEY',
