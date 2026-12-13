@@ -1344,6 +1344,10 @@ service cloud.firestore {
               && isValidUserNotification(incoming(), userId, notificationId)
               && incoming().senderUid == request.auth.uid
               && incoming().read == false
+              && (incoming().type != 'group_message'
+                || (('groupId' in incoming())
+                  && isGroupChatMemberFor(incoming().groupId, request.auth.uid)
+                  && isGroupChatMemberFor(incoming().groupId, userId)))
               && incoming().createdAt == request.time
               && incoming().updatedAt == request.time
             ) || (
