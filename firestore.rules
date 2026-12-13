@@ -717,7 +717,6 @@ service cloud.firestore {
         && data.ownerUid is string && isValidId(data.ownerUid)
         && data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 25
         && data.memberUids.hasAll([data.ownerUid])
-        && request.auth.uid in data.memberUids
         && data.memberProfiles is map
         && data.iconColor is string && data.iconColor.size() <= 64
         && (!('photoUrl' in data) || isValidImageUrlOrEmpty(data.photoUrl, 180000))
@@ -1923,6 +1922,7 @@ service cloud.firestore {
         && isValidId(groupId)
         && isValidGroupChat(incoming(), groupId)
         && incoming().ownerUid == request.auth.uid
+        && request.auth.uid in incoming().memberUids
         && incoming().memberUids.size() >= 2
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
