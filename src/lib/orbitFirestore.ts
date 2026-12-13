@@ -29,6 +29,7 @@ import {
   type OrbitPermissionKey,
   type OrbitPresenceStatus,
   type OrbitPushPlatform,
+  type JoinedServerRef,
   type RtcRoomType,
   type OrbitServer,
   type OrbitServerTemplateId,
@@ -4042,7 +4043,7 @@ export async function sendServerInviteViaDm(input: {
   maxUses?: number;
   customNote?: string;
   existingCode?: string;
-}): Promise<{ inviteUrl: string; invite: ServerInviteItem; threadId: string; code: string }> {
+}): Promise<{ inviteUrl: string; invite: ServerInviteItem; threadId: string; code: string; expiresAtMs?: number | null }> {
   if (!input.server) {
     throw new Error('Sunucu ayrıntıları yüklenemedi. Lütfen tekrar deneyin.');
   }
@@ -4077,6 +4078,6 @@ export async function sendServerInviteViaDm(input: {
     profile: input.sender,
     content: message,
   });
-  return { inviteUrl, invite, threadId, code: invite.code };
+  return { inviteUrl, invite, threadId, code: invite.code, expiresAtMs: invite.expiresAtMs };
 }
 
