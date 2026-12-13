@@ -608,7 +608,15 @@ export function OrbitWorkspace() {
 
   const applyDeepLinkNavigation = (target: NotificationDeepLinkTarget | null) => {
     if (!target) return;
+    if (target.groupId) {
+      setActiveDmThreadId(null);
+      setActiveGroupChatId(target.groupId);
+      setMainMode('dm');
+      setMobileDrawerOpen(false);
+      return;
+    }
     if (target.dmThreadId) {
+      setActiveGroupChatId(null);
       setActiveDmThreadId(target.dmThreadId);
       setMainMode('dm');
       setMobileDrawerOpen(false);
@@ -634,9 +642,11 @@ export function OrbitWorkspace() {
     if (!item.read && profileRef.current?.uid) {
       void markUserNotificationRead(profileRef.current.uid, item.id, true).catch(() => undefined);
     }
-    const deepLink: NotificationDeepLinkTarget | null = item.dmThreadId
-      ? { dmThreadId: item.dmThreadId, messageId: item.messageId }
-      : item.type === 'friend_add' || item.type === 'friend_accept'
+    const deepLink: NotificationDeepLinkTarget | null = item.groupId
+      ? { groupId: item.groupId, messageId: item.messageId }
+      : item.dmThreadId
+        ? { dmThreadId: item.dmThreadId, messageId: item.messageId }
+        : item.type === 'friend_add' || item.type === 'friend_accept'
         ? { friendsTab: item.type === 'friend_accept' ? 'online' : 'all' }
         : item.serverId
           ? { serverId: item.serverId, channelId: item.channelId, messageId: item.messageId }
@@ -1771,6 +1781,9 @@ export function OrbitWorkspace() {
     () => (activeGroupChatId ? groupChats.find((group) => group.id === activeGroupChatId) || null : null),
     [groupChats, activeGroupChatId]
   );
+  useEffect(() => {
+    if (activeDmThreadId) setActiveGroupChatId(null);
+  }, [activeDmThreadId]);
   const groupChatToManage = useMemo(
     () => (groupChatToManageId ? groupChats.find((group) => group.id === groupChatToManageId) || null : null),
     [groupChats, groupChatToManageId]
@@ -4732,6 +4745,18 @@ export function OrbitWorkspace() {
               onSelect: () => {
                 setMainMode('server');
                 setActiveChannelId(ch.id);
+                setMobileDrawerOpen(false);
+              },
+            })),
+            ...groupChats.map((group) => ({
+              id: `group-${group.id}`,
+              label: group.name,
+              sub: `${group.memberUids.length} üyeli grup sohbeti`,
+              kind: 'Grup',
+              onSelect: () => {
+                setActiveDmThreadId(null);
+                setActiveGroupChatId(group.id);
+                setMainMode('dm');
                 setMobileDrawerOpen(false);
               },
             })),
