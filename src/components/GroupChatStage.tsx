@@ -47,6 +47,7 @@ export function GroupChatStage({
   const [messages, setMessages] = useState<GroupMessage[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -67,7 +68,7 @@ export function GroupChatStage({
       onToast('Grup mesajları yüklenemedi. Bağlantıyı ve grup erişim izinlerini kontrol edin.');
     });
     return () => unsubscribe();
-  }, [group.id, onToast]);
+  }, [group.id, onToast, retryKey]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: messages.length > 1 ? 'smooth' : 'auto', block: 'end' });
@@ -132,7 +133,7 @@ export function GroupChatStage({
           {!loading && loadError && (
             <div className="flex items-start gap-2 rounded-xl border border-red-500/20 bg-red-500/5 p-3 text-sm text-[var(--orb-text-secondary)]" role="alert">
               <AlertCircle size={17} className="mt-0.5 shrink-0 text-red-400" />
-              <div><p className="font-medium">Mesajlar yüklenemedi.</p><p className="mt-1 text-xs text-[var(--orb-text-muted)]">Bağlantını kontrol edip gruptan çıkmadan tekrar deneyebilirsin.</p><Button variant="secondary" size="sm" className="mt-2" onClick={() => { setLoading(true); setLoadError(false); }}>Tekrar dene</Button></div>
+              <div><p className="font-medium">Mesajlar yüklenemedi.</p><p className="mt-1 text-xs text-[var(--orb-text-muted)]">Bağlantını kontrol edip gruptan çıkmadan tekrar deneyebilirsin.</p><Button variant="secondary" size="sm" className="mt-2" onClick={() => { setLoading(true); setLoadError(false); setRetryKey((key) => key + 1); }}>Tekrar dene</Button></div>
             </div>
           )}
           {!loading && !loadError && messages.length === 0 && (
