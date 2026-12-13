@@ -13,7 +13,7 @@ export interface KlipyGifItem {
   gifUrl: string;
   width?: number;
   height?: number;
-  source: 'klipy' | 'orbit';
+  source: 'klipy' | 'giphy' | 'orbit';
 }
 
 export interface KlipyGifSearchResponse {
