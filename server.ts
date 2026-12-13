@@ -400,6 +400,7 @@ async function fetchFromKlipyUpstream(
 export async function createOrbitApp(options: {
   enableViteMiddleware?: boolean;
   serveStatic?: boolean;
+  silentStartupLog?: boolean;
 } = {}) {
   const app = express();
   app.disable('x-powered-by');
@@ -1424,7 +1425,10 @@ export async function createOrbitApp(options: {
 async function startServer() {
   const { app } = await createOrbitApp();
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Orbit server listening on http://0.0.0.0:${PORT}`);
+    // Keep startup logs concise; tests and serverless adapters can suppress the banner.
+    if (process.env.ORBIT_SILENT_STARTUP_LOG !== '1') {
+      console.log(`Orbit server listening on http://0.0.0.0:${PORT}`);
+    }
   });
 }
 
