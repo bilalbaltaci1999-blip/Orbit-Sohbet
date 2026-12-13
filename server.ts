@@ -952,7 +952,7 @@ export async function createOrbitApp(options: {
   app.get('/api/gifs/status', (_req: Request, res: Response) => {
     const env = resolveCombinedEnv();
     const apiKey = resolveKlipyApiKey(env);
-    const giphyApiKey = cleanEnvString(env.GIPHY_API_KEY) || cleanEnvString(env.VITE_GIPHY_API_KEY);
+    const giphyApiKey = cleanEnvString(env.GIPHY_API_KEY);
     res.json({
       ok: true,
       klipyConfigured: Boolean(apiKey),
@@ -1002,7 +1002,7 @@ export async function createOrbitApp(options: {
 
       const env = resolveCombinedEnv();
       const apiKey = resolveKlipyApiKey(env);
-      const giphyApiKey = cleanEnvString(env.GIPHY_API_KEY) || cleanEnvString(env.VITE_GIPHY_API_KEY);
+      const giphyApiKey = cleanEnvString(env.GIPHY_API_KEY);
       const cacheKey = `trending:${apiKey ? 'klipy' : giphyApiKey ? 'giphy' : 'live'}:${page}:${perPage}`;
 
       // Return a warm cache before contacting GIPHY; otherwise every trending
@@ -1165,7 +1165,7 @@ export async function createOrbitApp(options: {
 
       const env = resolveCombinedEnv();
       const apiKey = resolveKlipyApiKey(env);
-      const giphyApiKey = cleanEnvString(env.GIPHY_API_KEY) || cleanEnvString(env.VITE_GIPHY_API_KEY);
+      const giphyApiKey = cleanEnvString(env.GIPHY_API_KEY);
       const cacheKey = `search:${apiKey ? 'klipy' : giphyApiKey ? 'giphy' : 'live'}:${foldTurkishText(cleanQuery)}:${page}:${perPage}`;
       const cached = getKlipyCache(cacheKey);
       if (cached) {
