@@ -44,6 +44,7 @@ const ENV_FILE_PATH = path.resolve(process.cwd(), '.env');
 const FIREBASE_CONFIG_PATH = path.resolve(process.cwd(), 'firebase-applet-config.json');
 
 const rateLimitStore = new Map<string, number[]>();
+let orbitEnvOverrides: Record<string, string | undefined> = {};
 
 const RUNTIME_OTP_FALLBACK = crypto.randomBytes(32).toString('hex');
 const OTP_TTL_MS = 10 * 60 * 1000;
@@ -114,6 +115,7 @@ function resolveCombinedEnv(): Record<string, string | undefined> {
       process.env.ORBIT_PLATFORM_OWNER_EMAILS || fileEnv.ORBIT_PLATFORM_OWNER_EMAILS,
     ORBIT_PLATFORM_OWNER_UIDS:
       process.env.ORBIT_PLATFORM_OWNER_UIDS || fileEnv.ORBIT_PLATFORM_OWNER_UIDS,
+    ...orbitEnvOverrides,
   };
 }
 
@@ -401,7 +403,9 @@ export async function createOrbitApp(options: {
   enableViteMiddleware?: boolean;
   serveStatic?: boolean;
   silentStartupLog?: boolean;
+  envOverrides?: Record<string, string | undefined>;
 } = {}) {
+  orbitEnvOverrides = options.envOverrides ? { ...options.envOverrides } : {};
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '32kb' }));
