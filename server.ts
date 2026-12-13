@@ -329,6 +329,79 @@ type KlipyUpstreamResult =
       message: string;
     };
 
+async function fetchFromGiphyUpstream(
+  endpoint: 'trending' | 'search',
+  apiKey: string,
+  params: { query?: string; page: number; perPage: number }
+): Promise<KlipyUpstreamResult> {
+  const url = new URL(`https://api.giphy.com/v1/gifs/${endpoint}`);
+  url.searchParams.set('api_key', apiKey);
+  url.searchParams.set('limit', String(params.perPage));
+  url.searchParams.set('offset', String((params.page - 1) * params.perPage));
+  url.searchParams.set('rating', 'pg-13');
+  if (params.query) url.searchParams.set('q', params.query);
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7500);
+  try {
+    const response = await fetch(url.toString(), {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+    if (response.status === 429) {
+      return { ok: false, status: 429, code: 'rate_limited', message: 'GIPHY istek sınırına ulaşıldı. Biraz sonra tekrar deneyin.' };
+    }
+    if (response.status === 401 || response.status === 403) {
+      return { ok: false, status: 502, code: 'upstream_error', message: 'GIPHY API anahtarı kabul edilmedi. Vercel ortam değişkenini kontrol edin.' };
+    }
+    if (!response.ok) {
+      return { ok: false, status: 502, code: 'upstream_error', message: 'GIPHY servisi şu anda yanıt vermiyor.' };
+    }
+    const json = await response.json() as {
+      data?: Array<{
+        id?: string;
+        slug?: string;
+        title?: string;
+        images?: {
+          original?: { url?: string; width?: string; height?: string };
+          fixed_width?: { url?: string; width?: string; height?: string };
+          fixed_width_small?: { url?: string };
+          downsized?: { url?: string };
+        };
+      }>;
+      pagination?: { total_count?: number; count?: number; offset?: number };
+    };
+    const rows = Array.isArray(json.data) ? json.data : [];
+    const items: KlipyGifItem[] = rows.flatMap((row) => {
+      const gifUrl = sanitizeKlipyMediaUrl(row.images?.original?.url || row.images?.fixed_width?.url);
+      const previewUrl = sanitizeKlipyMediaUrl(row.images?.fixed_width_small?.url || row.images?.downsized?.url || gifUrl);
+      if (!gifUrl || !previewUrl) return [];
+      return [{
+        id: `giphy-${String(row.id || gifUrl).slice(0, 100)}`,
+        slug: String(row.slug || row.id || 'gif').slice(0, 120),
+        title: sanitizeKlipySearchQuery(row.title || 'GIF') || 'GIF',
+        previewUrl,
+        gifUrl,
+        source: 'klipy' as const,
+        width: Number(row.images?.original?.width) || undefined,
+        height: Number(row.images?.original?.height) || undefined,
+      }];
+    });
+    const offset = json.pagination?.offset ?? (params.page - 1) * params.perPage;
+    const total = json.pagination?.total_count ?? 0;
+    return { ok: true, items, page: params.page, hasNext: offset + items.length < total };
+  } catch (error) {
+    return {
+      ok: false,
+      status: 502,
+      code: 'upstream_error',
+      message: error instanceof Error && error.name === 'AbortError' ? 'GIPHY zaman aşımına uğradı.' : 'GIPHY bağlantısı kurulamadı.',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchFromKlipyUpstream(
   endpointPath: 'gifs/trending' | 'gifs/search',
   apiKey: string,
@@ -877,10 +950,11 @@ export async function createOrbitApp(options: {
   app.get('/api/gifs/status', (_req: Request, res: Response) => {
     const env = resolveCombinedEnv();
     const apiKey = resolveKlipyApiKey(env);
+    const giphyApiKey = cleanEnvString(env.GIPHY_API_KEY) || cleanEnvString(env.VITE_GIPHY_API_KEY);
     res.json({
       ok: true,
-      klipyConfigured: Boolean(apiKey),
-      activeProvider: apiKey ? 'klipy' : 'orbit',
+      klipyConfigured: Boolean(apiKey || giphyApiKey),
+      activeProvider: apiKey ? 'klipy' : giphyApiKey ? 'giphy' : 'orbit',
     });
   });
 
@@ -925,7 +999,17 @@ export async function createOrbitApp(options: {
 
       const env = resolveCombinedEnv();
       const apiKey = resolveKlipyApiKey(env);
-      const cacheKey = `trending:${apiKey ? 'klipy' : 'live'}:${page}:${perPage}`;
+      const giphyApiKey = cleanEnvString(env.GIPHY_API_KEY) || cleanEnvString(env.VITE_GIPHY_API_KEY);
+      const cacheKey = `trending:${apiKey ? 'klipy' : giphyApiKey ? 'giphy' : 'live'}:${page}:${perPage}`;
+
+      if (giphyApiKey && !apiKey) {
+        const giphy = await fetchFromGiphyUpstream('trending', giphyApiKey, { page, perPage });
+        if (giphy.ok) {
+          setKlipyCache(cacheKey, { items: giphy.items, page: giphy.page, hasNext: giphy.hasNext }, KLIPY_TRENDING_TTL_MS);
+          res.json({ ok: true, configured: true, items: giphy.items, page: giphy.page, hasNext: giphy.hasNext });
+          return;
+        }
+      }
 
       if (!forceRefresh) {
         const cached = getKlipyCache(cacheKey);
@@ -1062,7 +1146,8 @@ export async function createOrbitApp(options: {
 
       const env = resolveCombinedEnv();
       const apiKey = resolveKlipyApiKey(env);
-      const cacheKey = `search:${apiKey ? 'klipy' : 'live'}:${foldTurkishText(cleanQuery)}:${page}:${perPage}`;
+      const giphyApiKey = cleanEnvString(env.GIPHY_API_KEY) || cleanEnvString(env.VITE_GIPHY_API_KEY);
+      const cacheKey = `search:${apiKey ? 'klipy' : giphyApiKey ? 'giphy' : 'live'}:${foldTurkishText(cleanQuery)}:${page}:${perPage}`;
       const cached = getKlipyCache(cacheKey);
       if (cached) {
         res.json({
@@ -1073,6 +1158,15 @@ export async function createOrbitApp(options: {
           hasNext: cached.hasNext,
         });
         return;
+      }
+
+      if (giphyApiKey && !apiKey) {
+        const giphy = await fetchFromGiphyUpstream('search', giphyApiKey, { query: cleanQuery, page, perPage });
+        if (giphy.ok) {
+          setKlipyCache(cacheKey, { items: giphy.items, page: giphy.page, hasNext: giphy.hasNext }, KLIPY_SEARCH_TTL_MS);
+          res.json({ ok: true, configured: true, items: giphy.items, page: giphy.page, hasNext: giphy.hasNext });
+          return;
+        }
       }
 
       if (apiKey) {
