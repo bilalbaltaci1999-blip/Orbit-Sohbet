@@ -45,6 +45,8 @@ import {
 import { normalizeUsernameInput, resolveActiveCustomStatus } from '../lib/orbitValidation';
 import { OrbitAvatar, OrbitDisplayName } from './OrbitBrand';
 import { OrbitEmptyState, OrbitSearchEmptyState } from './OrbitStateViews';
+import { checkUidDeleted } from '../lib/orbitAdminService';
+import { DELETED_USER_DISPLAY_NAME, DELETED_USER_HANDLE } from '../lib/orbitAdminTypes';
 
 export type OrbitFriendsTabId = 'online' | 'all' | 'blocked' | 'ignored' | 'add';
 
@@ -140,7 +142,25 @@ export function OrbitFriendsHub({
 
     let cancelled = false;
     setLoadingProfiles(true);
-    Promise.all(missing.map((uid) => fetchUserProfile(uid).catch(() => null)))
+    Promise.all(
+      missing.map(async (uid) => {
+        const fetched = await fetchUserProfile(uid).catch(() => null);
+        if (fetched) return fetched;
+        const deletedRecord = await checkUidDeleted(uid).catch(() => null);
+        if (!deletedRecord) return null;
+        return {
+          uid,
+          username: DELETED_USER_HANDLE,
+          displayName: DELETED_USER_DISPLAY_NAME,
+          avatarId: 'monogram',
+          bio: 'Bu hesap kalıcı olarak silinmiştir.',
+          status: 'offline',
+          betaCohort: 'open_beta',
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+        } as UserPublicProfile;
+      })
+    )
       .then((results) => {
         if (cancelled) return;
         setResolvedProfiles((prev) => {
@@ -288,12 +308,17 @@ export function OrbitFriendsHub({
     if (openingDmUid) return;
     setOpeningDmUid(targetUid);
     try {
+      const deleted = await checkUidDeleted(targetUid).catch(() => null);
+      if (deleted) {
+        onToast?.('Bu hesap kalıcı olarak silindiği için mesaj başlatılamaz.');
+        return;
+      }
       const fullProfile =
         liveProfilesByUid[targetUid] ||
         resolvedProfiles[targetUid] ||
         (await fetchUserProfile(targetUid));
-      if (!fullProfile) {
-        onToast?.('Kullanıcı profili yüklenemedi.');
+      if (!fullProfile || fullProfile.displayName === DELETED_USER_DISPLAY_NAME) {
+        onToast?.('Kullanıcı profili yüklenemedi veya hesap silinmiş.');
         return;
       }
       const threadId = await createOrGetDmThread(profile, fullProfile);
@@ -324,6 +349,11 @@ export function OrbitFriendsHub({
       const target = await lookupUserByUsername(clean);
       if (!target) {
         setAddError(`@${clean} kullanıcı adına sahip kimse bulunamadı.`);
+        return;
+      }
+      const targetDeleted = await checkUidDeleted(target.uid).catch(() => null);
+      if (targetDeleted) {
+        setAddError('Bu kullanıcı hesabı kalıcı olarak silindiği için arkadaş olarak eklenemez.');
         return;
       }
 
@@ -753,8 +783,13 @@ export function OrbitFriendsHub({
                       const customStatus = p
                         ? resolveActiveCustomStatus(p as UserPublicProfile)
                         : null;
-                      const displayName = p?.displayName || 'Orbit Kullanıcısı';
-                      const username = p?.username || item.targetUid.slice(0, 10);
+                      const isTargetDeleted = p?.displayName === DELETED_USER_DISPLAY_NAME;
+                      const displayName = isTargetDeleted
+                        ? DELETED_USER_DISPLAY_NAME
+                        : p?.displayName || 'Orbit Kullanıcısı';
+                      const username = isTargetDeleted
+                        ? DELETED_USER_HANDLE
+                        : p?.username || item.targetUid.slice(0, 10);
 
                       const dropdownItems: DropdownItem[] = [
                         {
@@ -763,7 +798,7 @@ export function OrbitFriendsHub({
                           icon: User,
                           onSelect: () => onOpenUserProfile(item.targetUid),
                         },
-                        ...(onInviteToServers && activeTab !== 'blocked' && activeTab !== 'ignored'
+                        ...(!isTargetDeleted && onInviteToServers && activeTab !== 'blocked' && activeTab !== 'ignored'
                           ? [
                               {
                                 id: 'invite-servers',
@@ -879,18 +914,20 @@ export function OrbitFriendsHub({
                           <div className="flex items-center gap-1.5 shrink-0">
                             {(activeTab === 'online' || activeTab === 'all') && (
                               <>
-                                <Button
-                                  type="button"
-                                  variant="secondary"
-                                  size="sm"
-                                  leftIcon={MessageCircle}
-                                  loading={openingDmUid === item.targetUid}
-                                  onClick={() => void handleStartDm(item.targetUid)}
-                                  aria-label={`${displayName} ile mesajlaş`}
-                                  className="whitespace-nowrap shrink-0"
-                                >
-                                  <span className="hidden sm:inline">Mesaj</span>
-                                </Button>
+                                {!isTargetDeleted && (
+                                  <Button
+                                    type="button"
+                                    variant="secondary"
+                                    size="sm"
+                                    leftIcon={MessageCircle}
+                                    loading={openingDmUid === item.targetUid}
+                                    onClick={() => void handleStartDm(item.targetUid)}
+                                    aria-label={`${displayName} ile mesajlaş`}
+                                    className="whitespace-nowrap shrink-0"
+                                  >
+                                    <span className="hidden sm:inline">Mesaj</span>
+                                  </Button>
+                                )}
                                 <Dropdown
                                   align="end"
                                   trigger={({ buttonProps }) => (

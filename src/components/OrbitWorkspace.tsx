@@ -43,6 +43,7 @@ import {
   ScrollText,
   Search,
   Settings,
+  Shield,
   ShieldOff,
   Signal,
   SlidersHorizontal,
@@ -141,6 +142,12 @@ import {
   ORBIT_BOT_USERNAME,
 } from '../lib/orbitBot';
 import { applyOrbitPageMeta } from '../lib/orbitSeo';
+import { checkUidDeleted } from '../lib/orbitAdminService';
+import {
+  DELETED_USER_DISPLAY_NAME,
+  DELETED_USER_HANDLE,
+  getAccessibleAdminSections,
+} from '../lib/orbitAdminTypes';
 import { formatOrbsBalance, resolveActiveCustomStatus } from '../lib/orbitValidation';
 import { playOrbitVoiceSound } from '../lib/orbitVoiceSounds';
 import { useLongPress } from '../lib/useLongPress';
@@ -197,6 +204,9 @@ const RoleManagerModal = React.lazy(() =>
 );
 const SafetyReportModal = React.lazy(() =>
   import('./modals/SafetyReportModal').then((m) => ({ default: m.SafetyReportModal }))
+);
+const OrbitAdminPanel = React.lazy(() =>
+  import('./admin/OrbitAdminPanel').then((m) => ({ default: m.OrbitAdminPanel }))
 );
 
 type MainAreaMode = 'server' | 'dm' | 'discover' | 'quests' | 'shop' | 'wallet' | 'beta';
@@ -437,7 +447,7 @@ function ChannelRowButton({
 }
 
 export function OrbitWorkspace() {
-  const { user, profile, logout } = useAuth();
+  const { user, profile, logout, adminSession, systemSettings } = useAuth();
   const { settings, updateSettings } = useOrbitSettings();
 
   const [mainMode, setMainMode] = useState<MainAreaMode>('server');
@@ -515,6 +525,7 @@ export function OrbitWorkspace() {
   const [settingsInitialPage, setSettingsInitialPage] = useState<SettingsPage>('root');
   const [settingsInitialProfileTab, setSettingsInitialProfileTab] = useState<'main' | 'server'>('main');
   const [statusModalOpen, setStatusModalOpen] = useState(false);
+  const [adminPanelOpen, setAdminPanelOpen] = useState(false);
   const [inspectedUser, setInspectedUser] = useState<UserPublicProfile | null>(null);
   const [orbitBotModalOpen, setOrbitBotModalOpen] = useState(false);
   const [inviteToServersTarget, setInviteToServersTarget] = useState<UserPublicProfile | null>(null);
@@ -1888,6 +1899,9 @@ export function OrbitWorkspace() {
   const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
   const pendingRemindersCount = reminders.filter((r) => !r.completed).length;
 
+  const canOpenAdminPanel =
+    adminSession.authorized && getAccessibleAdminSections(adminSession).length > 0;
+
   const handleOpenUserProfile = async (targetUid: string) => {
     if (targetUid === ORBIT_BOT_UID || targetUid === ORBIT_BOT_USERNAME) {
       setOrbitBotModalOpen(true);
@@ -1898,7 +1912,26 @@ export function OrbitWorkspace() {
       return;
     }
     const fetched = await fetchUserProfile(targetUid);
-    if (fetched) setInspectedUser(fetched);
+    if (fetched) {
+      setInspectedUser(fetched);
+      return;
+    }
+    const deletedRecord = await checkUidDeleted(targetUid);
+    if (deletedRecord) {
+      setInspectedUser({
+        uid: targetUid,
+        username: DELETED_USER_HANDLE,
+        displayName: DELETED_USER_DISPLAY_NAME,
+        avatarId: 'monogram',
+        status: 'offline',
+        bio: 'Bu hesap kalıcı olarak silinmiştir.',
+        betaCohort: 'open_beta',
+        createdAt: profile.createdAt,
+        updatedAt: profile.updatedAt,
+      });
+      return;
+    }
+    showToast('Kullanıcı profili bulunamadı.');
   };
 
   const handleChangeStatus = async (nextStatus: OrbitPresenceStatus) => {
@@ -2659,6 +2692,26 @@ export function OrbitWorkspace() {
           })()}
 
           <div className="flex-1" />
+
+          {canOpenAdminPanel && (
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.93 }}
+              onClick={() => {
+                setAdminPanelOpen(true);
+                setMobileDrawerOpen(false);
+              }}
+              aria-label="Yönetim Paneli"
+              title="ORBIT Yönetim Paneli"
+              className={`w-12 h-12 flex items-center justify-center transition-all duration-150 cursor-pointer shrink-0 ${
+                adminPanelOpen
+                  ? 'rounded-[16px] bg-[var(--orb-accent)] text-[var(--orb-text-on-accent)] shadow-[var(--orb-shadow-2)]'
+                  : 'rounded-[24px] hover:rounded-[16px] orbit-surface text-[var(--orb-accent-text)] hover:bg-[var(--orb-accent)] hover:text-[var(--orb-text-on-accent)]'
+              }`}
+            >
+              <Icon icon={Shield} size="lg" />
+            </motion.button>
+          )}
         </nav>
 
         {/* SECONDARY SIDEBAR: DM Inbox OR Server Channels */}
@@ -3242,6 +3295,16 @@ export function OrbitWorkspace() {
                     </span>
                   )}
                 </div>
+                {canOpenAdminPanel && (
+                  <IconButton
+                    icon={Shield}
+                    label="Yönetim Paneli"
+                    tone={adminPanelOpen ? 'primary' : 'ghost'}
+                    size="sm"
+                    className="!w-7 !h-7 sm:!w-8 sm:!h-8"
+                    onClick={() => setAdminPanelOpen(true)}
+                  />
+                )}
                 <IconButton
                   icon={Settings}
                   label="Kullanıcı Ayarları"
@@ -3265,6 +3328,26 @@ export function OrbitWorkspace() {
           onRetry={() => setSyncNonce((n) => n + 1)}
           onDismissError={() => setSyncError(null)}
         />
+        {systemSettings.globalAnnouncementEnabled && systemSettings.globalAnnouncementText.trim() && (
+          <div
+            role="status"
+            className="px-3 sm:px-4 py-2 border-b border-[var(--orb-accent)]/30 bg-[var(--orb-accent-soft)] text-xs text-[var(--orb-text-primary)] flex items-center justify-between gap-2 shrink-0"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Icon icon={Megaphone} size="sm" tone="accent" className="shrink-0" />
+              <span className="font-medium truncate">{systemSettings.globalAnnouncementText}</span>
+            </div>
+            {canOpenAdminPanel && (
+              <button
+                type="button"
+                onClick={() => setAdminPanelOpen(true)}
+                className="text-[11px] font-semibold text-[var(--orb-accent-text)] hover:underline shrink-0 cursor-pointer"
+              >
+                Yönetim
+              </button>
+            )}
+          </div>
+        )}
         {profile.status === 'dnd' && (
           <OrbitDndBanner
             onDisableDnd={() => void handleChangeStatus('online')}
@@ -4072,10 +4155,16 @@ export function OrbitWorkspace() {
           setMobileDrawerOpen(false);
         }}
         onStartDm={(peer) => {
-          void createOrGetDmThread(profile, peer).then((tid) => {
-            setActiveDmThreadId(tid);
-            setMainMode('dm');
-            setMobileDrawerOpen(false);
+          void checkUidDeleted(peer.uid).then((deleted) => {
+            if (deleted || peer.displayName === DELETED_USER_DISPLAY_NAME) {
+              showToast('Bu kullanıcı hesabı silindiği için mesaj başlatılamaz.');
+              return;
+            }
+            void createOrGetDmThread(profile, peer).then((tid) => {
+              setActiveDmThreadId(tid);
+              setMainMode('dm');
+              setMobileDrawerOpen(false);
+            });
           });
         }}
         onStartCall={(peer, mode) => {
@@ -4677,6 +4766,16 @@ export function OrbitWorkspace() {
           setSettingsOpen(true);
         }}
       />
+
+      <Suspense fallback={null}>
+        {canOpenAdminPanel && adminPanelOpen && (
+          <OrbitAdminPanel
+            session={adminSession}
+            systemSettings={systemSettings}
+            onClose={() => setAdminPanelOpen(false)}
+          />
+        )}
+      </Suspense>
 
       {/* Ergonomic Mobile Bottom Navigation Bar (< lg) */}
       <nav

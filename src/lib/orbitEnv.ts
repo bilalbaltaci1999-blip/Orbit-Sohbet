@@ -297,6 +297,30 @@ export const ORBIT_ENV_CATALOG: readonly OrbitEnvDefinition[] = [
     formatHint: 'Klipy API anahtarı (yalnızca sunucu)',
     affectedFeatures: ['Klipy GIF trend & arama proxy’si'],
   },
+
+  // Platform Owner Access Control
+  {
+    name: 'ORBIT_PLATFORM_OWNER_EMAILS',
+    scope: 'server',
+    service: 'core',
+    requirement: 'optional',
+    secret: false,
+    description:
+      'Platform sahibi yetkisine sahip doğrulanmış e-posta adreslerinin virgülle ayrılmış sunucu listesi.',
+    formatHint: 'sahip@alanadi.com',
+    affectedFeatures: ['Sunucu tarafı Platform Sahibi kimlik doğrulaması', 'Yönetim Paneli erişimi'],
+  },
+  {
+    name: 'ORBIT_PLATFORM_OWNER_UIDS',
+    scope: 'server',
+    service: 'core',
+    requirement: 'optional',
+    secret: false,
+    description:
+      'Platform sahibi yetkisine sahip Firebase UID değerlerinin virgülle ayrılmış sunucu listesi.',
+    formatHint: 'uid1,uid2',
+    affectedFeatures: ['Sunucu tarafı Platform Sahibi UID doğrulaması', 'Yönetim Paneli erişimi'],
+  },
 ];
 
 export const ORBIT_ENV_KEYS: readonly string[] = ORBIT_ENV_CATALOG.map((def) => def.name);

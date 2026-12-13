@@ -317,9 +317,20 @@ function ProductWorkspacePreview() {
   );
 }
 
-export function AuthScreen() {
-  const { savePendingDraft, authRedirectError, clearAuthRedirectError, setVerificationNotice } =
-    useAuth();
+export function AuthScreen({
+  maintenanceBypassNotice,
+  onBackToMaintenance,
+}: {
+  maintenanceBypassNotice?: string;
+  onBackToMaintenance?: () => void;
+} = {}) {
+  const {
+    savePendingDraft,
+    authRedirectError,
+    clearAuthRedirectError,
+    setVerificationNotice,
+    systemSettings,
+  } = useAuth();
   const authFormContainerRef = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<AuthMode>('login');
   const [legalModal, setLegalModal] = useState<'terms' | 'privacy' | null>(null);
@@ -515,6 +526,13 @@ export function AuthScreen() {
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting || googleLoading) return;
+    if (systemSettings.registrationsPaused) {
+      setErrorMessage(
+        systemSettings.registrationsPausedMessage ||
+          'Yeni hesap kayıtları sistem yöneticisi tarafından geçici olarak duraklatılmıştır.'
+      );
+      return;
+    }
     setErrorMessage(null);
     clearAuthRedirectError();
     setVerificationNotice(null);
@@ -756,6 +774,23 @@ export function AuthScreen() {
                 surface="surface"
                 className="sm:p-7 space-y-5 bg-[var(--orb-bg-surface)] border border-[var(--orb-border-subtle)]"
               >
+                {maintenanceBypassNotice && (
+                  <div className="rounded-[var(--orb-radius-lg)] border border-[var(--orb-warning)]/40 bg-[var(--orb-warning-soft)] p-3 text-xs text-[var(--orb-warning-text)] space-y-2">
+                    <p className="leading-relaxed">{maintenanceBypassNotice}</p>
+                    {onBackToMaintenance && (
+                      <Button variant="secondary" size="sm" onClick={onBackToMaintenance}>
+                        Bakım Ekranına Dön
+                      </Button>
+                    )}
+                  </div>
+                )}
+
+                {systemSettings.scheduledMaintenanceNotice?.trim() && (
+                  <div className="rounded-[var(--orb-radius-lg)] border border-[var(--orb-accent)]/35 bg-[var(--orb-accent-soft)] p-3 text-xs text-[var(--orb-text-primary)] leading-relaxed">
+                    {systemSettings.scheduledMaintenanceNotice}
+                  </div>
+                )}
+
                 {mode !== 'reset' ? (
                   <>
                     <AnimatePresence mode="wait">
@@ -1046,6 +1081,15 @@ export function AuthScreen() {
                       className="space-y-3.5"
                       noValidate
                     >
+                      {systemSettings.registrationsPaused && (
+                        <div
+                          role="alert"
+                          className="rounded-[var(--orb-radius-lg)] border border-[var(--orb-warning)]/45 bg-[var(--orb-warning-soft)] p-3 text-xs text-[var(--orb-warning-text)] leading-relaxed"
+                        >
+                          {systemSettings.registrationsPausedMessage ||
+                            'Yeni hesap kayıtları sistem yöneticisi tarafından geçici olarak duraklatılmıştır.'}
+                        </div>
+                      )}
                       <Input
                         id="reg-email"
                         label="E-posta"
@@ -1182,9 +1226,13 @@ export function AuthScreen() {
                         size="lg"
                         fullWidth
                         loading={submitting}
-                        disabled={submitting || googleLoading}
+                        disabled={submitting || googleLoading || systemSettings.registrationsPaused}
                       >
-                        {submitting ? 'Hesap oluşturuluyor...' : 'Kayıt Ol ve Devam Et'}
+                        {systemSettings.registrationsPaused
+                          ? 'Yeni Kayıtlar Geçici Olarak Kapalı'
+                          : submitting
+                            ? 'Hesap oluşturuluyor...'
+                            : 'Kayıt Ol ve Devam Et'}
                       </Button>
                     </motion.form>
                   )}

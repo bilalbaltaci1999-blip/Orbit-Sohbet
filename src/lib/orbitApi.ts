@@ -1,3 +1,5 @@
+import { orbitClientConfig } from './orbitConfig';
+
 export interface OrbitRtcIceServer {
   urls: string | string[];
   username?: string;
@@ -50,9 +52,7 @@ export function normalizeOrbitApiBaseUrl(raw: unknown): string {
 }
 
 export function getOrbitApiBaseUrl(): string {
-  const env =
-    (import.meta as unknown as { env?: Record<string, string | undefined> }).env || {};
-  return normalizeOrbitApiBaseUrl(env.VITE_ORBIT_API_BASE_URL);
+  return orbitClientConfig.apiBaseUrl;
 }
 
 export function resolveOrbitApiUrl(path: string, baseUrlOverride?: string): string {

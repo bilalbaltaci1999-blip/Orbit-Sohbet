@@ -125,6 +125,8 @@ import {
   type UserPublicProfile,
 } from '../lib/orbitTypes';
 import { getHighestMemberRole } from '../lib/orbitPermissions';
+import { useDeletedUserFlag } from '../lib/orbitAdminService';
+import { DELETED_USER_DISPLAY_NAME, DELETED_USER_HANDLE } from '../lib/orbitAdminTypes';
 import { ORBIT_STICKERS } from '../lib/orbitStickers';
 import {
   convertEmoticons,
@@ -381,6 +383,14 @@ function MessageRow({
     msg.authorUid === 'orbit-bot' ||
     msg.authorUid === 'system' ||
     msg.authorName.toLowerCase().includes('orbit bot');
+  const isAuthorDeleted = useDeletedUserFlag(
+    isOrbitSystemOrBot ? null : msg.authorUid,
+    msg.authorName
+  );
+  const shownAuthorName = isAuthorDeleted ? DELETED_USER_DISPLAY_NAME : msg.authorName;
+  const shownAuthorAvatarId = isAuthorDeleted ? 'monogram' : msg.authorAvatarId;
+  const shownAuthorCustomAvatarUrl = isAuthorDeleted ? '' : authorCustomAvatarUrl;
+  const shownAuthorStatus = isAuthorDeleted ? undefined : authorStatus;
   const emojiMap = useMemo(() => {
     const map = new Map<string, ServerEmojiItem>();
     for (const item of serverEmojis) map.set(item.name, item);
@@ -498,23 +508,23 @@ function MessageRow({
             onOpenUserProfile();
           }}
           className="shrink-0 mt-0.5 cursor-pointer"
-          aria-label={`${msg.authorName} profilini aç`}
+          aria-label={`${shownAuthorName} profilini aç`}
         >
           {isOrbitSystemOrBot ? (
             <OrbitBotAvatar size="md" />
           ) : (
             <span className="relative inline-flex">
               <OrbitAvatar
-                avatarId={msg.authorAvatarId}
-                customUrl={authorCustomAvatarUrl}
-                displayName={msg.authorName}
+                avatarId={shownAuthorAvatarId}
+                customUrl={shownAuthorCustomAvatarUrl}
+                displayName={shownAuthorName}
                 size="md"
               />
-              {authorStatus && (
+              {shownAuthorStatus && (
                 <span
-                  title={ORBIT_STATUS_META[authorStatus].label}
+                  title={ORBIT_STATUS_META[shownAuthorStatus].label}
                   className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-[var(--orb-bg-primary)] ${
-                    ORBIT_STATUS_META[authorStatus].dotClass
+                    ORBIT_STATUS_META[shownAuthorStatus].dotClass
                   }`}
                 />
               )}
@@ -558,10 +568,10 @@ function MessageRow({
                   e.stopPropagation();
                   onOpenUserProfile();
                 }}
-                style={authorColor ? { color: authorColor } : undefined}
+                style={!isAuthorDeleted && authorColor ? { color: authorColor } : undefined}
                 className="text-sm font-semibold text-[var(--orb-text-primary)] hover:underline cursor-pointer truncate"
               >
-                {msg.authorName}
+                {shownAuthorName}
               </button>
               {isOrbitSystemOrBot && (
                 <span className="inline-flex items-center gap-1 shrink-0">
@@ -1144,6 +1154,12 @@ export function ChannelStage({
   const screenVideoRef = useRef<HTMLVideoElement | null>(null);
   const cameraVideoRef = useRef<HTMLVideoElement | null>(null);
   const voiceRecorder = useVoiceMessageRecorder();
+  const dmPeerUidForHook = dmThread
+    ? dmThread.participantUids.find((u) => u !== profile.uid) || dmThread.participantUids[0]
+    : null;
+  const dmPeerMetaForHook =
+    dmPeerUidForHook && dmThread ? dmThread.participantProfiles[dmPeerUidForHook] : null;
+  const isDmPeerDeleted = useDeletedUserFlag(dmPeerUidForHook, dmPeerMetaForHook?.displayName);
 
   const syncComposerCaret = (el: HTMLInputElement | null) => {
     if (!el) return;
@@ -3082,35 +3098,47 @@ export function ChannelStage({
             )}
 
             {dmThread && peerMeta ? (() => {
-              const peerStatus: OrbitPresenceStatus =
-                (peerUid ? members.find((m) => m.uid === peerUid)?.status : undefined) ||
-                peerMeta.status ||
-                'offline';
+              const peerStatus: OrbitPresenceStatus = isDmPeerDeleted
+                ? 'offline'
+                : (peerUid ? members.find((m) => m.uid === peerUid)?.status : undefined) ||
+                  peerMeta.status ||
+                  'offline';
+              const shownPeerDisplayName = isDmPeerDeleted
+                ? DELETED_USER_DISPLAY_NAME
+                : peerMeta.displayName;
+              const shownPeerUsername = isDmPeerDeleted
+                ? DELETED_USER_HANDLE
+                : peerMeta.username;
+              const shownPeerAvatarId = isDmPeerDeleted ? 'monogram' : peerMeta.avatarId;
+              const shownPeerAvatarUrl = isDmPeerDeleted ? '' : peerMeta.customAvatarUrl;
               return (
                 <>
                   <OrbitAvatar
-                    avatarId={peerMeta.avatarId}
-                    customUrl={peerMeta.customAvatarUrl}
-                    displayName={peerMeta.displayName}
+                    avatarId={shownPeerAvatarId}
+                    customUrl={shownPeerAvatarUrl}
+                    displayName={shownPeerDisplayName}
                     size="xs"
-                    frame={peerMeta.avatarFrame}
+                    frame={isDmPeerDeleted ? undefined : peerMeta.avatarFrame}
                   />
                   <button
                     type="button"
                     onClick={() => peerUid && onOpenUserProfile(peerUid)}
                     className="text-sm font-bold text-[var(--orb-text-primary)] truncate hover:underline cursor-pointer"
                   >
-                    {peerMeta.displayName}
+                    {shownPeerDisplayName}
                   </button>
-                  <span
-                    title={ORBIT_STATUS_META[peerStatus].label}
-                    aria-label={`Durum: ${ORBIT_STATUS_META[peerStatus].label}`}
-                    className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                      ORBIT_STATUS_META[peerStatus].dotClass
-                    }`}
-                  />
+                  {!isDmPeerDeleted && (
+                    <span
+                      title={ORBIT_STATUS_META[peerStatus].label}
+                      aria-label={`Durum: ${ORBIT_STATUS_META[peerStatus].label}`}
+                      className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                        ORBIT_STATUS_META[peerStatus].dotClass
+                      }`}
+                    />
+                  )}
                   <span className="text-xs text-[var(--orb-text-muted)] truncate hidden sm:inline">
-                    @{peerMeta.username} · {ORBIT_STATUS_META[peerStatus].label}
+                    @{shownPeerUsername} ·{' '}
+                    {isDmPeerDeleted ? 'Silinmiş Hesap' : ORBIT_STATUS_META[peerStatus].label}
                   </span>
                 </>
               );
@@ -3154,7 +3182,7 @@ export function ChannelStage({
           </div>
 
           <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
-            {dmThread && peerMeta && peerUid && (
+            {dmThread && peerMeta && peerUid && !isDmPeerDeleted && (
               <>
                 <IconButton
                   icon={PhoneCall}
@@ -3750,6 +3778,12 @@ export function ChannelStage({
           <div className="px-3 sm:px-4 pb-4 pt-1 shrink-0">
             <div className="orbit-surface rounded-[var(--orb-radius-md)] px-4 py-2.5 text-xs text-[var(--orb-text-muted)] text-center">
               Bu kanalda mesaj gönderme iznin bulunmuyor (yalnızca okuma).
+            </div>
+          </div>
+        ) : dmThread && isDmPeerDeleted ? (
+          <div className="px-3 sm:px-4 pb-4 pt-1 shrink-0">
+            <div className="orbit-surface rounded-[var(--orb-radius-md)] px-4 py-2.5 text-xs text-[var(--orb-text-muted)] text-center">
+              Bu hesap kalıcı olarak silindi. Yeni mesaj gönderilemez.
             </div>
           </div>
         ) : (

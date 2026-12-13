@@ -375,17 +375,32 @@ export function OrbitNotFoundPage({
 }
 
 export function OrbitMaintenanceScreen({
+  message,
   onRetry,
+  onOwnerLogin,
+  signedInEmail,
+  onLogout,
 }: {
+  message?: string;
   onRetry?: () => void;
+  onOwnerLogin?: () => void;
+  signedInEmail?: string | null;
+  onLogout?: () => void;
 }) {
   return (
     <div className="min-h-screen orbit-bg flex flex-col justify-between p-6 sm:p-10 relative overflow-hidden">
-      <header className="max-w-5xl w-full mx-auto flex items-center justify-between">
+      <header className="max-w-5xl w-full mx-auto flex items-center justify-between gap-3">
         <OrbitWordmark />
-        <Badge tone="warning" size="sm">
-          Planlı Bakım
-        </Badge>
+        <div className="flex items-center gap-2">
+          <Badge tone="warning" size="sm">
+            Planlı Bakım
+          </Badge>
+          {signedInEmail && onLogout && (
+            <Button variant="secondary" size="sm" onClick={onLogout}>
+              Çıkış Yap
+            </Button>
+          )}
+        </div>
       </header>
 
       <main className="max-w-md w-full mx-auto my-auto text-center space-y-5">
@@ -401,17 +416,27 @@ export function OrbitMaintenanceScreen({
             Birazdan döneceğim.
           </h1>
           <p className="text-xs sm:text-sm text-[var(--orb-text-muted)] leading-relaxed">
-            Orbit şu anda kısa süreli bir güncelleme ve bakım çalışmasından geçiyor. Verilerin
-            güvende; birazdan tekrar kontrol edebilirsin.
+            {message?.trim() ||
+              'Orbit şu anda kısa süreli bir güncelleme ve bakım çalışmasından geçiyor. Verilerin güvende; birazdan tekrar kontrol edebilirsin.'}
           </p>
+          {signedInEmail && (
+            <p className="text-[11px] text-[var(--orb-text-subtle)] pt-1">
+              Oturum açık: <span className="font-mono">{signedInEmail}</span> — bakım sırasında yalnızca yetkili yöneticiler erişebilir.
+            </p>
+          )}
         </div>
-        {onRetry && (
-          <div className="flex justify-center">
+        <div className="flex flex-wrap items-center justify-center gap-2.5">
+          {onRetry && (
             <Button variant="primary" size="lg" leftIcon={RefreshCw} onClick={onRetry}>
               Tekrar Dene
             </Button>
-          </div>
-        )}
+          )}
+          {onOwnerLogin && !signedInEmail && (
+            <Button variant="secondary" size="lg" onClick={onOwnerLogin}>
+              Yetkili Girişi
+            </Button>
+          )}
+        </div>
       </main>
 
       <div className="h-6" aria-hidden="true" />

@@ -33,6 +33,7 @@ import {
   validateSmtpRecipientEmail,
 } from './src/lib/orbitSmtpTemplates.ts';
 import { buildOrbitIceServersFromEnv } from './src/lib/orbitRtcConfig.ts';
+import { registerOrbitAdminRoutes } from './server/orbitAdminServer.ts';
 
 interface AuthenticatedRequest extends Request {
   firebaseUser?: DecodedIdToken;
@@ -109,6 +110,10 @@ function resolveCombinedEnv(): Record<string, string | undefined> {
     TURN_URLS: process.env.TURN_URLS || fileEnv.TURN_URLS,
     TURN_USERNAME: process.env.TURN_USERNAME || fileEnv.TURN_USERNAME,
     TURN_CREDENTIAL: process.env.TURN_CREDENTIAL || fileEnv.TURN_CREDENTIAL,
+    ORBIT_PLATFORM_OWNER_EMAILS:
+      process.env.ORBIT_PLATFORM_OWNER_EMAILS || fileEnv.ORBIT_PLATFORM_OWNER_EMAILS,
+    ORBIT_PLATFORM_OWNER_UIDS:
+      process.env.ORBIT_PLATFORM_OWNER_UIDS || fileEnv.ORBIT_PLATFORM_OWNER_UIDS,
   };
 }
 
@@ -1350,6 +1355,15 @@ async function startServer() {
       iceServers: ice.iceServers,
       hasTurn: ice.hasTurn,
     });
+  });
+
+  registerOrbitAdminRoutes({
+    app,
+    requireFirebaseAuth,
+    checkRateLimit,
+    resolveCombinedEnv,
+    getFirebaseAdminApp,
+    getFirebaseAdminDb,
   });
 
   app.all('/api/*', (_req, res) => {

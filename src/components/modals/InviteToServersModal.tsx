@@ -12,6 +12,8 @@ import {
 import type { JoinedServerRef, OrbitServer, UserPublicProfile } from '../../lib/orbitTypes';
 import { OrbitAppIconBadge, OrbitAvatar, OrbitVerifiedBadge } from '../OrbitBrand';
 import { OrbitSearchEmptyState } from '../OrbitStateViews';
+import { useDeletedUserFlag } from '../../lib/orbitAdminService';
+import { DELETED_USER_DISPLAY_NAME, DELETED_USER_HANDLE } from '../../lib/orbitAdminTypes';
 
 function buildCrispServerInitials(name: string, fallbackInitials?: string): string {
   const words = name
@@ -58,6 +60,7 @@ export function InviteToServersModal({
   const [serverDetails, setServerDetails] = useState<Record<string, OrbitServer>>({});
   const [sendingServerId, setSendingServerId] = useState<string | null>(null);
   const [sentServerIds, setSentServerIds] = useState<Record<string, boolean>>({});
+  const isTargetDeleted = useDeletedUserFlag(targetUser?.uid, targetUser?.displayName);
 
   useEffect(() => {
     if (!open) return;
@@ -150,6 +153,10 @@ export function InviteToServersModal({
 
   const handleInviteAction = async (item: HydratedServerEntry) => {
     if (sendingServerId) return;
+    if (targetUser && isTargetDeleted) {
+      onToast?.('Silinmiş bir hesaba sunucu daveti gönderilemez.');
+      return;
+    }
     setSendingServerId(item.ref.serverId);
     try {
       let inviteCode = item.inviteCode;
@@ -270,6 +277,7 @@ export function InviteToServersModal({
           size="sm"
           variant={done ? 'secondary' : 'primary'}
           loading={busy}
+          disabled={Boolean(targetUser && isTargetDeleted)}
           leftIcon={done ? Check : targetUser ? Send : Link2}
           onClick={() => void handleInviteAction(item)}
           className="shrink-0 whitespace-nowrap min-w-[94px]"
@@ -290,22 +298,31 @@ export function InviteToServersModal({
     >
       <div className="px-4 sm:px-5 pt-3.5 pb-3 border-b border-[var(--orb-divider)] space-y-2.5 shrink-0">
         {targetUser && (
-          <div className="flex items-center gap-2.5 px-3 py-2 rounded-[var(--orb-radius-lg)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)]">
-            <OrbitAvatar
-              avatarId={targetUser.avatarId}
-              customUrl={targetUser.customAvatarUrl}
-              displayName={targetUser.displayName}
-              size="xs"
-              frame={targetUser.avatarFrame}
-            />
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-[var(--orb-text-primary)] truncate">
-                {targetUser.displayName}
-              </p>
-              <p className="text-[11px] font-mono text-[var(--orb-text-muted)] truncate">
-                @{targetUser.username} kullanıcısına direkt mesaj olarak davet gönderilecek
-              </p>
+          <div className="space-y-2">
+            <div className="flex items-center gap-2.5 px-3 py-2 rounded-[var(--orb-radius-lg)] bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)]">
+              <OrbitAvatar
+                avatarId={isTargetDeleted ? 'monogram' : targetUser.avatarId}
+                customUrl={isTargetDeleted ? '' : targetUser.customAvatarUrl}
+                displayName={isTargetDeleted ? DELETED_USER_DISPLAY_NAME : targetUser.displayName}
+                size="xs"
+                frame={isTargetDeleted ? undefined : targetUser.avatarFrame}
+              />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold text-[var(--orb-text-primary)] truncate">
+                  {isTargetDeleted ? DELETED_USER_DISPLAY_NAME : targetUser.displayName}
+                </p>
+                <p className="text-[11px] font-mono text-[var(--orb-text-muted)] truncate">
+                  {isTargetDeleted
+                    ? `@${DELETED_USER_HANDLE} · Silinmiş hesap`
+                    : `@${targetUser.username} kullanıcısına direkt mesaj olarak davet gönderilecek`}
+                </p>
+              </div>
             </div>
+            {isTargetDeleted && (
+              <div className="px-3 py-2 rounded-[var(--orb-radius-md)] border border-[var(--orb-danger)]/40 bg-[var(--orb-danger-soft)] text-xs text-[var(--orb-danger-text)]">
+                Bu hesap kalıcı olarak silindiği için sunucu daveti gönderilemez.
+              </div>
+            )}
           </div>
         )}
 

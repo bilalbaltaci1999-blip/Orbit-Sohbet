@@ -22,3 +22,6 @@
 10. **1MB Resource Poisoning**: Message content > 2000 chars, channel topic > 1024 chars, custom emoji > 160000 chars, or oversized IDs -> rejected by `.size()` and `isValidId()`.
 11. **Client Timestamp Forgery**: Providing custom past/future `createdAt`/`updatedAt` instead of `serverTimestamp()` -> rejected by `== request.time`.
 12. **Author Impersonation in Messages**: Creating message with `authorUid` set to another member -> rejected by `data.authorUid == request.auth.uid`.
+13. **Platform Admin Privilege Escalation**: Regular users or moderators creating/updating `/platformModerators`, elevating their own permissions, altering the Platform Owner, or invoking permanent account deletion -> strictly rejected by `isPlatformOwner()` and isolated collection rules.
+14. **Audit & Security Log Tampering**: Updating or deleting `/adminAuditLogs` or `/securityEvents` -> universally rejected (`allow update, delete: if false`).
+15. **Bypassing Account Sanctions**: Suspended/banned users clearing `/userAccountStatuses/{uid}` prior to `expiresAtMs` -> rejected by `request.time.toMillis() >= existing().expiresAtMs`.

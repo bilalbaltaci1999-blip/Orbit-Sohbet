@@ -5,7 +5,7 @@ Bu doküman Orbit projesindeki tüm ortam değişkenlerinin tek merkezî referan
 
 ---
 
-## 1. Kanonik Ortam Değişkenleri (25 Değişken)
+## 1. Kanonik Ortam Değişkenleri (27 Değişken)
 
 | İsim | Kullanım Amacı | İlgili Servis | Zorunluluk Durumu | Kullanıldığı Ortam | Güvenli Yapılandırma Yöntemi |
 |---|---|---|---|---|---|
@@ -34,6 +34,8 @@ Bu doküman Orbit projesindeki tüm ortam değişkenlerinin tek merkezî referan
 | `SMTP_FROM_NAME` | Giden e-postalarda görünen gönderici adı (`Orbit`) | SMTP / OTP | İsteğe Bağlı | `server` | Vercel Environment Variables |
 | `SMTP_FROM_EMAIL` | Giden e-postalarda `From` e-posta adresi | SMTP / OTP | İsteğe Bağlı | `server` | Vercel Environment Variables |
 | `KLIPY_API_KEY` | Klipy GIF arama/trend proxy anahtarı (**GİZLİ**) | Klipy GIF | İsteğe Bağlı | `server` (Yalnızca Vercel/Backend) | Vercel Environment Variables (Encrypted Secret). Yoksa yerleşik GIF akışı çalışır. |
+| `ORBIT_PLATFORM_OWNER_EMAILS` | Platform sahibi doğrulanmış e-posta adresleri (virgüllü sunucu listesi) | Yönetim Paneli RBAC | İsteğe Bağlı | `server` (Yalnızca Backend) | Vercel Environment Variables veya `.env` |
+| `ORBIT_PLATFORM_OWNER_UIDS` | Platform sahibi Firebase UID listesi (virgüllü sunucu listesi) | Yönetim Paneli RBAC | İsteğe Bağlı | `server` (Yalnızca Backend) | Vercel Environment Variables veya `.env` |
 
 ---
 

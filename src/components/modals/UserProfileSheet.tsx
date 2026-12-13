@@ -86,6 +86,8 @@ import {
 import { OrbitBadgeStrip } from '../OrbitBadges';
 import { OrbitMarkdown } from '../OrbitMarkdown';
 import { OrbitBetaBadgeModal } from './OrbitBetaBadgeModal';
+import { useDeletedUserFlag } from '../../lib/orbitAdminService';
+import { DELETED_USER_DISPLAY_NAME, DELETED_USER_HANDLE } from '../../lib/orbitAdminTypes';
 
 const BANNER_GRADIENTS: Record<string, string> = Object.fromEntries(
   ORBIT_BANNER_PRESETS.map((b) => [b.id, b.grad])
@@ -613,41 +615,59 @@ export function UserProfileSheet({
     });
   }, [targetUser, viewer.uid, settings, targetContributor, serverMember, memberRoles, mutualServers]);
 
+  const isDeletedUser = useDeletedUserFlag(targetUser?.uid, targetUser?.displayName);
+
   if (!open || !targetUser) return null;
 
   const isSelf = targetUser.uid === viewer.uid;
-  const liveStatus: OrbitPresenceStatus =
-    (isSelf ? viewer.status : targetUser.status) || 'online';
-  const showingServerProfile = Boolean(serverMember && profileScope === 'server');
+  const isDeletedView = isDeletedUser && !isSelf;
+  const liveStatus: OrbitPresenceStatus = isDeletedView
+    ? 'offline'
+    : (isSelf ? viewer.status : targetUser.status) || 'online';
+  const showingServerProfile = Boolean(!isDeletedView && serverMember && profileScope === 'server');
 
-  const shownDisplayName =
-    (showingServerProfile && serverMember?.nickname) || targetUser.displayName;
-  const shownAvatarId =
-    (showingServerProfile && serverMember?.serverAvatarId) || targetUser.avatarId;
-  const shownCustomAvatarUrl =
-    (showingServerProfile && serverMember?.serverAvatarUrl) || targetUser.customAvatarUrl || '';
-  const shownBio =
-    (showingServerProfile && serverMember?.serverBio) || targetUser.bio;
-  const shownPronouns =
-    (showingServerProfile && serverMember?.serverPronouns) || targetUser.pronouns;
-  const shownBannerId =
-    (showingServerProfile && serverMember?.serverBannerStyle) || targetUser.bannerStyle || 'nebula';
-  const shownCustomBannerUrl =
-    (showingServerProfile && serverMember?.serverBannerUrl) || targetUser.customBannerUrl || '';
-  const shownFrame =
-    (showingServerProfile && serverMember?.avatarFrame) || targetUser.avatarFrame || 'orbit_pulse';
-  const shownDecoration =
-    (showingServerProfile && serverMember?.avatarDecoration) || targetUser.avatarDecoration || 'none';
-  const shownNameplate =
-    (showingServerProfile && serverMember?.serverNameplate) || targetUser.nameplateStyle;
-  const shownDisplayNameStyle =
-    (showingServerProfile &&
-      serverMember?.displayNameStyle &&
-      serverMember.displayNameStyle !== 'default'
-      ? serverMember.displayNameStyle
-      : targetUser.displayNameStyle) || 'default';
+  const shownDisplayName = isDeletedView
+    ? DELETED_USER_DISPLAY_NAME
+    : (showingServerProfile && serverMember?.nickname) || targetUser.displayName;
+  const shownHandle = isDeletedView ? DELETED_USER_HANDLE : targetUser.username;
+  const shownAvatarId = isDeletedView
+    ? 'monogram'
+    : (showingServerProfile && serverMember?.serverAvatarId) || targetUser.avatarId;
+  const shownCustomAvatarUrl = isDeletedView
+    ? ''
+    : (showingServerProfile && serverMember?.serverAvatarUrl) || targetUser.customAvatarUrl || '';
+  const shownBio = isDeletedView
+    ? 'Bu hesap kalıcı olarak silinmiştir.'
+    : (showingServerProfile && serverMember?.serverBio) || targetUser.bio;
+  const shownPronouns = isDeletedView
+    ? undefined
+    : (showingServerProfile && serverMember?.serverPronouns) || targetUser.pronouns;
+  const shownBannerId = isDeletedView
+    ? 'nebula'
+    : (showingServerProfile && serverMember?.serverBannerStyle) || targetUser.bannerStyle || 'nebula';
+  const shownCustomBannerUrl = isDeletedView
+    ? ''
+    : (showingServerProfile && serverMember?.serverBannerUrl) || targetUser.customBannerUrl || '';
+  const shownFrame = isDeletedView
+    ? 'none'
+    : (showingServerProfile && serverMember?.avatarFrame) || targetUser.avatarFrame || 'orbit_pulse';
+  const shownDecoration = isDeletedView
+    ? 'none'
+    : (showingServerProfile && serverMember?.avatarDecoration) || targetUser.avatarDecoration || 'none';
+  const shownNameplate = isDeletedView
+    ? undefined
+    : (showingServerProfile && serverMember?.serverNameplate) || targetUser.nameplateStyle;
+  const shownDisplayNameStyle = isDeletedView
+    ? 'default'
+    : (showingServerProfile &&
+        serverMember?.displayNameStyle &&
+        serverMember.displayNameStyle !== 'default'
+        ? serverMember.displayNameStyle
+        : targetUser.displayNameStyle) || 'default';
 
-  const activeCustomStatus = resolveActiveCustomStatus(isSelf ? viewer : targetUser);
+  const activeCustomStatus = isDeletedView
+    ? null
+    : resolveActiveCustomStatus(isSelf ? viewer : targetUser);
   const bannerGrad = BANNER_GRADIENTS[shownBannerId] || BANNER_GRADIENTS.nebula;
 
   const memberSince = targetUser.createdAt?.toDate
@@ -752,7 +772,23 @@ export function UserProfileSheet({
     flashNotice(current.includes(itemId) ? 'İstek listesinden çıkarıldı.' : 'İstek listesine eklendi.');
   };
 
-  const dropdownItems: DropdownItem[] = [
+  const dropdownItems: DropdownItem[] = isDeletedView
+    ? [
+        ...(developerMode
+          ? ([
+              {
+                id: 'copy-uid',
+                label: 'Kullanıcı ID Kopyala (Geliştirici)',
+                icon: Copy,
+                onSelect: () => {
+                  void navigator.clipboard?.writeText(targetUser.uid);
+                  flashNotice('Kullanıcı ID panoya kopyalandı.');
+                },
+              },
+            ] satisfies DropdownItem[])
+          : []),
+      ]
+    : [
     ...(hasServerOverrides
       ? ([
           {
@@ -911,21 +947,23 @@ export function UserProfileSheet({
     >
       {/* Floating Top-Right Actions (Always Accessible) */}
       <div className="absolute top-3 right-3 flex items-center gap-2 z-30">
-        <Dropdown
-          align="end"
-          menuLabel="Profil seçenekleri"
-          items={dropdownItems}
-          trigger={({ buttonProps }) => (
-            <IconButton
-              icon={MoreHorizontal}
-              label="Profil seçenekleri"
-              size="sm"
-              tone="secondary"
-              className="rounded-full !bg-black/45 hover:!bg-black/65 !text-white !border-white/15 backdrop-blur-xs"
-              {...buttonProps}
-            />
-          )}
-        />
+        {dropdownItems.length > 0 && (
+          <Dropdown
+            align="end"
+            menuLabel="Profil seçenekleri"
+            items={dropdownItems}
+            trigger={({ buttonProps }) => (
+              <IconButton
+                icon={MoreHorizontal}
+                label="Profil seçenekleri"
+                size="sm"
+                tone="secondary"
+                className="rounded-full !bg-black/45 hover:!bg-black/65 !text-white !border-white/15 backdrop-blur-xs"
+                {...buttonProps}
+              />
+            )}
+          />
+        )}
         <IconButton
           icon={X}
           label="Profili kapat"
@@ -947,7 +985,7 @@ export function UserProfileSheet({
               className="absolute inset-0 w-full h-full object-cover"
             />
           )}
-          <OrbitProfileEffectOverlay effectId={targetUser.profileEffect} />
+          {!isDeletedView && <OrbitProfileEffectOverlay effectId={targetUser.profileEffect} />}
           <div
             className="absolute inset-0 bg-gradient-to-t from-[var(--orb-backdrop)] to-transparent"
             aria-hidden="true"
@@ -1049,8 +1087,9 @@ export function UserProfileSheet({
                     <OrbitDisplayName name={shownDisplayName} styleId={shownDisplayNameStyle} />
                   </h2>
                 )}
-                {noteState.blocked && <Badge tone="danger">Engellendi</Badge>}
-                {noteState.ignored && !noteState.blocked && (
+                {isDeletedView && <Badge tone="danger">Silinmiş Hesap</Badge>}
+                {!isDeletedView && noteState.blocked && <Badge tone="danger">Engellendi</Badge>}
+                {!isDeletedView && noteState.ignored && !noteState.blocked && (
                   <Badge tone="warning">Yok Sayıldı</Badge>
                 )}
               </div>
@@ -1058,7 +1097,7 @@ export function UserProfileSheet({
 
             <div className="flex items-center gap-1.5 flex-wrap">
               <p className="text-xs text-[var(--orb-text-muted)]">
-                @{targetUser.username}
+                @{shownHandle}
                 {shownPronouns ? ` • ${shownPronouns}` : ''}
               </p>
 
@@ -1086,11 +1125,11 @@ export function UserProfileSheet({
                   <span
                     className={`w-2 h-2 rounded-full shrink-0 ${ORBIT_STATUS_META[liveStatus].dotClass}`}
                   />
-                  <span>{ORBIT_STATUS_META[liveStatus].label}</span>
+                  <span>{isDeletedView ? 'Silinmiş Hesap' : ORBIT_STATUS_META[liveStatus].label}</span>
                 </span>
               )}
 
-              {targetUser.serverTagLabel && (
+              {!isDeletedView && targetUser.serverTagLabel && (
                 isSelf && onEditProfile ? (
                   <button
                     type="button"
@@ -1112,7 +1151,7 @@ export function UserProfileSheet({
                 )
               )}
 
-              {targetUser.showBadges !== false && resolvedTargetBadges.length > 0 && (
+              {!isDeletedView && targetUser.showBadges !== false && resolvedTargetBadges.length > 0 && (
                 <OrbitBadgeStrip
                   badgeIds={resolvedTargetBadges}
                   maxVisible={8}
@@ -1124,14 +1163,14 @@ export function UserProfileSheet({
                 />
               )}
 
-              {targetUser.showBadges === false && isSelf && (
+              {!isDeletedView && targetUser.showBadges === false && isSelf && (
                 <Badge tone="neutral" size="sm">
                   Rozetler gizli
                 </Badge>
               )}
             </div>
 
-            {!isSelf && (
+            {!isSelf && !isDeletedView && (
               <p className="text-xs text-[var(--orb-text-muted)] pt-0.5 inline-flex items-center gap-1.5">
                 <Icon icon={Compass} size="xs" tone="muted" />
                 <span>{resolvedMutualCount} Ortak Sunucu</span>
@@ -1210,6 +1249,10 @@ export function UserProfileSheet({
                 Profili Düzenle
               </Button>
             )
+          ) : isDeletedView ? (
+            <div className="rounded-[var(--orb-radius-lg)] border border-[var(--orb-border-subtle)] bg-[var(--orb-bg-dock)] px-3.5 py-2.5 text-xs text-[var(--orb-text-muted)]">
+              Bu hesap kalıcı olarak silinmiştir. Mesaj gönderilemez veya arkadaşlık işlemi yapılamaz.
+            </div>
           ) : (
             <div className="flex items-center gap-2">
               <Button
@@ -1510,7 +1553,7 @@ export function UserProfileSheet({
                 </div>
               )}
 
-              {targetUser.connections && targetUser.connections.length > 0 && (
+              {!isDeletedView && targetUser.connections && targetUser.connections.length > 0 && (
                 <div className="space-y-2">
                   <p className="text-xs font-semibold text-[var(--orb-text-muted)]">Bağlantılar</p>
                   <div className="bg-[var(--orb-bg-dock)] border border-[var(--orb-border-subtle)] rounded-[var(--orb-radius-xl)] divide-y divide-[var(--orb-divider)] overflow-hidden">

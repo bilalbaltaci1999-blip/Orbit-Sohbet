@@ -568,6 +568,7 @@ export interface OrbitNotificationItem {
   serverName?: string;
   channelId?: string;
   channelName?: string;
+  groupId?: string;
   dmThreadId?: string;
   messageId?: string;
   emoji?: string;
@@ -598,6 +599,14 @@ export type SafetyReportCategory =
   | 'raid'
   | 'other';
 
+export type SafetyReportStatus =
+  | 'new'
+  | 'submitted'
+  | 'reviewing'
+  | 'action_taken'
+  | 'no_violation'
+  | 'closed';
+
 export interface SafetyReportItem {
   id: string;
   reporterUid: string;
@@ -609,8 +618,14 @@ export interface SafetyReportItem {
   channelId?: string;
   category: SafetyReportCategory;
   details: string;
-  status: 'submitted';
+  status: SafetyReportStatus;
+  moderatorNote?: string;
+  reviewedByUid?: string;
+  reviewedByLabel?: string;
+  resolutionAction?: string;
+  reviewedAt?: Timestamp | null;
   createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
 }
 
 export interface PendingRegistrationDraft {

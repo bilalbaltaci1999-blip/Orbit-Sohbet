@@ -25,12 +25,75 @@ import { insertTextAtSelection } from '../lib/orbitValidation';
 import { OrbitAvatar } from './OrbitBrand';
 import { OrbitMarkdown } from './OrbitMarkdown';
 import { OrbitMediaPicker } from './OrbitMediaComponents';
+import { useDeletedUserFlag } from '../lib/orbitAdminService';
+import { DELETED_USER_DISPLAY_NAME } from '../lib/orbitAdminTypes';
 
 function formatAutoArchiveLabel(mins?: number): string {
   if (!mins) return '24 saat';
   if (mins < 1440) return `${Math.round(mins / 60)} saat`;
   const days = Math.round(mins / 1440);
   return `${days} gün`;
+}
+
+function ThreadReplyItem({
+  reply,
+  currentUsername,
+  serverEmojis,
+  showEmbeds,
+  openLinksInApp,
+  linkWarning,
+  onOpenUserProfile,
+}: {
+  reply: ThreadMessageItem;
+  currentUsername: string;
+  serverEmojis: ServerEmojiItem[];
+  showEmbeds: boolean;
+  openLinksInApp: boolean;
+  linkWarning: boolean;
+  onOpenUserProfile: (uid: string) => void;
+}) {
+  const isDeleted = useDeletedUserFlag(reply.authorUid, reply.authorName);
+  const shownName = isDeleted ? DELETED_USER_DISPLAY_NAME : reply.authorName;
+  const shownAvatarId = isDeleted ? 'monogram' : reply.authorAvatarId;
+
+  return (
+    <div className="flex items-start gap-2.5">
+      <button
+        type="button"
+        onClick={() => onOpenUserProfile(reply.authorUid)}
+        className="shrink-0 mt-0.5 cursor-pointer"
+      >
+        <OrbitAvatar avatarId={shownAvatarId} displayName={shownName} size="sm" />
+      </button>
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <div className="flex items-baseline gap-1.5">
+          <button
+            type="button"
+            onClick={() => onOpenUserProfile(reply.authorUid)}
+            className="text-xs font-semibold text-[var(--orb-text-primary)] hover:underline cursor-pointer truncate"
+          >
+            {shownName}
+          </button>
+          <span className="text-[10px] text-[var(--orb-text-muted)] tabular-nums shrink-0">
+            {reply.createdAt?.toDate
+              ? reply.createdAt.toDate().toLocaleTimeString('tr-TR', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })
+              : 'Şimdi'}
+          </span>
+        </div>
+        <OrbitMarkdown
+          content={reply.content}
+          currentUsername={currentUsername}
+          serverEmojis={serverEmojis}
+          showEmbeds={showEmbeds}
+          openLinksInApp={openLinksInApp}
+          linkWarning={linkWarning}
+        />
+      </div>
+    </div>
+  );
 }
 
 export function ThreadDrawer({
@@ -79,6 +142,9 @@ export function ThreadDrawer({
   const caretRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
   const draftRef = useRef(draft);
   draftRef.current = draft;
+  const isParentDeleted = useDeletedUserFlag(parentMessage.authorUid, parentMessage.authorName);
+  const shownParentName = isParentDeleted ? DELETED_USER_DISPLAY_NAME : parentMessage.authorName;
+  const shownParentAvatarId = isParentDeleted ? 'monogram' : parentMessage.authorAvatarId;
 
   const syncThreadCaret = (el: HTMLInputElement | null) => {
     if (!el) return;
@@ -289,8 +355,8 @@ export function ThreadDrawer({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <OrbitAvatar
-              avatarId={parentMessage.authorAvatarId}
-              displayName={parentMessage.authorName}
+              avatarId={shownParentAvatarId}
+              displayName={shownParentName}
               size="xs"
             />
             <button
@@ -298,7 +364,7 @@ export function ThreadDrawer({
               onClick={() => onOpenUserProfile(parentMessage.authorUid)}
               className="text-xs font-semibold text-[var(--orb-text-primary)] hover:underline cursor-pointer truncate"
             >
-              {parentMessage.authorName}
+              {shownParentName}
             </button>
             <span className="text-[10px] text-[var(--orb-text-muted)] shrink-0">Başlatan</span>
           </div>
@@ -340,46 +406,16 @@ export function ThreadDrawer({
           </div>
         ) : (
           replies.map((r) => (
-            <div key={r.id} className="flex items-start gap-2.5">
-              <button
-                type="button"
-                onClick={() => onOpenUserProfile(r.authorUid)}
-                className="shrink-0 mt-0.5 cursor-pointer"
-              >
-                <OrbitAvatar
-                  avatarId={r.authorAvatarId}
-                  displayName={r.authorName}
-                  size="sm"
-                />
-              </button>
-              <div className="min-w-0 flex-1 space-y-0.5">
-                <div className="flex items-baseline gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onOpenUserProfile(r.authorUid)}
-                    className="text-xs font-semibold text-[var(--orb-text-primary)] hover:underline cursor-pointer truncate"
-                  >
-                    {r.authorName}
-                  </button>
-                  <span className="text-[10px] text-[var(--orb-text-muted)] tabular-nums shrink-0">
-                    {r.createdAt?.toDate
-                      ? r.createdAt.toDate().toLocaleTimeString('tr-TR', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })
-                      : 'Şimdi'}
-                  </span>
-                </div>
-                <OrbitMarkdown
-                  content={r.content}
-                  currentUsername={profile.username}
-                  serverEmojis={serverEmojis}
-                  showEmbeds={showEmbeds}
-                  openLinksInApp={openLinksInApp}
-                  linkWarning={linkWarning}
-                />
-              </div>
-            </div>
+            <ThreadReplyItem
+              key={r.id}
+              reply={r}
+              currentUsername={profile.username}
+              serverEmojis={serverEmojis}
+              showEmbeds={showEmbeds}
+              openLinksInApp={openLinksInApp}
+              linkWarning={linkWarning}
+              onOpenUserProfile={onOpenUserProfile}
+            />
           ))
         )}
         <div ref={endRef} />

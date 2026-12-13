@@ -11,16 +11,19 @@ import { OpeningSplash } from './components/OpeningSplash';
 import { OrbitLegalPage } from './components/OrbitLegalPage';
 import { OrbitWordmark } from './components/OrbitBrand';
 import { OrbitNotFoundPage, OrbitMaintenanceScreen } from './components/OrbitStateViews';
+import { OrbitAccountGateScreen } from './components/OrbitAccountGateScreen';
 import { OrbitWorkspace } from './components/OrbitWorkspace';
 import { DesignSystemCatalog } from './design-system/DesignSystemCatalog';
 import { Icon } from './design-system/components/Icon';
 import { ToastProvider } from './design-system/components/Overlays';
+import { isSanctionCurrentlyActive } from './lib/orbitAdminTypes';
+import { orbitClientConfig } from './lib/orbitConfig';
 import { ORBIT_PRIVACY_PATH, ORBIT_TERMS_PATH } from './lib/orbitLegalContent';
 import { applyOrbitPageMeta } from './lib/orbitSeo';
 
 type OrbitRouteKind = 'app' | 'design-system' | 'privacy' | 'terms' | 'not-found';
 
-const MAINTENANCE_MODE = import.meta.env.VITE_ORBIT_MAINTENANCE === 'true';
+const MAINTENANCE_MODE = orbitClientConfig.maintenanceMode;
 
 function resolveRouteKind(): OrbitRouteKind {
   if (typeof window === 'undefined') return 'app';
@@ -33,10 +36,23 @@ function resolveRouteKind(): OrbitRouteKind {
 }
 
 function OrbitRouter() {
-  const { user, profile, authReady, profileLoading } = useAuth();
+  const {
+    user,
+    profile,
+    authReady,
+    profileLoading,
+    systemSettings,
+    adminSession,
+    accountStatus,
+    isAccountDeleted,
+    refreshAuthUser,
+    refreshAdminSession,
+    logout,
+  } = useAuth();
   const { settings } = useOrbitSettings();
   const [routeKind, setRouteKind] = useState<OrbitRouteKind>(() => resolveRouteKind());
   const [splashDone, setSplashDone] = useState(() => resolveRouteKind() !== 'app' || MAINTENANCE_MODE);
+  const [maintenanceOwnerLoginOpen, setMaintenanceOwnerLoginOpen] = useState(false);
 
   useEffect(() => {
     const onPopState = () => {
@@ -48,18 +64,40 @@ function OrbitRouter() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  const isAppReady = authReady && (!user || !profileLoading);
+  useEffect(() => {
+    if (!systemSettings.maintenanceMode || adminSession.authorized) {
+      setMaintenanceOwnerLoginOpen(false);
+    }
+  }, [systemSettings.maintenanceMode, adminSession.authorized]);
+
+  const isAppReady = authReady && (!user || (!profileLoading && adminSession.checked));
+  const sanctionEval = isSanctionCurrentlyActive(accountStatus);
+  const isAccountBlockedByGate = Boolean(
+    user &&
+      adminSession.role !== 'owner' &&
+      (isAccountDeleted ||
+        accountStatus?.status === 'deleted' ||
+        accountStatus?.status === 'deleting' ||
+        (sanctionEval.active &&
+          (sanctionEval.effectiveStatus === 'suspended' ||
+            sanctionEval.effectiveStatus === 'banned')))
+  );
+  const isRuntimeMaintenanceGate = Boolean(
+    isAppReady && !MAINTENANCE_MODE && systemSettings.maintenanceMode && !adminSession.authorized
+  );
 
   const viewKey = !user
     ? 'auth'
-    : !user.emailVerified
-      ? 'verify'
-      : !profile
-        ? 'onboarding'
-        : 'workspace';
+    : isAccountBlockedByGate
+      ? 'account_gate'
+      : !user.emailVerified
+        ? 'verify'
+        : !profile
+          ? 'onboarding'
+          : 'workspace';
 
   useEffect(() => {
-    if (MAINTENANCE_MODE) {
+    if (MAINTENANCE_MODE || isRuntimeMaintenanceGate) {
       applyOrbitPageMeta({
         title: 'Planlı Bakım | Orbit',
         description:
@@ -105,7 +143,14 @@ function OrbitRouter() {
 
     if (!isAppReady) return;
 
-    if (viewKey === 'verify') {
+    if (viewKey === 'account_gate') {
+      applyOrbitPageMeta({
+        title: 'Hesap Erişimi Kısıtlı | Orbit',
+        description: 'Hesabınızın güncel yaptırım veya yaşam döngüsü durumu.',
+        robots: 'noindex, nofollow',
+        canonicalPath: null,
+      });
+    } else if (viewKey === 'verify') {
       applyOrbitPageMeta({
         title: 'E-posta Doğrulama | Orbit',
         description: 'Orbit hesabını güvenle etkinleştirmek için e-posta doğrulama adımını tamamla.',
@@ -120,7 +165,7 @@ function OrbitRouter() {
         canonicalPath: null,
       });
     }
-  }, [routeKind, isAppReady, viewKey]);
+  }, [routeKind, isAppReady, isRuntimeMaintenanceGate, viewKey]);
 
   if (MAINTENANCE_MODE) {
     return <OrbitMaintenanceScreen onRetry={() => window.location.reload()} />;
@@ -172,6 +217,29 @@ function OrbitRouter() {
     );
   }
 
+  if (isRuntimeMaintenanceGate) {
+    if (!user && maintenanceOwnerLoginOpen) {
+      return (
+        <AuthScreen
+          maintenanceBypassNotice="Bakım modu aktif. Yalnızca yetkili Platform Sahibi veya moderatör girişi yönetim paneline erişebilir."
+          onBackToMaintenance={() => setMaintenanceOwnerLoginOpen(false)}
+        />
+      );
+    }
+    return (
+      <OrbitMaintenanceScreen
+        message={systemSettings.maintenanceMessage}
+        onRetry={() => {
+          void refreshAdminSession();
+          window.location.reload();
+        }}
+        onOwnerLogin={!user ? () => setMaintenanceOwnerLoginOpen(true) : undefined}
+        signedInEmail={user?.email}
+        onLogout={user ? () => logout() : undefined}
+      />
+    );
+  }
+
   return (
     <>
       {!splashDone && (
@@ -200,6 +268,22 @@ function OrbitRouter() {
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
           >
             {viewKey === 'auth' && <AuthScreen />}
+            {viewKey === 'account_gate' && user && (
+              <OrbitAccountGateScreen
+                uid={user.uid}
+                email={user.email || ''}
+                username={profile?.username || ''}
+                displayName={profile?.displayName || user.displayName || ''}
+                accountStatus={accountStatus}
+                isAccountDeleted={isAccountDeleted}
+                allowAppeals={systemSettings.allowAppealsOnSanctions}
+                onRefreshStatus={async () => {
+                  await refreshAuthUser();
+                  await refreshAdminSession();
+                }}
+                onLogout={logout}
+              />
+            )}
             {viewKey === 'verify' && <EmailVerificationScreen />}
             {viewKey === 'onboarding' && <OnboardingScreen />}
             {viewKey === 'workspace' && <OrbitWorkspace />}

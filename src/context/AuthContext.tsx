@@ -3,6 +3,18 @@ import { getRedirectResult, onAuthStateChanged, signOut, type User } from 'fireb
 import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { fetchPrivateAccount } from '../lib/orbitFirestore';
+import {
+  resolveAdminSession,
+  subscribeMyAccountStatus,
+  subscribePlatformSystemSettings,
+} from '../lib/orbitAdminService';
+import {
+  createEmptyModeratorPermissions,
+  DEFAULT_PLATFORM_SYSTEM_SETTINGS,
+  type AdminSessionState,
+  type PlatformSystemSettings,
+  type UserAccountStatusRecord,
+} from '../lib/orbitAdminTypes';
 import { translateFirebaseAuthError } from '../lib/orbitValidation';
 import type {
   PendingRegistrationDraft,
@@ -11,6 +23,23 @@ import type {
 } from '../lib/orbitTypes';
 
 const DRAFT_STORAGE_KEY = 'orbit_pending_registration_v1';
+
+const INITIAL_ADMIN_SESSION: AdminSessionState = {
+  checked: false,
+  authorized: false,
+  role: 'none',
+  uid: '',
+  email: '',
+  emailVerified: false,
+  permissions: createEmptyModeratorPermissions(),
+  moderatorRecord: null,
+  capabilities: {
+    idTokenVerification: false,
+    adminFirestoreAvailable: false,
+    adminAuthDeletionAvailable: false,
+    mode: 'hybrid_rules_fallback',
+  },
+};
 
 export interface VerificationNoticeState {
   type: 'error' | 'info';
@@ -26,11 +55,16 @@ interface AuthContextValue {
   pendingDraft: PendingRegistrationDraft | null;
   authRedirectError: string | null;
   verificationNotice: VerificationNoticeState | null;
+  systemSettings: PlatformSystemSettings;
+  adminSession: AdminSessionState;
+  accountStatus: UserAccountStatusRecord | null;
+  isAccountDeleted: boolean;
   setVerificationNotice: (notice: VerificationNoticeState | null) => void;
   clearAuthRedirectError: () => void;
   savePendingDraft: (draft: PendingRegistrationDraft | null) => void;
   refreshAuthUser: () => Promise<User | null>;
   refreshPrivateAccount: () => Promise<void>;
+  refreshAdminSession: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -52,13 +86,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [privateAccount, setPrivateAccount] = useState<UserPrivateAccount | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [profileLoading, setProfileLoading] = useState(true);
-  const [, setAuthRevision] = useState(0);
+  const [authRevision, setAuthRevision] = useState(0);
   const [authRedirectError, setAuthRedirectError] = useState<string | null>(null);
   const [profileFatalError, setProfileFatalError] = useState<Error | null>(null);
   const [verificationNotice, setVerificationNotice] = useState<VerificationNoticeState | null>(null);
   const [pendingDraft, setPendingDraft] = useState<PendingRegistrationDraft | null>(() =>
     loadDraftFromStorage()
   );
+  const [systemSettings, setSystemSettings] = useState<PlatformSystemSettings>(
+    DEFAULT_PLATFORM_SYSTEM_SETTINGS
+  );
+  const [adminSession, setAdminSession] = useState<AdminSessionState>(INITIAL_ADMIN_SESSION);
+  const [accountStatus, setAccountStatus] = useState<UserAccountStatusRecord | null>(null);
+  const [isAccountDeleted, setIsAccountDeleted] = useState(false);
 
   const clearAuthRedirectError = useCallback(() => {
     setAuthRedirectError(null);
@@ -75,6 +115,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore storage quota issues
     }
+  }, []);
+
+  // Global platform settings listener (maintenance mode, registrationsPaused, announcements)
+  useEffect(() => {
+    const unsub = subscribePlatformSystemSettings(
+      (next) => setSystemSettings(next),
+      () => setSystemSettings(DEFAULT_PLATFORM_SYSTEM_SETTINGS)
+    );
+    return () => unsub();
   }, []);
 
   useEffect(() => {
@@ -100,13 +149,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!firebaseUser) {
         setProfile(null);
         setPrivateAccount(null);
+        setAccountStatus(null);
+        setIsAccountDeleted(false);
         setVerificationNotice(null);
         setProfileLoading(false);
+        setAdminSession({ ...INITIAL_ADMIN_SESSION, checked: true });
       } else {
         if (firebaseUser.emailVerified) {
           setVerificationNotice(null);
         }
         setProfileLoading(true);
+        setAdminSession((prev) => ({
+          ...prev,
+          checked: false,
+          uid: firebaseUser.uid,
+          email: firebaseUser.email || '',
+          emailVerified: firebaseUser.emailVerified,
+        }));
       }
     });
 
@@ -144,6 +203,70 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     return () => unsubscribeProfile();
   }, [authReady, user?.uid, savePendingDraft]);
+
+  // Live account sanction / lifecycle status + deleted tombstone listeners
+  useEffect(() => {
+    const uid = user?.uid;
+    if (!authReady || !uid) {
+      setAccountStatus(null);
+      setIsAccountDeleted(false);
+      return;
+    }
+
+    const unsubStatus = subscribeMyAccountStatus(uid, (statusRec) => {
+      setAccountStatus(statusRec);
+    });
+    const unsubDeleted = onSnapshot(
+      doc(db, 'deletedUsers', uid),
+      (snap) => {
+        setIsAccountDeleted(snap.exists());
+      },
+      () => {
+        setIsAccountDeleted(false);
+      }
+    );
+
+    return () => {
+      unsubStatus();
+      unsubDeleted();
+    };
+  }, [authReady, user?.uid]);
+
+  // Resolve RBAC admin session and watch moderator record changes
+  const refreshAdminSession = useCallback(async () => {
+    const current = auth.currentUser;
+    const resolved = await resolveAdminSession(current);
+    setAdminSession(resolved);
+  }, []);
+
+  useEffect(() => {
+    if (!authReady) return;
+    if (!user) {
+      setAdminSession({ ...INITIAL_ADMIN_SESSION, checked: true });
+      return;
+    }
+    let cancelled = false;
+    void resolveAdminSession(user).then((resolved) => {
+      if (!cancelled) {
+        setAdminSession(resolved);
+      }
+    });
+    const unsubMod = onSnapshot(
+      doc(db, 'platformModerators', user.uid),
+      () => {
+        if (!cancelled) {
+          void resolveAdminSession(user).then((resolved) => {
+            if (!cancelled) setAdminSession(resolved);
+          });
+        }
+      },
+      () => undefined
+    );
+    return () => {
+      cancelled = true;
+      unsubMod();
+    };
+  }, [authReady, user, user?.uid, user?.emailVerified, authRevision]);
 
   if (profileFatalError) {
     throw profileFatalError;
@@ -197,6 +320,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     savePendingDraft(null);
     setAuthRedirectError(null);
     setVerificationNotice(null);
+    setAccountStatus(null);
+    setIsAccountDeleted(false);
+    setAdminSession({ ...INITIAL_ADMIN_SESSION, checked: true });
     await signOut(auth);
   }, [savePendingDraft]);
 
@@ -211,11 +337,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         pendingDraft,
         authRedirectError,
         verificationNotice,
+        systemSettings,
+        adminSession,
+        accountStatus,
+        isAccountDeleted,
         setVerificationNotice,
         clearAuthRedirectError,
         savePendingDraft,
         refreshAuthUser,
         refreshPrivateAccount,
+        refreshAdminSession,
         logout,
       }}
     >

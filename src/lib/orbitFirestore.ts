@@ -840,6 +840,44 @@ export async function updateServerMemberProfile(input: {
 }
 
 export async function deleteOrbitAccountData(uid: string, username: string): Promise<void> {
+  const subNames = ['notes', 'bookmarks', 'reminders', 'joinedServers', 'notifications', 'pushTokens'];
+  for (const sub of subNames) {
+    try {
+      const snap = await getDocs(collection(db, 'users', uid, sub));
+      if (!snap.empty) {
+        const subBatch = writeBatch(db);
+        snap.docs.forEach((d) => subBatch.delete(d.ref));
+        await subBatch.commit();
+      }
+    } catch {
+      // Ignore empty or inaccessible subcollection
+    }
+  }
+
+  try {
+    const dmSnap = await getDocs(
+      query(collection(db, 'dmThreads'), where('participantUids', 'array-contains', uid))
+    );
+    for (const threadDoc of dmSnap.docs) {
+      const data = threadDoc.data() as { participantProfiles?: Record<string, unknown> };
+      const nextProfiles = { ...(data.participantProfiles || {}) };
+      nextProfiles[uid] = {
+        uid,
+        username: 'deleted_user',
+        displayName: 'Kullanıcı Bulunamadı',
+        avatarId: 'monogram',
+        customAvatarUrl: '',
+        status: 'offline',
+      };
+      await updateDoc(threadDoc.ref, {
+        participantProfiles: nextProfiles,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch {
+    // Preserve surviving peer DM threads safely
+  }
+
   const batch = writeBatch(db);
   batch.delete(doc(db, 'users', uid, 'private', 'account'));
   batch.delete(doc(db, 'users', uid, 'private', 'settings'));
@@ -847,6 +885,14 @@ export async function deleteOrbitAccountData(uid: string, username: string): Pro
     batch.delete(doc(db, 'usernames', username));
   }
   batch.delete(doc(db, 'users', uid));
+  batch.set(doc(db, 'deletedUsers', uid), {
+    uid,
+    displayName: 'Kullanıcı Bulunamadı',
+    deletedAtMs: Date.now(),
+    deletedByUid: uid,
+    reasonCategory: 'self_delete',
+    createdAt: serverTimestamp(),
+  });
   try {
     await batch.commit();
   } catch (error) {
@@ -3171,7 +3217,7 @@ export async function submitSafetyReport(input: {
     targetLabel: input.targetLabel.trim().slice(0, 120) || 'Hedef',
     category: input.category,
     details: input.details.trim().slice(0, 600),
-    status: 'submitted',
+    status: 'new',
     createdAt: serverTimestamp(),
   };
   if (input.serverId) payload.serverId = input.serverId;

@@ -5,6 +5,7 @@ import { useOrbitSettings } from '../context/SettingsContext';
 import {
   ORBIT_STATUS_META,
   type DmThreadItem,
+  type OrbitAvatarId,
   type OrbitPresenceStatus,
   type UserPersonalNote,
   type UserPublicProfile,
@@ -12,6 +13,160 @@ import {
 import type { OrbitFriendsTabId } from './OrbitFriendsHub';
 import { OrbitAvatar } from './OrbitBrand';
 import { OrbitEmptyState, OrbitSearchEmptyState } from './OrbitStateViews';
+import { useDeletedUserFlag } from '../lib/orbitAdminService';
+import { DELETED_USER_DISPLAY_NAME } from '../lib/orbitAdminTypes';
+
+function DmActivePeerButton({
+  otherUid,
+  displayName,
+  avatarId,
+  customUrl,
+  frame,
+  peerStatus,
+  onOpenUserProfile,
+}: {
+  otherUid: string;
+  displayName: string;
+  avatarId: OrbitAvatarId;
+  customUrl?: string;
+  frame?: string;
+  peerStatus: OrbitPresenceStatus;
+  onOpenUserProfile: (uid: string) => void;
+}) {
+  const isDeleted = useDeletedUserFlag(otherUid, displayName);
+  const shownName = isDeleted ? DELETED_USER_DISPLAY_NAME : displayName;
+  const shownAvatarId: OrbitAvatarId = isDeleted ? 'monogram' : avatarId;
+  const shownCustomUrl = isDeleted ? '' : customUrl;
+  const effectiveStatus: OrbitPresenceStatus = isDeleted ? 'offline' : peerStatus;
+
+  return (
+    <button
+      type="button"
+      onClick={() => onOpenUserProfile(otherUid)}
+      className="w-11 h-11 rounded-[var(--orb-radius-lg)] orbit-surface hover:bg-[var(--orb-bg-hover)] flex items-center justify-center relative shrink-0 cursor-pointer"
+      title={`${shownName} · ${isDeleted ? 'Silinmiş Hesap' : ORBIT_STATUS_META[effectiveStatus].label}`}
+      aria-label={`${shownName} profilini aç`}
+    >
+      <OrbitAvatar
+        avatarId={shownAvatarId}
+        customUrl={shownCustomUrl}
+        displayName={shownName}
+        size="sm"
+        frame={isDeleted ? undefined : frame}
+      />
+      {!isDeleted && (
+        <span
+          title={ORBIT_STATUS_META[effectiveStatus].label}
+          className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-[var(--orb-bg-sidebar)] ${
+            ORBIT_STATUS_META[effectiveStatus].dotClass
+          }`}
+        />
+      )}
+    </button>
+  );
+}
+
+function DmThreadRowButton({
+  thread,
+  otherUid,
+  displayName,
+  avatarId,
+  customUrl,
+  frame,
+  peerStatus,
+  active,
+  isBlocked,
+  showPreview,
+  isUnread,
+  onSelectThread,
+}: {
+  thread: DmThreadItem;
+  otherUid: string;
+  displayName: string;
+  avatarId: OrbitAvatarId;
+  customUrl?: string;
+  frame?: string;
+  peerStatus: OrbitPresenceStatus;
+  active: boolean;
+  isBlocked: boolean;
+  showPreview: boolean;
+  isUnread: boolean;
+  onSelectThread: (threadId: string) => void;
+}) {
+  const isDeleted = useDeletedUserFlag(otherUid, displayName);
+  const shownName = isDeleted ? DELETED_USER_DISPLAY_NAME : displayName;
+  const shownAvatarId: OrbitAvatarId = isDeleted ? 'monogram' : avatarId;
+  const shownCustomUrl = isDeleted ? '' : customUrl;
+  const effectiveStatus: OrbitPresenceStatus = isDeleted ? 'offline' : peerStatus;
+
+  return (
+    <button
+      type="button"
+      onClick={() => onSelectThread(thread.id)}
+      className={`w-full min-h-[44px] sm:min-h-[38px] px-2 py-1.5 rounded-[var(--orb-radius-md)] flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
+        active
+          ? 'bg-[var(--orb-bg-active)] text-[var(--orb-text-primary)]'
+          : 'text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)]'
+      }`}
+    >
+      <div className="relative shrink-0">
+        <OrbitAvatar
+          avatarId={shownAvatarId}
+          customUrl={shownCustomUrl}
+          displayName={shownName}
+          size="sm"
+          frame={isDeleted ? undefined : frame}
+        />
+        {!isDeleted && (
+          <span
+            title={ORBIT_STATUS_META[effectiveStatus].label}
+            className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[var(--orb-bg-sidebar)] ${
+              ORBIT_STATUS_META[effectiveStatus].dotClass
+            }`}
+          />
+        )}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center justify-between gap-1.5">
+          <p
+            className={`text-[13px] truncate leading-tight ${
+              isUnread
+                ? 'font-bold text-[var(--orb-text-primary)]'
+                : 'font-medium text-[var(--orb-text-primary)]'
+            }`}
+          >
+            {shownName}
+          </p>
+          {isDeleted ? (
+            <span className="text-[10px] font-semibold text-[var(--orb-text-muted)] shrink-0">
+              Silindi
+            </span>
+          ) : isBlocked ? (
+            <span className="text-[10px] font-semibold text-[var(--orb-danger-text)] shrink-0">
+              Engelli
+            </span>
+          ) : isUnread ? (
+            <span
+              className="w-2 h-2 rounded-full bg-[var(--orb-accent)] shrink-0"
+              title="Son gelen mesaj"
+            />
+          ) : null}
+        </div>
+        {isBlocked ? (
+          <p className="text-[11px] text-[var(--orb-danger-text)] truncate">
+            Engellenen kullanıcı
+          </p>
+        ) : (
+          showPreview && (
+            <p className="text-[11px] text-[var(--orb-text-muted)] truncate">
+              {thread.lastMessage}
+            </p>
+          )
+        )}
+      </div>
+    </button>
+  );
+}
 
 export function DmInboxSidebar({
   profile,
@@ -191,28 +346,16 @@ export function DmInboxSidebar({
                   const peerStatus: OrbitPresenceStatus =
                     liveStatusByUid[otherUid] || liveP?.status || meta?.status || 'offline';
                   return (
-                    <button
+                    <DmActivePeerButton
                       key={t.id}
-                      type="button"
-                      onClick={() => onOpenUserProfile(otherUid)}
-                      className="w-11 h-11 rounded-[var(--orb-radius-lg)] orbit-surface hover:bg-[var(--orb-bg-hover)] flex items-center justify-center relative shrink-0 cursor-pointer"
-                      title={`${displayName} · ${ORBIT_STATUS_META[peerStatus].label}`}
-                      aria-label={`${displayName} profilini aç`}
-                    >
-                      <OrbitAvatar
-                        avatarId={avatarId}
-                        customUrl={customUrl}
-                        displayName={displayName}
-                        size="sm"
-                        frame={frame}
-                      />
-                      <span
-                        title={ORBIT_STATUS_META[peerStatus].label}
-                        className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-[var(--orb-bg-sidebar)] ${
-                          ORBIT_STATUS_META[peerStatus].dotClass
-                        }`}
-                      />
-                    </button>
+                      otherUid={otherUid}
+                      displayName={displayName}
+                      avatarId={avatarId}
+                      customUrl={customUrl}
+                      frame={frame}
+                      peerStatus={peerStatus}
+                      onOpenUserProfile={onOpenUserProfile}
+                    />
                   );
                 })}
             </div>
@@ -320,66 +463,21 @@ export function DmInboxSidebar({
                 t.lastSenderUid !== profile.uid;
 
               return (
-                <button
+                <DmThreadRowButton
                   key={t.id}
-                  type="button"
-                  onClick={() => onSelectThread(t.id)}
-                  className={`w-full min-h-[44px] sm:min-h-[38px] px-2 py-1.5 rounded-[var(--orb-radius-md)] flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-[var(--orb-bg-active)] text-[var(--orb-text-primary)]'
-                      : 'text-[var(--orb-text-muted)] hover:text-[var(--orb-text-primary)] hover:bg-[var(--orb-bg-hover)]'
-                  }`}
-                >
-                  <div className="relative shrink-0">
-                    <OrbitAvatar
-                      avatarId={avatarId}
-                      customUrl={customUrl}
-                      displayName={displayName}
-                      size="sm"
-                      frame={frame}
-                    />
-                    <span
-                      title={ORBIT_STATUS_META[peerStatus].label}
-                      className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[var(--orb-bg-sidebar)] ${
-                        ORBIT_STATUS_META[peerStatus].dotClass
-                      }`}
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1.5">
-                      <p
-                        className={`text-[13px] truncate leading-tight ${
-                          isUnread
-                            ? 'font-bold text-[var(--orb-text-primary)]'
-                            : 'font-medium text-[var(--orb-text-primary)]'
-                        }`}
-                      >
-                        {displayName}
-                      </p>
-                      {isBlocked ? (
-                        <span className="text-[10px] font-semibold text-[var(--orb-danger-text)] shrink-0">
-                          Engelli
-                        </span>
-                      ) : isUnread ? (
-                        <span
-                          className="w-2 h-2 rounded-full bg-[var(--orb-accent)] shrink-0"
-                          title="Son gelen mesaj"
-                        />
-                      ) : null}
-                    </div>
-                    {isBlocked ? (
-                      <p className="text-[11px] text-[var(--orb-danger-text)] truncate">
-                        Engellenen kullanıcı
-                      </p>
-                    ) : (
-                      showPreview && (
-                        <p className="text-[11px] text-[var(--orb-text-muted)] truncate">
-                          {t.lastMessage}
-                        </p>
-                      )
-                    )}
-                  </div>
-                </button>
+                  thread={t}
+                  otherUid={otherUid}
+                  displayName={displayName}
+                  avatarId={avatarId}
+                  customUrl={customUrl}
+                  frame={frame}
+                  peerStatus={peerStatus}
+                  active={active}
+                  isBlocked={isBlocked}
+                  showPreview={showPreview}
+                  isUnread={Boolean(isUnread)}
+                  onSelectThread={onSelectThread}
+                />
               );
             })
           )}

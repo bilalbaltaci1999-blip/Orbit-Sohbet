@@ -587,7 +587,7 @@
     },
     "SafetyReport": {
       "title": "SafetyReport",
-      "description": "Immutable user-submitted moderation/safety report targeting a message, user, or server.",
+      "description": "User-submitted moderation/safety report targeting a message, user, or server, with moderator review metadata.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128 },
@@ -600,10 +600,212 @@
         "channelId": { "type": "string", "maxLength": 128 },
         "category": { "type": "string", "enum": ["spam", "harassment", "inappropriate", "raid", "other"] },
         "details": { "type": "string", "minLength": 10, "maxLength": 600 },
-        "status": { "type": "string", "enum": ["submitted"] },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "status": { "type": "string", "enum": ["new", "submitted", "reviewing", "action_taken", "no_violation", "closed"] },
+        "moderatorNote": { "type": "string", "maxLength": 600 },
+        "reviewedByUid": { "type": "string", "maxLength": 128 },
+        "reviewedByLabel": { "type": "string", "maxLength": 64 },
+        "resolutionAction": { "type": "string", "maxLength": 64 },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "reporterUid", "reporterUsername", "targetType", "targetId", "targetLabel", "category", "details", "status", "createdAt"]
+    },
+    "PlatformModerator": {
+      "title": "PlatformModerator",
+      "description": "Platform moderator role assignment and granular permission matrix managed exclusively by the Platform Owner.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 120 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 24 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "avatarId": { "type": "string", "enum": ["eclipse", "horizon", "acoustics", "monogram"] },
+        "active": { "type": "boolean" },
+        "permissions": { "type": "object" },
+        "note": { "type": "string", "maxLength": 300 },
+        "assignedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "assignedByLabel": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdAtMs": { "type": "integer" },
+        "updatedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "username", "displayName", "active", "permissions", "assignedByUid", "assignedByLabel", "createdAtMs", "updatedAtMs", "createdAt", "updatedAt"]
+    },
+    "UserAccountStatus": {
+      "title": "UserAccountStatus",
+      "description": "Server-enforced account lifecycle status (active, suspended, banned, deleting, deleted).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "suspended", "banned", "deleting", "deleted"] },
+        "activeSanctionId": { "type": "string", "maxLength": 128 },
+        "activeSanctionType": { "type": "string", "enum": ["warning", "temp_suspend", "temp_ban", "perm_ban", "server_kick"] },
+        "reason": { "type": "string", "maxLength": 500 },
+        "expiresAtMs": { "type": "integer" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedByLabel": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "updatedAtMs": { "type": "integer" },
+        "deletedAtMs": { "type": "integer" },
+        "sessionRevokedAfterMs": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "status", "updatedByUid", "updatedByLabel", "updatedAtMs", "updatedAt"]
+    },
+    "UserSanction": {
+      "title": "UserSanction",
+      "description": "Immutable/auditable record of a warning, suspension, platform ban, or server kick issued against a user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetUsername": { "type": "string", "maxLength": 32 },
+        "targetDisplayName": { "type": "string", "maxLength": 64 },
+        "type": { "type": "string", "enum": ["warning", "temp_suspend", "temp_ban", "perm_ban", "server_kick"] },
+        "status": { "type": "string", "enum": ["active", "expired", "revoked"] },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 500 },
+        "serverId": { "type": "string", "maxLength": 128 },
+        "serverName": { "type": "string", "maxLength": 64 },
+        "durationPreset": { "type": "string", "maxLength": 32 },
+        "startsAtMs": { "type": "integer" },
+        "expiresAtMs": { "type": "integer" },
+        "issuedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "issuedByLabel": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "issuedByRole": { "type": "string", "enum": ["owner", "moderator"] },
+        "revokedAtMs": { "type": "integer" },
+        "revokedByUid": { "type": "string", "maxLength": 128 },
+        "revokedByLabel": { "type": "string", "maxLength": 64 },
+        "revokeReason": { "type": "string", "maxLength": 300 },
+        "notificationSent": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "targetUid", "type", "status", "reason", "startsAtMs", "issuedByUid", "issuedByLabel", "issuedByRole", "createdAt", "updatedAt"]
+    },
+    "SanctionAppeal": {
+      "title": "SanctionAppeal",
+      "description": "User appeal submitted against an active suspension or platform ban.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "sanctionId": { "type": "string", "maxLength": 128 },
+        "accountStatus": { "type": "string", "enum": ["suspended", "banned"] },
+        "message": { "type": "string", "minLength": 10, "maxLength": 800 },
+        "status": { "type": "string", "enum": ["pending", "reviewing", "approved", "rejected"] },
+        "moderatorNote": { "type": "string", "maxLength": 500 },
+        "resolvedByUid": { "type": "string", "maxLength": 128 },
+        "resolvedByLabel": { "type": "string", "maxLength": 64 },
+        "createdAtMs": { "type": "integer" },
+        "updatedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "username", "displayName", "accountStatus", "message", "status", "createdAtMs", "updatedAtMs", "createdAt", "updatedAt"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Append-only audit log of administrative and moderation operations across ORBIT.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "actorRole": { "type": "string", "enum": ["owner", "moderator", "system", "unauthorized"] },
+        "targetType": { "type": "string", "enum": ["user", "server", "report", "appeal", "moderator", "settings", "security"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetLabel": { "type": "string", "maxLength": 120 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "metadata": { "type": "object" },
+        "createdAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "action", "actorUid", "actorLabel", "actorRole", "targetType", "targetId", "createdAtMs", "createdAt"]
+    },
+    "SecurityEvent": {
+      "title": "SecurityEvent",
+      "description": "Append-only security telemetry event capturing denied access attempts, escalations, and critical deletions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "severity": { "type": "string", "enum": ["info", "warning", "critical"] },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorLabel": { "type": "string", "maxLength": 80 },
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 3, "maxLength": 300 },
+        "source": { "type": "string", "enum": ["server", "client_guard"] },
+        "createdAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "type", "severity", "actorUid", "summary", "source", "createdAtMs", "createdAt"]
+    },
+    "PlatformSystemSettings": {
+      "title": "PlatformSystemSettings",
+      "description": "Global platform configuration for maintenance mode, registration pause, announcements, and moderation policy.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "enum": ["global"] },
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessage": { "type": "string", "maxLength": 400 },
+        "scheduledMaintenanceNotice": { "type": "string", "maxLength": 400 },
+        "registrationsPaused": { "type": "boolean" },
+        "registrationsPausedMessage": { "type": "string", "maxLength": 400 },
+        "globalAnnouncementEnabled": { "type": "boolean" },
+        "globalAnnouncementText": { "type": "string", "maxLength": 300 },
+        "globalAnnouncementTone": { "type": "string", "enum": ["info", "warning", "danger"] },
+        "requireFreshReauthForDelete": { "type": "boolean" },
+        "allowAppealsOnSanctions": { "type": "boolean" },
+        "autoExpireSuspensions": { "type": "boolean" },
+        "updatedAtMs": { "type": "integer" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedByLabel": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "maintenanceMode", "registrationsPaused", "globalAnnouncementEnabled", "globalAnnouncementTone", "updatedAtMs", "updatedByUid", "updatedByLabel", "updatedAt"]
+    },
+    "AccountDeletionJob": {
+      "title": "AccountDeletionJob",
+      "description": "Step-by-step trackable job for Platform Owner permanent account deletion.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetUsername": { "type": "string", "maxLength": 32 },
+        "targetDisplayName": { "type": "string", "maxLength": 64 },
+        "reason": { "type": "string", "minLength": 5, "maxLength": 500 },
+        "requestedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "requestedByLabel": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "status": { "type": "string", "enum": ["in_progress", "completed", "partial_requires_admin_iam", "failed"] },
+        "authDeleted": { "type": "boolean" },
+        "firestoreCleaned": { "type": "boolean" },
+        "steps": { "type": "array" },
+        "errorMessage": { "type": "string", "maxLength": 400 },
+        "startedAtMs": { "type": "integer" },
+        "completedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "targetUid", "reason", "requestedByUid", "requestedByLabel", "status", "authDeleted", "firestoreCleaned", "steps", "startedAtMs", "createdAt", "updatedAt"]
+    },
+    "DeletedUser": {
+      "title": "DeletedUser",
+      "description": "Tombstone marker for permanently deleted user accounts so UI displays 'Kullanıcı Bulunamadı' gracefully.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "enum": ["Kullanıcı Bulunamadı"] },
+        "deletedAtMs": { "type": "integer" },
+        "deletedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "jobId": { "type": "string", "maxLength": 128 },
+        "reasonCategory": { "type": "string", "enum": ["owner_permanent_delete", "self_delete"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "deletedAtMs", "deletedByUid", "createdAt"]
     },
     "BugContributor": {
       "title": "BugContributor",
@@ -900,7 +1102,55 @@
     },
     "/safetyReports/{reportId}": {
       "schema": { "$ref": "#/entities/SafetyReport" },
-      "description": "Safety and abuse reports submitted by verified Orbit users."
+      "description": "Safety and abuse reports submitted by verified Orbit users and reviewed by authorized moderators."
+    },
+    "/platformModerators/{modUid}": {
+      "schema": { "$ref": "#/entities/PlatformModerator" },
+      "description": "Platform moderator assignments and granular RBAC permissions managed by the Platform Owner."
+    },
+    "/userAccountStatuses/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccountStatus" },
+      "description": "Isolated server-enforced lifecycle status (active, suspended, banned, deleting, deleted) for each Orbit account."
+    },
+    "/userSanctions/{sanctionId}": {
+      "schema": { "$ref": "#/entities/UserSanction" },
+      "description": "Sanction history records (warnings, suspensions, bans, server kicks)."
+    },
+    "/sanctionAppeals/{appealId}": {
+      "schema": { "$ref": "#/entities/SanctionAppeal" },
+      "description": "Sanction appeals submitted by suspended or banned users and resolved by authorized staff."
+    },
+    "/adminAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable append-only audit trail for administrative and moderation operations."
+    },
+    "/securityEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/SecurityEvent" },
+      "description": "Immutable security event monitor records."
+    },
+    "/platformSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/PlatformSystemSettings" },
+      "description": "Global platform configuration (global document)."
+    },
+    "/accountDeletionJobs/{jobId}": {
+      "schema": { "$ref": "#/entities/AccountDeletionJob" },
+      "description": "Platform Owner permanent account deletion progress jobs."
+    },
+    "/deletedUsers/{userId}": {
+      "schema": { "$ref": "#/entities/DeletedUser" },
+      "description": "Tombstone marker so deleted accounts render cleanly as 'Kullanıcı Bulunamadı'."
+    },
+    "/platformOwners/{ownerUid}": {
+      "schema": {
+        "title": "PlatformOwner",
+        "type": "object",
+        "properties": {
+          "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["uid", "updatedAt"]
+      },
+      "description": "Verified Platform Owner UID marker used by Firestore security rules to prevent moderator targeting."
     }
   }
 }

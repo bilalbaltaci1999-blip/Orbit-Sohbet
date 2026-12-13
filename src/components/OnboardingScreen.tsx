@@ -44,7 +44,7 @@ const BIRTH_DAYS = Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2
 type UsernameCheckState = 'idle' | 'checking' | 'available' | 'taken' | 'invalid';
 
 export function OnboardingScreen() {
-  const { user, pendingDraft, savePendingDraft, logout } = useAuth();
+  const { user, pendingDraft, savePendingDraft, logout, systemSettings } = useAuth();
   const [legalModal, setLegalModal] = useState<'terms' | 'privacy' | null>(null);
 
   const initialDisplayName =
@@ -105,6 +105,13 @@ export function OnboardingScreen() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (systemSettings.registrationsPaused) {
+      setErrorMessage(
+        systemSettings.registrationsPausedMessage ||
+          'Yeni hesap kayıtları sistem yöneticisi tarafından geçici olarak duraklatılmıştır.'
+      );
+      return;
+    }
     if (!user) {
       setErrorMessage('Oturum bilgisi bulunamadı. Lütfen çıkış yapıp tekrar giriş yapın.');
       return;
@@ -284,6 +291,16 @@ export function OnboardingScreen() {
                 </motion.div>
               )}
             </AnimatePresence>
+
+            {systemSettings.registrationsPaused && (
+              <div
+                role="alert"
+                className="rounded-[var(--orb-radius-lg)] border border-[var(--orb-warning)]/45 bg-[var(--orb-warning-soft)] p-3.5 text-xs text-[var(--orb-warning-text)] leading-relaxed"
+              >
+                {systemSettings.registrationsPausedMessage ||
+                  'Yeni hesap kayıtları sistem yöneticisi tarafından geçici olarak duraklatılmıştır.'}
+              </div>
+            )}
 
             <form onSubmit={handleSubmit} className="space-y-6" noValidate>
               <div className="space-y-2.5">
@@ -544,9 +561,18 @@ export function OnboardingScreen() {
                 size="lg"
                 fullWidth
                 loading={submitting}
-                disabled={submitting || usernameStatus === 'taken' || usernameStatus === 'checking'}
+                disabled={
+                  submitting ||
+                  usernameStatus === 'taken' ||
+                  usernameStatus === 'checking' ||
+                  systemSettings.registrationsPaused
+                }
               >
-                {submitting ? 'Profil kaydediliyor...' : 'Orbit Beta’ya Başla'}
+                {systemSettings.registrationsPaused
+                  ? 'Yeni Kayıtlar Duraklatıldı'
+                  : submitting
+                    ? 'Profil kaydediliyor...'
+                    : 'Orbit Beta’ya Başla'}
               </Button>
             </form>
           </Card>

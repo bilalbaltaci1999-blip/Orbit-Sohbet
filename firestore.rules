@@ -23,6 +23,31 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isPlatformOwner() {
+      return isVerifiedUser()
+        && ('email' in request.auth.token)
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'a47784825@gmail.com';
+    }
+
+    function isActivePlatformModerator() {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/platformModerators/$(request.auth.uid))
+        && get(/databases/$(database)/documents/platformModerators/$(request.auth.uid)).data.active == true;
+    }
+
+    function hasPlatformPerm(perm) {
+      return isPlatformOwner()
+        || (isActivePlatformModerator()
+          && perm in get(/databases/$(database)/documents/platformModerators/$(request.auth.uid)).data.permissions
+          && get(/databases/$(database)/documents/platformModerators/$(request.auth.uid)).data.permissions[perm] == true);
+    }
+
+    function isProtectedStaffTarget(targetUid) {
+      return exists(/databases/$(database)/documents/platformModerators/$(targetUid))
+        || exists(/databases/$(database)/documents/platformOwners/$(targetUid));
+    }
+
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
@@ -360,10 +385,12 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'reporterUid', 'reporterUsername', 'targetType', 'targetId',
-          'targetLabel', 'serverId', 'channelId', 'category', 'details', 'status', 'createdAt'
+          'targetLabel', 'serverId', 'channelId', 'category', 'details', 'status',
+          'moderatorNote', 'reviewedByUid', 'reviewedByLabel', 'resolutionAction',
+          'reviewedAt', 'createdAt', 'updatedAt'
         ])
         && data.id is string && data.id == reportId && isValidId(data.id)
-        && data.reporterUid is string && data.reporterUid == request.auth.uid && isValidId(data.reporterUid)
+        && data.reporterUid is string && isValidId(data.reporterUid)
         && data.reporterUsername is string && isValidUsernameId(data.reporterUsername)
         && data.targetType is string && data.targetType in ['message', 'user', 'server']
         && data.targetId is string && isValidId(data.targetId)
@@ -372,7 +399,13 @@ service cloud.firestore {
         && (!('channelId' in data) || isValidId(data.channelId))
         && data.category is string && data.category in ['spam', 'harassment', 'inappropriate', 'raid', 'other']
         && data.details is string && data.details.size() >= 10 && data.details.size() <= 600
-        && data.status is string && data.status == 'submitted'
+        && data.status is string && data.status in ['new', 'submitted', 'reviewing', 'action_taken', 'no_violation', 'closed']
+        && (!('moderatorNote' in data) || (data.moderatorNote is string && data.moderatorNote.size() <= 600))
+        && (!('reviewedByUid' in data) || (data.reviewedByUid is string && data.reviewedByUid.size() <= 128))
+        && (!('reviewedByLabel' in data) || (data.reviewedByLabel is string && data.reviewedByLabel.size() <= 64))
+        && (!('resolutionAction' in data) || (data.resolutionAction is string && data.resolutionAction.size() <= 64))
+        && (!('reviewedAt' in data) || data.reviewedAt is timestamp)
+        && (!('updatedAt' in data) || data.updatedAt is timestamp)
         && data.createdAt is timestamp;
     }
 
@@ -783,10 +816,229 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidPlatformModerator(data, modUid) {
+      return data.keys().hasAll([
+          'uid', 'email', 'username', 'displayName', 'active', 'permissions',
+          'assignedByUid', 'assignedByLabel', 'createdAtMs', 'updatedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'username', 'displayName', 'avatarId', 'active', 'permissions', 'note',
+          'assignedByUid', 'assignedByLabel', 'createdAtMs', 'updatedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == modUid && isValidId(data.uid)
+        && data.email is string && data.email.size() <= 120
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 32
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 64
+        && (!('avatarId' in data) || (data.avatarId is string && data.avatarId in ['eclipse', 'horizon', 'acoustics', 'monogram']))
+        && data.active is bool
+        && data.permissions is map
+        && (!('note' in data) || (data.note is string && data.note.size() <= 300))
+        && data.assignedByUid is string && isValidId(data.assignedByUid)
+        && data.assignedByLabel is string && data.assignedByLabel.size() >= 1 && data.assignedByLabel.size() <= 64
+        && data.createdAtMs is int && data.createdAtMs >= 0
+        && data.updatedAtMs is int && data.updatedAtMs >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserAccountStatus(data, userId) {
+      return data.keys().hasAll(['uid', 'status', 'updatedByUid', 'updatedByLabel', 'updatedAtMs', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'status', 'activeSanctionId', 'activeSanctionType', 'reason', 'expiresAtMs',
+          'updatedByUid', 'updatedByLabel', 'updatedAtMs', 'deletedAtMs', 'sessionRevokedAfterMs', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.status is string && data.status in ['active', 'suspended', 'banned', 'deleting', 'deleted']
+        && (!('activeSanctionId' in data) || data.activeSanctionId == null || (data.activeSanctionId is string && data.activeSanctionId.size() <= 128))
+        && (!('activeSanctionType' in data) || data.activeSanctionType == null || (data.activeSanctionType is string && data.activeSanctionType in ['warning', 'temp_suspend', 'temp_ban', 'perm_ban', 'server_kick']))
+        && (!('reason' in data) || (data.reason is string && data.reason.size() <= 500))
+        && (!('expiresAtMs' in data) || data.expiresAtMs == null || (data.expiresAtMs is int && data.expiresAtMs >= 0))
+        && data.updatedByUid is string && isValidId(data.updatedByUid)
+        && data.updatedByLabel is string && data.updatedByLabel.size() >= 1 && data.updatedByLabel.size() <= 64
+        && data.updatedAtMs is int && data.updatedAtMs >= 0
+        && (!('deletedAtMs' in data) || data.deletedAtMs == null || (data.deletedAtMs is int && data.deletedAtMs >= 0))
+        && (!('sessionRevokedAfterMs' in data) || data.sessionRevokedAfterMs == null || (data.sessionRevokedAfterMs is int && data.sessionRevokedAfterMs >= 0))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserSanction(data, sanctionId) {
+      return data.keys().hasAll([
+          'id', 'targetUid', 'type', 'status', 'reason', 'startsAtMs',
+          'issuedByUid', 'issuedByLabel', 'issuedByRole', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'targetUid', 'targetUsername', 'targetDisplayName', 'type', 'status', 'reason',
+          'serverId', 'serverName', 'durationPreset', 'startsAtMs', 'expiresAtMs',
+          'issuedByUid', 'issuedByLabel', 'issuedByRole',
+          'revokedAtMs', 'revokedByUid', 'revokedByLabel', 'revokeReason',
+          'notificationSent', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == sanctionId && isValidId(data.id)
+        && data.targetUid is string && isValidId(data.targetUid)
+        && (!('targetUsername' in data) || (data.targetUsername is string && data.targetUsername.size() <= 32))
+        && (!('targetDisplayName' in data) || (data.targetDisplayName is string && data.targetDisplayName.size() <= 64))
+        && data.type is string && data.type in ['warning', 'temp_suspend', 'temp_ban', 'perm_ban', 'server_kick']
+        && data.status is string && data.status in ['active', 'expired', 'revoked']
+        && data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 500
+        && (!('serverId' in data) || (data.serverId is string && data.serverId.size() <= 128))
+        && (!('serverName' in data) || (data.serverName is string && data.serverName.size() <= 64))
+        && (!('durationPreset' in data) || (data.durationPreset is string && data.durationPreset.size() <= 32))
+        && data.startsAtMs is int && data.startsAtMs >= 0
+        && (!('expiresAtMs' in data) || data.expiresAtMs == null || (data.expiresAtMs is int && data.expiresAtMs >= 0))
+        && data.issuedByUid is string && isValidId(data.issuedByUid)
+        && data.issuedByLabel is string && data.issuedByLabel.size() >= 1 && data.issuedByLabel.size() <= 64
+        && data.issuedByRole is string && data.issuedByRole in ['owner', 'moderator']
+        && (!('revokedAtMs' in data) || data.revokedAtMs == null || (data.revokedAtMs is int && data.revokedAtMs >= 0))
+        && (!('revokedByUid' in data) || data.revokedByUid == null || (data.revokedByUid is string && data.revokedByUid.size() <= 128))
+        && (!('revokedByLabel' in data) || data.revokedByLabel == null || (data.revokedByLabel is string && data.revokedByLabel.size() <= 64))
+        && (!('revokeReason' in data) || data.revokeReason == null || (data.revokeReason is string && data.revokeReason.size() <= 300))
+        && (!('notificationSent' in data) || data.notificationSent is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSanctionAppeal(data, appealId) {
+      return data.keys().hasAll([
+          'id', 'uid', 'username', 'displayName', 'accountStatus', 'message',
+          'status', 'createdAtMs', 'updatedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'uid', 'username', 'displayName', 'sanctionId', 'accountStatus',
+          'message', 'status', 'moderatorNote', 'resolvedByUid', 'resolvedByLabel',
+          'createdAtMs', 'updatedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == appealId && isValidId(data.id)
+        && data.uid is string && isValidId(data.uid)
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 32
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 64
+        && (!('sanctionId' in data) || (data.sanctionId is string && data.sanctionId.size() <= 128))
+        && data.accountStatus is string && data.accountStatus in ['suspended', 'banned']
+        && data.message is string && data.message.size() >= 10 && data.message.size() <= 800
+        && data.status is string && data.status in ['pending', 'reviewing', 'approved', 'rejected']
+        && (!('moderatorNote' in data) || (data.moderatorNote is string && data.moderatorNote.size() <= 500))
+        && (!('resolvedByUid' in data) || (data.resolvedByUid is string && data.resolvedByUid.size() <= 128))
+        && (!('resolvedByLabel' in data) || (data.resolvedByLabel is string && data.resolvedByLabel.size() <= 64))
+        && data.createdAtMs is int && data.createdAtMs >= 0
+        && data.updatedAtMs is int && data.updatedAtMs >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminAuditLog(data, logId) {
+      return data.keys().hasAll([
+          'id', 'action', 'actorUid', 'actorLabel', 'actorRole', 'targetType', 'targetId', 'createdAtMs', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'action', 'actorUid', 'actorLabel', 'actorRole', 'targetType',
+          'targetId', 'targetLabel', 'reason', 'metadata', 'createdAtMs', 'createdAt'
+        ])
+        && data.id is string && data.id == logId && isValidId(data.id)
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 64
+        && data.actorUid is string && isValidId(data.actorUid)
+        && data.actorLabel is string && data.actorLabel.size() >= 1 && data.actorLabel.size() <= 80
+        && data.actorRole is string && data.actorRole in ['owner', 'moderator', 'system', 'unauthorized']
+        && data.targetType is string && data.targetType in ['user', 'server', 'report', 'appeal', 'moderator', 'settings', 'security']
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128
+        && (!('targetLabel' in data) || (data.targetLabel is string && data.targetLabel.size() <= 120))
+        && (!('reason' in data) || (data.reason is string && data.reason.size() <= 500))
+        && (!('metadata' in data) || data.metadata is map)
+        && data.createdAtMs is int && data.createdAtMs >= 0
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSecurityEvent(data, eventId) {
+      return data.keys().hasAll([
+          'id', 'type', 'severity', 'actorUid', 'summary', 'source', 'createdAtMs', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'type', 'severity', 'actorUid', 'actorLabel', 'targetUid', 'summary', 'source', 'createdAtMs', 'createdAt'
+        ])
+        && data.id is string && data.id == eventId && isValidId(data.id)
+        && data.type is string && data.type.size() >= 2 && data.type.size() <= 64
+        && data.severity is string && data.severity in ['info', 'warning', 'critical']
+        && data.actorUid is string && isValidId(data.actorUid)
+        && (!('actorLabel' in data) || (data.actorLabel is string && data.actorLabel.size() <= 80))
+        && (!('targetUid' in data) || (data.targetUid is string && data.targetUid.size() <= 128))
+        && data.summary is string && data.summary.size() >= 3 && data.summary.size() <= 300
+        && data.source is string && data.source in ['server', 'client_guard']
+        && data.createdAtMs is int && data.createdAtMs >= 0
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPlatformSettings(data, settingId) {
+      return data.keys().hasAll([
+          'id', 'maintenanceMode', 'registrationsPaused', 'globalAnnouncementEnabled',
+          'globalAnnouncementTone', 'updatedAtMs', 'updatedByUid', 'updatedByLabel', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'maintenanceMode', 'maintenanceMessage', 'scheduledMaintenanceNotice',
+          'registrationsPaused', 'registrationsPausedMessage',
+          'globalAnnouncementEnabled', 'globalAnnouncementText', 'globalAnnouncementTone',
+          'requireFreshReauthForDelete', 'allowAppealsOnSanctions', 'autoExpireSuspensions',
+          'updatedAtMs', 'updatedByUid', 'updatedByLabel', 'updatedAt'
+        ])
+        && data.id == 'global' && settingId == 'global'
+        && data.maintenanceMode is bool
+        && (!('maintenanceMessage' in data) || (data.maintenanceMessage is string && data.maintenanceMessage.size() <= 400))
+        && (!('scheduledMaintenanceNotice' in data) || (data.scheduledMaintenanceNotice is string && data.scheduledMaintenanceNotice.size() <= 400))
+        && data.registrationsPaused is bool
+        && (!('registrationsPausedMessage' in data) || (data.registrationsPausedMessage is string && data.registrationsPausedMessage.size() <= 400))
+        && data.globalAnnouncementEnabled is bool
+        && (!('globalAnnouncementText' in data) || (data.globalAnnouncementText is string && data.globalAnnouncementText.size() <= 300))
+        && data.globalAnnouncementTone is string && data.globalAnnouncementTone in ['info', 'warning', 'danger']
+        && (!('requireFreshReauthForDelete' in data) || data.requireFreshReauthForDelete is bool)
+        && (!('allowAppealsOnSanctions' in data) || data.allowAppealsOnSanctions is bool)
+        && (!('autoExpireSuspensions' in data) || data.autoExpireSuspensions is bool)
+        && data.updatedAtMs is int && data.updatedAtMs >= 0
+        && data.updatedByUid is string && isValidId(data.updatedByUid)
+        && data.updatedByLabel is string && data.updatedByLabel.size() >= 1 && data.updatedByLabel.size() <= 64
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAccountDeletionJob(data, jobId) {
+      return data.keys().hasAll([
+          'id', 'targetUid', 'reason', 'requestedByUid', 'requestedByLabel',
+          'status', 'authDeleted', 'firestoreCleaned', 'steps', 'startedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'targetUid', 'targetUsername', 'targetDisplayName', 'reason',
+          'requestedByUid', 'requestedByLabel', 'status', 'authDeleted', 'firestoreCleaned',
+          'steps', 'errorMessage', 'startedAtMs', 'completedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == jobId && isValidId(data.id)
+        && data.targetUid is string && isValidId(data.targetUid)
+        && (!('targetUsername' in data) || (data.targetUsername is string && data.targetUsername.size() <= 32))
+        && (!('targetDisplayName' in data) || (data.targetDisplayName is string && data.targetDisplayName.size() <= 64))
+        && data.reason is string && data.reason.size() >= 5 && data.reason.size() <= 500
+        && data.requestedByUid is string && isValidId(data.requestedByUid)
+        && data.requestedByLabel is string && data.requestedByLabel.size() >= 1 && data.requestedByLabel.size() <= 64
+        && data.status is string && data.status in ['in_progress', 'completed', 'partial_requires_admin_iam', 'failed']
+        && data.authDeleted is bool
+        && data.firestoreCleaned is bool
+        && data.steps is list && data.steps.size() <= 20
+        && (!('errorMessage' in data) || data.errorMessage == null || (data.errorMessage is string && data.errorMessage.size() <= 400))
+        && data.startedAtMs is int && data.startedAtMs >= 0
+        && (!('completedAtMs' in data) || data.completedAtMs == null || (data.completedAtMs is int && data.completedAtMs >= 0))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDeletedUser(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'deletedAtMs', 'deletedByUid', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'deletedAtMs', 'deletedByUid', 'jobId', 'reasonCategory', 'createdAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.displayName == 'Kullanıcı Bulunamadı'
+        && data.deletedAtMs is int && data.deletedAtMs >= 0
+        && data.deletedByUid is string && isValidId(data.deletedByUid)
+        && (!('jobId' in data) || (data.jobId is string && data.jobId.size() <= 128))
+        && (!('reasonCategory' in data) || (data.reasonCategory is string && data.reasonCategory in ['owner_permanent_delete', 'self_delete']))
+        && data.createdAt is timestamp;
+    }
+
     // Public Orbit Profile (No PII)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId);
-      allow list: if false;
+      allow list: if hasPlatformPerm('viewUsers') || hasPlatformPerm('viewOverview');
 
       allow create: if isVerifiedUser()
         && isOwner(userId)
@@ -827,7 +1079,7 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(userId);
+      allow delete: if isVerifiedUser() && (isOwner(userId) || isPlatformOwner()) && isValidId(userId);
 
       // Isolated Private PII Account Record
       match /private/account {
@@ -854,7 +1106,7 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'birthDate', 'updatedAt']);
 
-        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(userId);
+        allow delete: if isVerifiedUser() && (isOwner(userId) || isPlatformOwner()) && isValidId(userId);
       }
 
       // Owner-only Settings
@@ -875,13 +1127,13 @@ service cloud.firestore {
           && incoming().uid == existing().uid
           && incoming().updatedAt == request.time;
 
-        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(userId);
+        allow delete: if isVerifiedUser() && (isOwner(userId) || isPlatformOwner()) && isValidId(userId);
       }
 
       // Owner-only Personal Notes & Friend/Ignore/Block Flags
       match /notes/{targetUserId} {
         allow get: if isOwner(userId) && isValidId(userId) && isValidId(targetUserId);
-        allow list: if isOwner(userId) && resource.data.ownerUid == userId;
+        allow list: if (isOwner(userId) && resource.data.ownerUid == userId) || isPlatformOwner();
 
         allow create, update: if isVerifiedUser()
           && isOwner(userId)
@@ -890,13 +1142,13 @@ service cloud.firestore {
           && isValidPersonalNote(incoming(), userId, targetUserId)
           && incoming().updatedAt == request.time;
 
-        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(targetUserId);
+        allow delete: if isVerifiedUser() && (isOwner(userId) || isPlatformOwner()) && isValidId(targetUserId);
       }
 
       // Owner-only Saved Message Bookmarks
       match /bookmarks/{bookmarkId} {
         allow get: if isOwner(userId) && isValidId(userId) && isValidId(bookmarkId);
-        allow list: if isOwner(userId) && resource.data.ownerUid == userId;
+        allow list: if (isOwner(userId) && resource.data.ownerUid == userId) || isPlatformOwner();
 
         allow create, update: if isVerifiedUser()
           && isOwner(userId)
@@ -905,13 +1157,13 @@ service cloud.firestore {
           && isValidSavedBookmark(incoming(), userId, bookmarkId)
           && incoming().createdAt == request.time;
 
-        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(bookmarkId);
+        allow delete: if isVerifiedUser() && (isOwner(userId) || isPlatformOwner()) && isValidId(bookmarkId);
       }
 
       // Owner-only Message Reminders
       match /reminders/{reminderId} {
         allow get: if isOwner(userId) && isValidId(userId) && isValidId(reminderId);
-        allow list: if isOwner(userId) && resource.data.ownerUid == userId;
+        allow list: if (isOwner(userId) && resource.data.ownerUid == userId) || isPlatformOwner();
 
         allow create: if isVerifiedUser()
           && isOwner(userId)
@@ -930,13 +1182,13 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().diff(existing()).affectedKeys().hasOnly(['completed']);
 
-        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(reminderId);
+        allow delete: if isVerifiedUser() && (isOwner(userId) || isPlatformOwner()) && isValidId(reminderId);
       }
 
       // Owner-scoped Joined Servers Index
       match /joinedServers/{serverId} {
         allow get: if isOwner(userId) && isValidId(userId) && isValidId(serverId);
-        allow list: if isOwner(userId) && resource.data.uid == userId;
+        allow list: if (isOwner(userId) && resource.data.uid == userId) || isPlatformOwner();
 
         allow create: if isVerifiedUser()
           && isOwner(userId)
@@ -956,23 +1208,37 @@ service cloud.firestore {
           && incoming().joinedAt == existing().joinedAt
           && incoming().updatedAt == request.time;
 
-        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(serverId);
+        allow delete: if isVerifiedUser()
+          && (isOwner(userId) || hasPlatformPerm('kickMembers') || isPlatformOwner())
+          && isValidId(serverId);
       }
 
       // Owner-readable, sender-verified Real-Time Notifications
       match /notifications/{notificationId} {
         allow get: if isOwner(userId) && isValidId(userId) && isValidId(notificationId);
-        allow list: if isOwner(userId) && resource.data.recipientUid == userId;
+        allow list: if (isOwner(userId) && resource.data.recipientUid == userId) || isPlatformOwner();
 
         allow create: if isVerifiedUser()
           && isValidId(userId)
           && isValidId(notificationId)
-          && userId != request.auth.uid
-          && isValidUserNotification(incoming(), userId, notificationId)
-          && incoming().senderUid == request.auth.uid
-          && incoming().read == false
-          && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time;
+          && (
+            (
+              userId != request.auth.uid
+              && isValidUserNotification(incoming(), userId, notificationId)
+              && incoming().senderUid == request.auth.uid
+              && incoming().read == false
+              && incoming().createdAt == request.time
+              && incoming().updatedAt == request.time
+            ) || (
+              (hasPlatformPerm('warnUsers') || hasPlatformPerm('suspendUsers') || hasPlatformPerm('banUsers'))
+              && isValidUserNotification(incoming(), userId, notificationId)
+              && incoming().type == 'admin_notice'
+              && incoming().senderUid == request.auth.uid
+              && incoming().read == false
+              && incoming().createdAt == request.time
+              && incoming().updatedAt == request.time
+            )
+          );
 
         allow update: if isVerifiedUser()
           && isOwner(userId)
@@ -987,13 +1253,13 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt']);
 
-        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(notificationId);
+        allow delete: if isVerifiedUser() && (isOwner(userId) || isPlatformOwner()) && isValidId(notificationId);
       }
 
       // Owner-only FCM Push Registration Tokens
       match /pushTokens/{tokenId} {
         allow get: if isOwner(userId) && isValidId(userId) && isValidId(tokenId);
-        allow list: if isOwner(userId) && resource.data.uid == userId;
+        allow list: if (isOwner(userId) && resource.data.uid == userId) || isPlatformOwner();
 
         allow create: if isVerifiedUser()
           && isOwner(userId)
@@ -1014,7 +1280,7 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['token', 'platform', 'userAgent', 'permission', 'updatedAt']);
 
-        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(tokenId);
+        allow delete: if isVerifiedUser() && (isOwner(userId) || isPlatformOwner()) && isValidId(tokenId);
       }
     }
 
@@ -1034,10 +1300,14 @@ service cloud.firestore {
 
       allow delete: if isVerifiedUser()
         && isValidUsernameId(username)
-        && existing().uid == request.auth.uid
         && (
-          !existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
-          || getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.username != username
+          (
+            existing().uid == request.auth.uid
+            && (
+              !existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+              || getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.username != username
+            )
+          ) || isPlatformOwner()
         );
     }
 
@@ -1059,24 +1329,50 @@ service cloud.firestore {
         && existing().uid == request.auth.uid;
     }
 
-    // Safety & Abuse Reports (Reporter-scoped & Immutable)
+    // Safety & Abuse Reports (Reporter-scoped create + Moderator Review Workflow)
     match /safetyReports/{reportId} {
-      allow get: if isSignedIn() && isValidId(reportId) && existing().reporterUid == request.auth.uid;
-      allow list: if isSignedIn() && resource.data.reporterUid == request.auth.uid;
+      allow get: if isSignedIn()
+        && isValidId(reportId)
+        && (existing().reporterUid == request.auth.uid || hasPlatformPerm('viewReports') || hasPlatformPerm('resolveReports'));
+
+      allow list: if (isSignedIn() && resource.data.reporterUid == request.auth.uid)
+        || hasPlatformPerm('viewReports')
+        || hasPlatformPerm('resolveReports')
+        || hasPlatformPerm('viewOverview');
 
       allow create: if isVerifiedUser()
         && isValidId(reportId)
         && isValidSafetyReport(incoming(), reportId)
+        && incoming().reporterUid == request.auth.uid
+        && incoming().status in ['new', 'submitted']
         && incoming().createdAt == request.time
         && exists(/databases/$(database)/documents/users/$(request.auth.uid));
 
-      allow update, delete: if false;
+      allow update: if hasPlatformPerm('resolveReports')
+        && isValidId(reportId)
+        && isValidSafetyReport(incoming(), reportId)
+        && incoming().id == existing().id
+        && incoming().reporterUid == existing().reporterUid
+        && incoming().reporterUsername == existing().reporterUsername
+        && incoming().targetType == existing().targetType
+        && incoming().targetId == existing().targetId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'moderatorNote', 'reviewedByUid', 'reviewedByLabel', 'resolutionAction', 'reviewedAt', 'updatedAt'
+        ]);
+
+      allow delete: if false;
     }
 
     // Orbit Community Servers
     match /servers/{serverId} {
-      allow get: if isSignedIn() && isValidId(serverId) && (resource == null || existing().isDiscoverable == true || isServerMember(serverId));
-      allow list: if isSignedIn() && resource.data.isDiscoverable == true;
+      allow get: if isSignedIn()
+        && isValidId(serverId)
+        && (resource == null || existing().isDiscoverable == true || isServerMember(serverId) || hasPlatformPerm('viewServers') || hasPlatformPerm('viewOverview'));
+      allow list: if (isSignedIn() && resource.data.isDiscoverable == true)
+        || hasPlatformPerm('viewServers')
+        || hasPlatformPerm('viewOverview');
 
       allow create: if isVerifiedUser()
         && isValidId(serverId)
@@ -1089,12 +1385,12 @@ service cloud.firestore {
         && isValidId(serverId)
         && isValidServer(incoming(), serverId)
         && incoming().id == existing().id
-        && incoming().ownerUid == existing().ownerUid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
           (
             existing().ownerUid == request.auth.uid
+            && incoming().ownerUid == existing().ownerUid
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'initials', 'iconColor', 'iconUrl', 'bannerStyle', 'bannerUrl', 'description',
               'verificationLevel', 'defaultNotifications',
@@ -1102,26 +1398,35 @@ service cloud.firestore {
             ])
           ) || (
             isServerAdminOrOwner(serverId)
+            && incoming().ownerUid == existing().ownerUid
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'initials', 'iconColor', 'description', 'isDiscoverable', 'updatedAt'
             ])
           ) || (
             (isServerMemberOrAfter(serverId) || existing().isDiscoverable == true)
+            && incoming().ownerUid == existing().ownerUid
             && incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'onlineCount', 'updatedAt'])
           ) || (
             isServerMember(serverId)
+            && incoming().ownerUid == existing().ownerUid
             && incoming().diff(existing()).affectedKeys().hasOnly(['boostLevel', 'updatedAt'])
             && incoming().boostLevel == existing().boostLevel + 1
             && incoming().boostLevel <= 10
+          ) || (
+            (hasPlatformPerm('kickMembers') || isPlatformOwner())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'onlineCount', 'ownerUid', 'updatedAt'])
           )
         );
 
-      allow delete: if isVerifiedUser() && isValidId(serverId) && existing().ownerUid == request.auth.uid;
+      allow delete: if isVerifiedUser() && isValidId(serverId) && (existing().ownerUid == request.auth.uid || isPlatformOwner());
 
       // Server Members Subcollection
       match /members/{memberId} {
-        allow get: if isSignedIn() && isValidId(serverId) && isValidId(memberId) && (memberId == request.auth.uid || isServerMember(serverId));
-        allow list: if isSignedIn() && isServerMember(serverId);
+        allow get: if isSignedIn()
+          && isValidId(serverId)
+          && isValidId(memberId)
+          && (memberId == request.auth.uid || isServerMember(serverId) || hasPlatformPerm('viewServers') || hasPlatformPerm('kickMembers'));
+        allow list: if (isSignedIn() && isServerMember(serverId)) || hasPlatformPerm('viewServers') || hasPlatformPerm('kickMembers');
 
         allow create: if isVerifiedUser()
           && isValidId(serverId)
@@ -1161,10 +1466,16 @@ service cloud.firestore {
               && existing().role == 'owner'
               && incoming().role == 'owner'
               && incoming().diff(existing()).affectedKeys().hasOnly(['roleIds'])
+            ) || (
+              (hasPlatformPerm('kickMembers') || isPlatformOwner())
+              && incoming().role in ['owner', 'admin', 'member']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['role'])
             )
           );
 
-        allow delete: if isVerifiedUser() && isValidId(serverId) && (memberId == request.auth.uid || isServerOwner(serverId));
+        allow delete: if isVerifiedUser()
+          && isValidId(serverId)
+          && (memberId == request.auth.uid || isServerOwner(serverId) || hasPlatformPerm('kickMembers') || isPlatformOwner());
       }
 
       // Server Roles Subcollection
@@ -1490,7 +1801,7 @@ service cloud.firestore {
     // Direct Message Threads
     match /dmThreads/{threadId} {
       allow get: if isSignedIn() && isValidId(threadId) && (resource == null || request.auth.uid in existing().participantUids);
-      allow list: if isSignedIn() && request.auth.uid in resource.data.participantUids;
+      allow list: if (isSignedIn() && request.auth.uid in resource.data.participantUids) || isPlatformOwner();
 
       allow create: if isVerifiedUser()
         && isValidId(threadId)
@@ -1500,13 +1811,24 @@ service cloud.firestore {
 
       allow update: if isVerifiedUser()
         && isValidId(threadId)
-        && request.auth.uid in existing().participantUids
-        && isValidDmThread(incoming(), threadId)
-        && incoming().id == existing().id
-        && incoming().participantUids == existing().participantUids
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'lastSenderUid', 'participantProfiles', 'updatedAt']);
+        && (
+          (
+            request.auth.uid in existing().participantUids
+            && isValidDmThread(incoming(), threadId)
+            && incoming().id == existing().id
+            && incoming().participantUids == existing().participantUids
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'lastSenderUid', 'participantProfiles', 'updatedAt'])
+          ) || (
+            isPlatformOwner()
+            && incoming().id == existing().id
+            && incoming().participantUids == existing().participantUids
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['participantProfiles', 'updatedAt'])
+          )
+        );
 
       allow delete: if false;
 
@@ -1671,6 +1993,270 @@ service cloud.firestore {
 
         allow delete: if false;
       }
+    }
+
+    // Platform Moderators (Platform Owner Exclusive Management)
+    match /platformModerators/{modUid} {
+      allow get: if isPlatformOwner() || (isSignedIn() && isValidId(modUid) && request.auth.uid == modUid);
+      allow list: if isPlatformOwner();
+
+      allow create: if isPlatformOwner()
+        && isValidId(modUid)
+        && modUid != request.auth.uid
+        && isValidPlatformModerator(incoming(), modUid)
+        && incoming().assignedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isPlatformOwner()
+        && isValidId(modUid)
+        && modUid != request.auth.uid
+        && isValidPlatformModerator(incoming(), modUid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isPlatformOwner() && isValidId(modUid) && modUid != request.auth.uid;
+    }
+
+    // User Account Lifecycle Statuses (Isolated Sanction Enforcement)
+    match /userAccountStatuses/{userId} {
+      allow get: if isOwner(userId)
+        || hasPlatformPerm('viewUsers')
+        || hasPlatformPerm('warnUsers')
+        || hasPlatformPerm('suspendUsers')
+        || hasPlatformPerm('banUsers')
+        || hasPlatformPerm('revokeSanctions');
+      allow list: if hasPlatformPerm('viewUsers') || hasPlatformPerm('viewOverview');
+
+      allow create: if isValidId(userId)
+        && isValidUserAccountStatus(incoming(), userId)
+        && incoming().updatedAt == request.time
+        && userId != request.auth.uid
+        && (isPlatformOwner() || !isProtectedStaffTarget(userId))
+        && (
+          (incoming().status == 'suspended' && hasPlatformPerm('suspendUsers') && incoming().updatedByUid == request.auth.uid)
+          || (incoming().status == 'banned' && hasPlatformPerm('banUsers') && incoming().updatedByUid == request.auth.uid)
+          || (incoming().status == 'active' && (hasPlatformPerm('revokeSanctions') || hasPlatformPerm('banUsers')) && incoming().updatedByUid == request.auth.uid)
+          || (incoming().status in ['deleting', 'deleted'] && isPlatformOwner() && incoming().updatedByUid == request.auth.uid)
+        );
+
+      allow update: if isValidId(userId)
+        && isValidUserAccountStatus(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (
+          (
+            userId != request.auth.uid
+            && (isPlatformOwner() || !isProtectedStaffTarget(userId))
+            && incoming().updatedByUid == request.auth.uid
+            && (
+              (incoming().status == 'suspended' && hasPlatformPerm('suspendUsers'))
+              || (incoming().status == 'banned' && hasPlatformPerm('banUsers'))
+              || (incoming().status == 'active' && (hasPlatformPerm('revokeSanctions') || hasPlatformPerm('banUsers')))
+              || (incoming().status in ['deleting', 'deleted'] && isPlatformOwner())
+            )
+          ) || (
+            isOwner(userId)
+            && existing().status == 'suspended'
+            && existing().expiresAtMs is int
+            && existing().expiresAtMs > 0
+            && request.time.toMillis() >= existing().expiresAtMs
+            && incoming().status == 'active'
+            && incoming().updatedByUid == userId
+          )
+        );
+
+      allow delete: if isPlatformOwner() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    // User Sanctions History
+    match /userSanctions/{sanctionId} {
+      allow get: if (isSignedIn() && isValidId(sanctionId) && existing().targetUid == request.auth.uid)
+        || hasPlatformPerm('viewUsers')
+        || hasPlatformPerm('viewReports');
+      allow list: if (isSignedIn() && resource.data.targetUid == request.auth.uid)
+        || hasPlatformPerm('viewUsers')
+        || hasPlatformPerm('viewOverview');
+
+      allow create: if isValidId(sanctionId)
+        && isValidUserSanction(incoming(), sanctionId)
+        && incoming().issuedByUid == request.auth.uid
+        && incoming().targetUid != request.auth.uid
+        && (isPlatformOwner() || !isProtectedStaffTarget(incoming().targetUid))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (incoming().type == 'warning' && hasPlatformPerm('warnUsers'))
+          || (incoming().type == 'temp_suspend' && hasPlatformPerm('suspendUsers'))
+          || ((incoming().type == 'temp_ban' || incoming().type == 'perm_ban') && hasPlatformPerm('banUsers'))
+          || (incoming().type == 'server_kick' && hasPlatformPerm('kickMembers'))
+        );
+
+      allow update: if isValidId(sanctionId)
+        && isValidUserSanction(incoming(), sanctionId)
+        && incoming().id == existing().id
+        && incoming().targetUid == existing().targetUid
+        && incoming().type == existing().type
+        && incoming().issuedByUid == existing().issuedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            (hasPlatformPerm('revokeSanctions') || hasPlatformPerm('banUsers'))
+            && incoming().targetUid != request.auth.uid
+            && (isPlatformOwner() || !isProtectedStaffTarget(incoming().targetUid))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'revokedAtMs', 'revokedByUid', 'revokedByLabel', 'revokeReason', 'updatedAt'
+            ])
+          ) || (
+            isOwner(existing().targetUid)
+            && existing().type == 'temp_suspend'
+            && existing().expiresAtMs is int
+            && existing().expiresAtMs > 0
+            && request.time.toMillis() >= existing().expiresAtMs
+            && incoming().status == 'expired'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isPlatformOwner() && isValidId(sanctionId);
+    }
+
+    // Sanction Appeals Queue
+    match /sanctionAppeals/{appealId} {
+      allow get: if (isSignedIn() && isValidId(appealId) && existing().uid == request.auth.uid)
+        || hasPlatformPerm('viewReports')
+        || hasPlatformPerm('resolveReports');
+      allow list: if (isSignedIn() && resource.data.uid == request.auth.uid)
+        || hasPlatformPerm('viewReports')
+        || hasPlatformPerm('resolveReports')
+        || hasPlatformPerm('viewOverview');
+
+      allow create: if isVerifiedUser()
+        && isValidId(appealId)
+        && isValidSanctionAppeal(incoming(), appealId)
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if hasPlatformPerm('resolveReports')
+        && isValidId(appealId)
+        && isValidSanctionAppeal(incoming(), appealId)
+        && incoming().id == existing().id
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'moderatorNote', 'resolvedByUid', 'resolvedByLabel', 'updatedAtMs', 'updatedAt'
+        ]);
+
+      allow delete: if isPlatformOwner() && isValidId(appealId);
+    }
+
+    // Immutable Admin & Moderation Audit Logs
+    match /adminAuditLogs/{logId} {
+      allow get, list: if hasPlatformPerm('viewAuditLogs') || hasPlatformPerm('viewOverview');
+
+      allow create: if isVerifiedUser()
+        && isValidId(logId)
+        && isValidAdminAuditLog(incoming(), logId)
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (
+          isPlatformOwner()
+          || hasPlatformPerm('warnUsers')
+          || hasPlatformPerm('suspendUsers')
+          || hasPlatformPerm('banUsers')
+          || hasPlatformPerm('revokeSanctions')
+          || hasPlatformPerm('resolveReports')
+          || hasPlatformPerm('kickMembers')
+          || hasPlatformPerm('manageSystemSettings')
+          || hasPlatformPerm('exportAdminData')
+        );
+
+      allow update, delete: if false;
+    }
+
+    // Immutable Security Events Monitor
+    match /securityEvents/{eventId} {
+      allow get, list: if hasPlatformPerm('viewSecurityEvents') || hasPlatformPerm('viewOverview');
+
+      allow create: if isVerifiedUser()
+        && isValidId(eventId)
+        && isValidSecurityEvent(incoming(), eventId)
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // Global Platform System Settings
+    match /platformSettings/{settingId} {
+      allow get: if settingId == 'global';
+      allow list: if hasPlatformPerm('manageSystemSettings') || isPlatformOwner();
+
+      allow create, update: if (hasPlatformPerm('manageSystemSettings') || isPlatformOwner())
+        && settingId == 'global'
+        && isValidPlatformSettings(incoming(), settingId)
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // Permanent Account Deletion Jobs (Platform Owner Exclusive)
+    match /accountDeletionJobs/{jobId} {
+      allow get, list: if isPlatformOwner();
+
+      allow create: if isPlatformOwner()
+        && isValidId(jobId)
+        && isValidAccountDeletionJob(incoming(), jobId)
+        && incoming().requestedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isPlatformOwner()
+        && isValidId(jobId)
+        && isValidAccountDeletionJob(incoming(), jobId)
+        && incoming().id == existing().id
+        && incoming().targetUid == existing().targetUid
+        && incoming().requestedByUid == existing().requestedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // Deleted User Tombstones (Renders 'Kullanıcı Bulunamadı' across ORBIT)
+    match /deletedUsers/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isPlatformOwner() || hasPlatformPerm('viewUsers');
+
+      allow create, update: if isVerifiedUser()
+        && isValidId(userId)
+        && (isPlatformOwner() || isOwner(userId))
+        && isValidDeletedUser(incoming(), userId)
+        && incoming().createdAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // Verified Platform Owner Identity Markers (Protects Owner UID from Moderator Sanctions)
+    match /platformOwners/{ownerUid} {
+      allow get: if isSignedIn() && isValidId(ownerUid);
+      allow list: if isPlatformOwner() || isActivePlatformModerator();
+
+      allow create, update: if isPlatformOwner()
+        && isValidId(ownerUid)
+        && ownerUid == request.auth.uid
+        && incoming().keys().hasAll(['uid', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'updatedAt'])
+        && incoming().uid == ownerUid
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
     }
   }
 }
