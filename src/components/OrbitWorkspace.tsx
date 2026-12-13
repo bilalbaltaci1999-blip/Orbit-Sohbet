@@ -1793,8 +1793,8 @@ export function OrbitWorkspace() {
     () => Object.values(notesMap)
       .filter((note) => note.isFriend && !note.blocked && !note.ignored)
       .map((note) => liveProfilesByUid[note.targetUid])
-      .filter((friend): friend is UserPublicProfile => Boolean(friend && friend.uid !== profile.uid)),
-    [notesMap, liveProfilesByUid, profile.uid]
+      .filter((friend): friend is UserPublicProfile => Boolean(friend && friend.uid !== profile?.uid)),
+    [notesMap, liveProfilesByUid, profile?.uid]
   );
 
   useEffect(() => {
