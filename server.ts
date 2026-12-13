@@ -9,6 +9,7 @@ import { getMessaging } from 'firebase-admin/messaging';
 import fs from 'fs';
 import nodemailer from 'nodemailer';
 import path from 'path';
+import { pathToFileURL } from 'node:url';
 import {
   foldTurkishText,
   getTurkishGifFallbackQuery,
@@ -1436,6 +1437,9 @@ async function startServer() {
   });
 }
 
-if (process.env.NODE_ENV !== 'test') {
+const isDirectExecution = Boolean(
+  process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url
+);
+if (isDirectExecution) {
   void startServer();
 }
