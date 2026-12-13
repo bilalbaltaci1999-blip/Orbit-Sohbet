@@ -155,21 +155,14 @@ describe('AuthScreen registration & official legal modals', () => {
     });
   });
 
-  it('renders semantic footer links to /hizmet-sartlari and /gizlilik-politikasi', async () => {
+  it('opens the legal policy modal from the auth footer', async () => {
     const user = userEvent.setup();
-    const onNavigatePath = vi.fn();
-    render(<AuthScreen onNavigatePath={onNavigatePath} />);
+    render(<AuthScreen />);
 
-    const termsLink = screen.getByRole('link', { name: 'Hizmet Şartları' });
-    const privacyLink = screen.getByRole('link', { name: 'Gizlilik Politikası' });
+    await user.click(screen.getByRole('button', { name: 'Hizmet Koşulları' }));
+    expect(screen.getByText('Taraflar, Amaç ve Hizmet Kapsamı')).toBeInTheDocument();
 
-    expect(termsLink).toHaveAttribute('href', '/hizmet-sartlari');
-    expect(privacyLink).toHaveAttribute('href', '/gizlilik-politikasi');
-
-    await user.click(termsLink);
-    expect(onNavigatePath).toHaveBeenCalledWith('/hizmet-sartlari');
-
-    await user.click(privacyLink);
-    expect(onNavigatePath).toHaveBeenCalledWith('/gizlilik-politikasi');
+    await user.click(screen.getByRole('tab', { name: 'Gizlilik Politikası' }));
+    expect(screen.getByText('Gizlilik Taahhüdümüz ve Veri Sorumlusu')).toBeInTheDocument();
   });
 });
