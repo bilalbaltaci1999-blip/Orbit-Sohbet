@@ -1,7 +1,7 @@
 import type { Timestamp } from 'firebase/firestore';
 import type { OrbitAvatarId } from './orbitTypes';
 
-export const PRIMARY_PLATFORM_OWNER_EMAIL = 'a47784825@gmail.com';
+export const PRIMARY_PLATFORM_OWNER_EMAIL = 'orbitdestek@gmail.com';
 export const DELETED_USER_DISPLAY_NAME = 'Kullanıcı Bulunamadı';
 export const DELETED_USER_HANDLE = 'deleted_user';
 
