@@ -236,3 +236,45 @@ export function playOrbitSoundboardTone(freq: number, volumePct: number): void {
     // Ignore Web Audio errors on restricted devices
   }
 }
+
+export function shouldPlayOrbitVoiceCue(
+  cue: 'join' | 'leave' | 'peer_join' | 'peer_leave' | 'mute' | 'unmute' | 'deafen' | 'undeafen',
+  options: { enabled?: boolean; outputVolume?: number; deafened?: boolean }
+): boolean {
+  if (options.enabled === false) return false;
+  if ((options.outputVolume ?? 85) <= 0) return false;
+  if (options.deafened && (cue === 'peer_join' || cue === 'peer_leave')) return false;
+  return true;
+}
+
+export function playOrbitVoiceCue(
+  cue: 'join' | 'leave' | 'peer_join' | 'peer_leave' | 'mute' | 'unmute' | 'deafen' | 'undeafen',
+  options?: { volumePct?: number; outputVolume?: number; theme?: OrbitVoiceSoundTheme; enabled?: boolean }
+): void {
+  const cueMap: Record<typeof cue, OrbitVoiceSoundCue> = {
+    join: 'voice_join',
+    leave: 'voice_leave',
+    peer_join: 'peer_join',
+    peer_leave: 'peer_leave',
+    mute: 'mute',
+    unmute: 'unmute',
+    deafen: 'deafen',
+    undeafen: 'undeafen',
+  };
+  playOrbitVoiceSound(cueMap[cue], {
+    volumePct: options?.volumePct ?? options?.outputVolume,
+    theme: options?.theme,
+    enabled: options?.enabled,
+  });
+}
+
+export function diffVoiceRoomPeers(
+  previousPeerUids: Set<string>,
+  participantUids: string[],
+  selfUid: string
+): { nextPeerUids: Set<string>; joinedUids: string[]; leftUids: string[] } {
+  const nextPeerUids = new Set(participantUids.filter((uid) => Boolean(uid) && uid !== selfUid));
+  const joinedUids = Array.from(nextPeerUids).filter((uid) => !previousPeerUids.has(uid));
+  const leftUids = Array.from(previousPeerUids).filter((uid) => !nextPeerUids.has(uid));
+  return { nextPeerUids, joinedUids, leftUids };
+}
