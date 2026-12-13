@@ -624,6 +624,7 @@ export function OrbitWorkspace() {
     }
     if (target.friendsTab) {
       setMainMode('dm');
+      setActiveGroupChatId(null);
       setActiveDmThreadId(null);
       setFriendsTab(target.friendsTab);
       setFriendsTabNonce((n) => n + 1);
@@ -3576,6 +3577,7 @@ export function OrbitWorkspace() {
                   onOpenMobileMenu={() => setMobileDrawerOpen(true)}
                   onOpenDmDirectory={() => {
                     setMainMode('dm');
+                    setActiveGroupChatId(null);
                     setActiveDmThreadId(null);
                     setFriendsTab('add');
                     setFriendsTabNonce((n) => n + 1);
@@ -4355,6 +4357,7 @@ export function OrbitWorkspace() {
         }}
         onOpenFriends={() => {
           setMainMode('dm');
+          setActiveGroupChatId(null);
           setActiveDmThreadId(null);
           setFriendsTab('online');
           setFriendsTabNonce((n) => n + 1);
