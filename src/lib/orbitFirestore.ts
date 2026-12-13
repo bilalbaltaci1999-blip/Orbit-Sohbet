@@ -29,6 +29,7 @@ import {
   type OrbitPermissionKey,
   type OrbitPresenceStatus,
   type OrbitPushPlatform,
+  type RtcRoomType,
   type OrbitServer,
   type OrbitServerTemplateId,
   type OrbitUserSettings,
@@ -3927,4 +3928,93 @@ export async function sendVoiceCallNotification(input: {
   ]);
 }
 
+
+
+
+export async function upsertRtcParticipant(input: {
+  roomId: string;
+  roomType: RtcRoomType;
+  serverId?: string;
+  channelId?: string;
+  groupId?: string;
+  dmThreadId?: string;
+  profile: UserPublicProfile;
+  muted: boolean;
+  deafened: boolean;
+  speaking: boolean;
+  screenSharing: boolean;
+  joinedAtMs: number;
+}): Promise<void> {
+  if (!input.roomId || !input.profile.uid) return;
+  const ref = doc(db, 'rtcRooms', input.roomId, 'participants', input.profile.uid);
+  try {
+    await setDoc(ref, {
+      uid: input.profile.uid,
+      roomId: input.roomId,
+      roomType: input.roomType,
+      serverId: input.serverId || null,
+      channelId: input.channelId || null,
+      groupId: input.groupId || null,
+      dmThreadId: input.dmThreadId || null,
+      username: input.profile.username,
+      displayName: input.profile.displayName,
+      avatarId: input.profile.avatarId,
+      customAvatarUrl: input.profile.customAvatarUrl || null,
+      muted: input.muted,
+      deafened: input.deafened,
+      speaking: input.speaking,
+      screenSharing: input.screenSharing,
+      joinedAtMs: input.joinedAtMs,
+      updatedAt: serverTimestamp(),
+    }, { merge: true });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, ref.path);
+  }
+}
+
+export async function removeRtcParticipant(roomId: string, uid: string): Promise<void> {
+  if (!roomId || !uid) return;
+  const ref = doc(db, 'rtcRooms', roomId, 'participants', uid);
+  try {
+    await deleteDoc(ref);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, ref.path);
+  }
+}
+
+export async function sendRtcSignal(input: {
+  roomId: string;
+  fromUid: string;
+  toUid: string;
+  type: 'offer' | 'answer' | 'ice' | 'bye';
+  sdp?: string;
+  candidate?: string;
+}): Promise<void> {
+  if (!input.roomId || !input.fromUid || !input.toUid || input.fromUid === input.toUid) return;
+  const ref = doc(collection(db, 'rtcRooms', input.roomId, 'signals'));
+  try {
+    await setDoc(ref, {
+      id: ref.id,
+      roomId: input.roomId,
+      fromUid: input.fromUid,
+      toUid: input.toUid,
+      type: input.type,
+      ...(input.sdp ? { sdp: input.sdp.slice(0, 200000) } : {}),
+      ...(input.candidate ? { candidate: input.candidate.slice(0, 12000) } : {}),
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, ref.path);
+  }
+}
+
+export async function deleteRtcSignal(roomId: string, signalId: string): Promise<void> {
+  if (!roomId || !signalId) return;
+  const ref = doc(db, 'rtcRooms', roomId, 'signals', signalId);
+  try {
+    await deleteDoc(ref);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, ref.path);
+  }
+}
 
