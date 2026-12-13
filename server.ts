@@ -384,7 +384,7 @@ async function fetchFromGiphyUpstream(
         title: sanitizeKlipySearchQuery(row.title || 'GIF') || 'GIF',
         previewUrl,
         gifUrl,
-        source: 'klipy' as const,
+        source: 'giphy' as const,
         width: Number(row.images?.original?.width) || undefined,
         height: Number(row.images?.original?.height) || undefined,
       }];
