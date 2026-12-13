@@ -3383,38 +3383,61 @@ export async function sendGroupChatMessage(input: {
 }): Promise<void> {
   const content = input.content.trim().slice(0, 2000);
   if (!content) return;
-  if (!input.group.memberUids.includes(input.profile.uid)) {
-    throw new Error('Bu grupta mesaj gönderme yetkin yok.');
+
+  // Re-read membership immediately before writing. The sidebar's group object can
+  // be stale if another member was removed while this chat remained open.
+  const groupRef = doc(db, 'groupChats', input.group.id);
+  let currentGroup;
+  try {
+    currentGroup = await getDoc(groupRef);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.READ, `groupChats/${input.group.id}`);
+    throw error;
   }
+  if (!currentGroup.exists()) {
+    throw new Error('Bu grup artık mevcut değil.');
+  }
+  const currentData = currentGroup.data() as GroupChatItem;
+  const memberUids = Array.isArray(currentData.memberUids) ? currentData.memberUids : [];
+  if (!memberUids.includes(input.profile.uid)) {
+    throw new Error('Bu grupta mesaj gönderme yetkin yok. Grup üyeliğin değişmiş olabilir.');
+  }
+
   const messageRef = doc(collection(db, 'groupChats', input.group.id, 'messages'));
-  const now = serverTimestamp();
-  const batch = writeBatch(db);
-  batch.set(messageRef, {
-    id: messageRef.id,
-    groupId: input.group.id,
-    memberUids: input.group.memberUids,
-    authorUid: input.profile.uid,
-    authorName: input.profile.displayName,
-    authorAvatarId: input.profile.avatarId,
-    content,
-    createdAt: now,
-  });
-  batch.update(doc(db, 'groupChats', input.group.id), {
+  try {
+    // Keep the message write independent from the optional group-list preview
+    // update. A metadata validation failure must not discard a valid message.
+    await setDoc(messageRef, {
+      id: messageRef.id,
+      groupId: input.group.id,
+      memberUids,
+      authorUid: input.profile.uid,
+      authorName: input.profile.displayName,
+      authorAvatarId: input.profile.avatarId,
+      content,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `groupChats/${input.group.id}/messages/${messageRef.id}`);
+    throw error;
+  }
+
+  // The message is already persisted. Keep the sidebar preview best-effort so
+  // a secondary metadata update cannot make the composer report a false failure.
+  void updateDoc(groupRef, {
     lastMessage: content.slice(0, 200),
     lastSenderUid: input.profile.uid,
-    updatedAt: now,
+    updatedAt: serverTimestamp(),
+  }).catch((error) => {
+    console.warn('Group message saved, but group preview update failed:', error);
   });
-  try {
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `groupChats/${input.group.id}`);
-  }
-  const recipients = input.group.memberUids.filter((uid) => uid !== input.profile.uid);
+
+  const recipients = memberUids.filter((uid) => uid !== input.profile.uid);
   if (recipients.length) {
     void dispatchNotifications(input.profile, recipients.map((recipientUid) => ({
       recipientUid,
       type: 'group_message',
-      title: `${input.profile.displayName} · ${input.group.name}`,
+      title: `${input.profile.displayName} · ${currentData.name || input.group.name}`,
       body: content,
       dedupeParts: [messageRef.id, recipientUid],
       groupId: input.group.id,
