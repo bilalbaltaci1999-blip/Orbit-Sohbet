@@ -4018,3 +4018,55 @@ export async function deleteRtcSignal(roomId: string, signalId: string): Promise
   }
 }
 
+
+
+export async function fetchServerSnapshotMap(serverIds: string[]): Promise<Record<string, OrbitServer>> {
+  const uniqueIds = Array.from(new Set(serverIds.filter(Boolean))).slice(0, 100);
+  const entries = await Promise.all(uniqueIds.map(async (serverId) => {
+    try {
+      const snapshot = await getDoc(doc(db, 'servers', serverId));
+      return snapshot.exists() ? [serverId, { id: snapshot.id, ...snapshot.data() } as OrbitServer] as const : null;
+    } catch {
+      return null;
+    }
+  }));
+  return Object.fromEntries(entries.filter((entry): entry is readonly [string, OrbitServer] => entry !== null));
+}
+
+export async function sendServerInviteViaDm(input: {
+  sender: UserPublicProfile;
+  recipient: UserPublicProfile;
+  server: OrbitServer | null | undefined;
+  serverRef: JoinedServerRef;
+  expiresInHours?: number;
+  customNote?: string;
+}): Promise<{ inviteUrl: string; invite: ServerInviteItem; threadId: string }> {
+  if (!input.server) {
+    throw new Error('Sunucu ayrıntıları yüklenemedi. Lütfen tekrar deneyin.');
+  }
+  if (!input.sender.uid || !input.recipient.uid || input.sender.uid === input.recipient.uid) {
+    throw new Error('Davet göndermek için geçerli bir alıcı seçin.');
+  }
+  const invite = await createServerInviteWithOptions({
+    server: input.server,
+    createdBy: input.sender.uid,
+    expiresInHours: input.expiresInHours,
+  });
+  const inviteUrl = `https://orbitsohbet.com/davet/${encodeURIComponent(invite.code)}`;
+  const note = (input.customNote || '').trim().slice(0, 500);
+  const message = [
+    note,
+    `**${input.server.name}** sunucusuna davet edildin!`,
+    inviteUrl,
+    'Davet bağlantısını açarak sunucuya katılabilirsin.',
+  ].filter(Boolean).join('\n\n');
+  const threadId = await createOrGetDmThread(input.sender, input.recipient);
+  await sendDmMessage({
+    threadId,
+    participantUids: [input.sender.uid, input.recipient.uid],
+    profile: input.sender,
+    content: message,
+  });
+  return { inviteUrl, invite, threadId };
+}
+
