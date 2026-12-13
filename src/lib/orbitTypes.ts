@@ -502,6 +502,7 @@ export interface DmParticipantMeta {
 export interface GroupChatItem {
   id: string;
   name: string;
+  initials: string;
   ownerUid: string;
   memberUids: string[];
   memberProfiles: Record<string, DmParticipantMeta>;
