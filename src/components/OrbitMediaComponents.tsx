@@ -55,6 +55,12 @@ import { OrbitSearchEmptyState } from './OrbitStateViews';
 
 const EASE_OUT = [0.16, 1, 0.3, 1] as const;
 
+function getGifProviderLabel(source?: KlipyGifItem['source']): string {
+  if (source === 'giphy') return 'GIPHY';
+  if (source === 'klipy') return 'Klipy';
+  return 'Orbit Canlı';
+}
+
 export function OrbitAnimatedGif({
   url,
   name,
@@ -1231,13 +1237,13 @@ export function OrbitMediaPicker({
                 <div className="flex items-center justify-between px-0.5">
                   <span className="text-[11px] font-semibold text-[var(--orb-text-muted)]">
                     {debouncedGifQuery
-                      ? `${klipyItems[0]?.source === 'klipy' ? 'Klipy' : 'Canlı'} Sonuçları · "${debouncedGifQuery}"`
+                      ? `${getGifProviderLabel(klipyItems[0]?.source)} Sonuçları · "${debouncedGifQuery}"`
                       : gifCategory === 'trending'
-                        ? `${klipyItems[0]?.source === 'klipy' ? 'Klipy' : 'Orbit Canlı'} · Trend GIF’ler`
-                        : `${klipyItems[0]?.source === 'klipy' ? 'Klipy' : 'Orbit Canlı'} · ${GIF_CATEGORIES.find((c) => c.id === gifCategory)?.label || 'GIF'}`}
+                        ? `${getGifProviderLabel(klipyItems[0]?.source)} · Trend GIF’ler`
+                        : `${getGifProviderLabel(klipyItems[0]?.source)} · ${GIF_CATEGORIES.find((c) => c.id === gifCategory)?.label || 'GIF'}`}
                   </span>
                   <span className="text-[11px] font-semibold text-[var(--orb-text-subtle)]">
-                    {klipyItems[0]?.source === 'klipy' ? 'Klipy' : 'Canlı GIF'}
+                    {getGifProviderLabel(klipyItems[0]?.source)}
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
