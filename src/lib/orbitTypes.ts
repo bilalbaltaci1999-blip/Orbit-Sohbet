@@ -146,6 +146,9 @@ export interface OrbitUserSettings {
     showGamesInAutocomplete: boolean;
     showFavoritesServer: boolean;
     showDmActivityCards: boolean;
+    chatTheme?: string;
+    fontFamily?: string;
+    chatBubbleStyle?: string;
   };
   voice: {
     inputMode: 'voice_activity' | 'push_to_talk';
@@ -496,6 +499,53 @@ export interface DmParticipantMeta {
   tag?: string;
 }
 
+export interface GroupChatItem {
+  id: string;
+  name: string;
+  ownerUid: string;
+  memberUids: string[];
+  memberProfiles: Record<string, DmParticipantMeta>;
+  iconColor: string;
+  photoUrl?: string;
+  lastMessage?: string;
+  lastSenderUid?: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export type RtcRoomType = 'voice_channel' | 'group_call' | 'dm_call';
+
+export interface RtcParticipantDoc {
+  uid: string;
+  roomId: string;
+  roomType: RtcRoomType;
+  serverId?: string;
+  channelId?: string;
+  groupId?: string;
+  dmThreadId?: string;
+  username: string;
+  displayName: string;
+  avatarId: OrbitAvatarId;
+  customAvatarUrl?: string;
+  muted: boolean;
+  deafened: boolean;
+  speaking: boolean;
+  screenSharing: boolean;
+  joinedAtMs: number;
+  updatedAt?: Timestamp | null;
+}
+
+export interface RtcSignalDoc {
+  id: string;
+  roomId: string;
+  fromUid: string;
+  toUid: string;
+  type: 'offer' | 'answer' | 'ice' | 'bye';
+  sdp?: string;
+  candidate?: string;
+  createdAt?: Timestamp | null;
+}
+
 export interface DmThreadItem {
   id: string;
   participantUids: string[];
@@ -540,6 +590,7 @@ export interface BetaFeedbackItem {
 
 export type OrbitNotificationType =
   | 'dm'
+  | 'group_message'
   | 'channel_message'
   | 'reply'
   | 'reaction'
