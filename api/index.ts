@@ -10,7 +10,7 @@ function getOrbitVercelHandler() {
       serveStatic: false,
     }).then(({ app }) => app as unknown as (req: IncomingMessage, res: ServerResponse) => void);
   }
-  return cachedHandlerPromise;
+  return cachedHandlerPromise!;
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
