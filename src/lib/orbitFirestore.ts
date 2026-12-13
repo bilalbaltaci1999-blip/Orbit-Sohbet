@@ -3391,7 +3391,7 @@ export async function sendGroupChatMessage(input: {
   try {
     currentGroup = await getDoc(groupRef);
   } catch (error) {
-    handleFirestoreError(error, OperationType.READ, `groupChats/${input.group.id}`);
+    handleFirestoreError(error, OperationType.GET, `groupChats/${input.group.id}`);
     throw error;
   }
   if (!currentGroup.exists()) {
