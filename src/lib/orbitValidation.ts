@@ -651,6 +651,42 @@ export function validateAttachmentPayload(input: {
   return null;
 }
 
+
+export function validateGroupChatName(name: string): string | null {
+  const clean = name.trim();
+  if (clean.length < 2) return 'Grup adı en az 2 karakter olmalıdır.';
+  if (clean.length > 48) return 'Grup adı en fazla 48 karakter olabilir.';
+  if (/[<>\u0000-\u001f]/.test(clean)) return 'Grup adı geçersiz karakter içeriyor.';
+  return null;
+}
+
+export function validateGroupMemberUids(memberUids: string[]): string | null {
+  const clean = memberUids.filter((uid) => typeof uid === 'string' && uid.trim().length > 0);
+  if (clean.length < 2) return 'Bir grup oluşturmak için en az 2 farklı üye gerekir.';
+  if (new Set(clean).size !== clean.length) return 'Grup üye listesinde tekrar eden kullanıcı var.';
+  if (clean.length > 25) return 'Bir grup en fazla 25 üyeye sahip olabilir.';
+  return null;
+}
+
+export function validateWallpaperDataOrUrl(value: string): string | null {
+  const clean = value.trim();
+  if (!clean) return null;
+  if (clean.startsWith('data:image/')) {
+    if (clean.length > ORBIT_MAX_ATTACHMENT_CHARS) return 'Duvar kâğıdı boyut sınırını aşıyor.';
+    return /^data:image\/(png|jpe?g|webp|gif);base64,[a-z0-9+/=]+$/i.test(clean)
+      ? null
+      : 'Geçerli bir resim dosyası seçin.';
+  }
+  try {
+    const parsed = new URL(clean);
+    if (parsed.protocol !== 'https:') return 'Duvar kâğıdı bağlantısı HTTPS kullanmalıdır.';
+    if (!parsed.hostname || parsed.username || parsed.password) return 'Geçerli bir duvar kâğıdı bağlantısı girin.';
+    return null;
+  } catch {
+    return 'Geçerli bir HTTPS duvar kâğıdı bağlantısı girin.';
+  }
+}
+
 export function formatAudioDuration(seconds: number): string {
   const safe = Math.max(0, Math.round(seconds));
   const mins = Math.floor(safe / 60);
