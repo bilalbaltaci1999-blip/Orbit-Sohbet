@@ -30,6 +30,7 @@ import {
   type OrbitPresenceStatus,
   type OrbitPushPlatform,
   type JoinedServerRef,
+  type GroupChatItem,
   type RtcRoomType,
   type OrbitServer,
   type OrbitServerTemplateId,
@@ -3230,6 +3231,195 @@ export async function submitSafetyReport(input: {
     return id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+function toGroupMemberMeta(profile: UserPublicProfile) {
+  return {
+    uid: profile.uid,
+    username: profile.username,
+    displayName: profile.displayName,
+    avatarId: profile.avatarId,
+    customAvatarUrl: profile.customAvatarUrl || '',
+    status: profile.status,
+    bannerStyle: profile.bannerStyle || 'nebula',
+    avatarFrame: profile.avatarFrame || 'orbit_pulse',
+  };
+}
+
+function buildGroupInitials(name: string): string {
+  return name.trim().split(/\\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase().slice(0, 3) || 'GR';
+}
+
+export async function createGroupChat(input: {
+  profile: UserPublicProfile;
+  name: string;
+  members: UserPublicProfile[];
+  iconColor: string;
+  photoUrl?: string;
+}): Promise<string> {
+  const name = input.name.trim().slice(0, 48);
+  const memberProfiles = [input.profile, ...input.members.filter((member) => member.uid !== input.profile.uid)];
+  const uniqueMembers = Array.from(new Map(memberProfiles.map((member) => [member.uid, member])).values()).slice(0, 25);
+  if (name.length < 2) throw new Error('Grup adı en az 2 karakter olmalıdır.');
+  if (uniqueMembers.length < 2) throw new Error('Grup oluşturmak için en az bir arkadaşını eklemelisin.');
+  const groupRef = doc(collection(db, 'groupChats'));
+  const now = serverTimestamp();
+  const memberUids = uniqueMembers.map((member) => member.uid);
+  const payload: Omit<GroupChatItem, 'createdAt' | 'updatedAt'> & { createdAt: unknown; updatedAt: unknown } = {
+    id: groupRef.id,
+    name,
+    initials: buildGroupInitials(name),
+    ownerUid: input.profile.uid,
+    memberUids,
+    memberProfiles: Object.fromEntries(uniqueMembers.map((member) => [member.uid, toGroupMemberMeta(member)])),
+    iconColor: input.iconColor,
+    ...(input.photoUrl ? { photoUrl: input.photoUrl.slice(0, 180000) } : {}),
+    lastMessage: 'Grup sohbeti oluşturuldu.',
+    lastSenderUid: input.profile.uid,
+    createdAt: now,
+    updatedAt: now,
+  };
+  try {
+    await setDoc(groupRef, payload);
+    return groupRef.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `groupChats/${groupRef.id}`);
+  }
+}
+
+export async function updateGroupChatInfo(input: {
+  groupId: string;
+  name: string;
+  iconColor: string;
+  photoUrl?: string;
+}): Promise<void> {
+  const name = input.name.trim().slice(0, 48);
+  if (name.length < 2) throw new Error('Grup adı en az 2 karakter olmalıdır.');
+  try {
+    await updateDoc(doc(db, 'groupChats', input.groupId), {
+      name,
+      initials: buildGroupInitials(name),
+      iconColor: input.iconColor,
+      photoUrl: (input.photoUrl || '').slice(0, 180000),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `groupChats/${input.groupId}`);
+  }
+}
+
+export async function addGroupChatMembers(group: GroupChatItem, members: UserPublicProfile[]): Promise<void> {
+  const additions = members.filter((member) => !group.memberUids.includes(member.uid));
+  const nextUids = Array.from(new Set([...group.memberUids, ...additions.map((member) => member.uid)]));
+  if (nextUids.length > 25) throw new Error('Bir grup en fazla 25 üyeye sahip olabilir.');
+  if (additions.length === 0) return;
+  const nextProfiles = { ...group.memberProfiles };
+  additions.forEach((member) => { nextProfiles[member.uid] = toGroupMemberMeta(member); });
+  try {
+    await updateDoc(doc(db, 'groupChats', group.id), {
+      memberUids: nextUids,
+      memberProfiles: nextProfiles,
+      lastMessage: `${additions.length} yeni üye gruba katıldı.`,
+      lastSenderUid: auth.currentUser?.uid || group.ownerUid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `groupChats/${group.id}`);
+  }
+}
+
+export async function removeGroupChatMember(group: GroupChatItem, targetUid: string): Promise<void> {
+  if (targetUid === group.ownerUid) throw new Error('Grup sahibi sahipliği devretmeden çıkarılamaz.');
+  if (!group.memberUids.includes(targetUid)) return;
+  const memberUids = group.memberUids.filter((uid) => uid !== targetUid);
+  const memberProfiles = { ...group.memberProfiles };
+  delete memberProfiles[targetUid];
+  try {
+    await updateDoc(doc(db, 'groupChats', group.id), {
+      memberUids,
+      memberProfiles,
+      lastMessage: 'Bir üye gruptan çıkarıldı.',
+      lastSenderUid: auth.currentUser?.uid || group.ownerUid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `groupChats/${group.id}`);
+  }
+}
+
+export async function leaveGroupChat(group: GroupChatItem, uid: string): Promise<void> {
+  if (!group.memberUids.includes(uid)) return;
+  const memberUids = group.memberUids.filter((memberUid) => memberUid !== uid);
+  const memberProfiles = { ...group.memberProfiles };
+  delete memberProfiles[uid];
+  if (memberUids.length === 0) {
+    try {
+      await deleteDoc(doc(db, 'groupChats', group.id));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `groupChats/${group.id}`);
+    }
+    return;
+  }
+  const nextOwnerUid = group.ownerUid === uid ? memberUids[0] : group.ownerUid;
+  try {
+    await updateDoc(doc(db, 'groupChats', group.id), {
+      memberUids,
+      memberProfiles,
+      ownerUid: nextOwnerUid,
+      lastMessage: 'Bir üye gruptan ayrıldı.',
+      lastSenderUid: uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `groupChats/${group.id}`);
+  }
+}
+
+export async function sendGroupChatMessage(input: {
+  group: GroupChatItem;
+  profile: UserPublicProfile;
+  content: string;
+}): Promise<void> {
+  const content = input.content.trim().slice(0, 2000);
+  if (!content) return;
+  if (!input.group.memberUids.includes(input.profile.uid)) {
+    throw new Error('Bu grupta mesaj gönderme yetkin yok.');
+  }
+  const messageRef = doc(collection(db, 'groupChats', input.group.id, 'messages'));
+  const now = serverTimestamp();
+  const batch = writeBatch(db);
+  batch.set(messageRef, {
+    id: messageRef.id,
+    groupId: input.group.id,
+    memberUids: input.group.memberUids,
+    authorUid: input.profile.uid,
+    authorName: input.profile.displayName,
+    authorAvatarId: input.profile.avatarId,
+    content,
+    createdAt: now,
+  });
+  batch.update(doc(db, 'groupChats', input.group.id), {
+    lastMessage: content.slice(0, 200),
+    lastSenderUid: input.profile.uid,
+    updatedAt: now,
+  });
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `groupChats/${input.group.id}`);
+  }
+  const recipients = input.group.memberUids.filter((uid) => uid !== input.profile.uid);
+  if (recipients.length) {
+    void dispatchNotifications(input.profile, recipients.map((recipientUid) => ({
+      recipientUid,
+      type: 'group_message',
+      title: `${input.profile.displayName} · ${input.group.name}`,
+      body: content,
+      dedupeParts: [messageRef.id, recipientUid],
+      groupId: input.group.id,
+      messageId: messageRef.id,
+    })));
   }
 }
 
