@@ -4043,7 +4043,7 @@ export async function sendServerInviteViaDm(input: {
   maxUses?: number;
   customNote?: string;
   existingCode?: string;
-}): Promise<{ inviteUrl: string; invite: ServerInviteItem; threadId: string; code: string; expiresAtMs?: number | null }> {
+}): Promise<{ inviteUrl: string; invite?: ServerInviteItem; threadId?: string; code: string; expiresAtMs?: number | null }> {
   if (!input.server) {
     throw new Error('Sunucu ayrıntıları yüklenemedi. Lütfen tekrar deneyin.');
   }
