@@ -397,7 +397,10 @@ async function fetchFromKlipyUpstream(
   }
 }
 
-async function startServer() {
+export async function createOrbitApp(options: {
+  enableViteMiddleware?: boolean;
+  serveStatic?: boolean;
+} = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '32kb' }));
@@ -1378,14 +1381,14 @@ async function startServer() {
     next();
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (options.enableViteMiddleware ?? process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
-  } else {
+  } else if (options.serveStatic ?? true) {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(
       express.static(distDir, {
@@ -1415,9 +1418,16 @@ async function startServer() {
     });
   }
 
+  return { app };
+}
+
+async function startServer() {
+  const { app } = await createOrbitApp();
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Orbit server listening on http://0.0.0.0:${PORT}`);
   });
 }
 
-void startServer();
+if (process.env.NODE_ENV !== 'test') {
+  void startServer();
+}
