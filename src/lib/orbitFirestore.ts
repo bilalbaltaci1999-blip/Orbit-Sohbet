@@ -3727,6 +3727,7 @@ export interface NotificationEmitDraft {
   channelId?: string;
   channelName?: string;
   dmThreadId?: string;
+  groupId?: string;
   messageId?: string;
   emoji?: string;
 }
@@ -3886,6 +3887,7 @@ export async function dispatchNotifications(
     const targetUrl = buildNotificationTargetUrl({
       type: draft.type,
       dmThreadId: draft.dmThreadId,
+      groupId: draft.groupId,
       serverId: draft.serverId,
       channelId: draft.channelId,
       messageId: draft.messageId,
@@ -3928,6 +3930,7 @@ export async function dispatchNotifications(
       if (draft.channelId) docPayload.channelId = sanitizeNotificationIdFragment(draft.channelId, 120);
       if (draft.channelName) docPayload.channelName = draft.channelName.trim().slice(0, 48);
       if (draft.dmThreadId) docPayload.dmThreadId = sanitizeNotificationIdFragment(draft.dmThreadId, 120);
+      if (draft.groupId) docPayload.groupId = sanitizeNotificationIdFragment(draft.groupId, 120);
       if (draft.messageId) docPayload.messageId = sanitizeNotificationIdFragment(draft.messageId, 120);
       if (draft.emoji) docPayload.emoji = draft.emoji.trim().slice(0, 32);
 
