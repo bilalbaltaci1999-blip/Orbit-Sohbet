@@ -718,6 +718,7 @@ service cloud.firestore {
         && data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 25
         && data.memberUids.hasAll([data.ownerUid])
         && data.memberProfiles is map
+        && data.memberProfiles.keys().hasAll(data.memberUids)
         && data.iconColor is string && data.iconColor.size() <= 64
         && (!('photoUrl' in data) || isValidImageUrlOrEmpty(data.photoUrl, 180000))
         && data.lastMessage is string && data.lastMessage.size() <= 200
@@ -1949,6 +1950,8 @@ service cloud.firestore {
             && existing().memberUids.hasAll(incoming().memberUids)
             && incoming().memberUids.size() == existing().memberUids.size() - 1
             && incoming().ownerUid in incoming().memberUids
+            && incoming().lastSenderUid == request.auth.uid
+            && incoming().lastMessage.size() <= 200
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'memberUids', 'memberProfiles', 'ownerUid', 'lastMessage', 'lastSenderUid', 'updatedAt'
             ])
