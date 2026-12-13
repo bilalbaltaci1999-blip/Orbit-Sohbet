@@ -3248,7 +3248,7 @@ function toGroupMemberMeta(profile: UserPublicProfile) {
 }
 
 function buildGroupInitials(name: string): string {
-  return name.trim().split(/\\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase().slice(0, 3) || 'GR';
+  return name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase().slice(0, 3) || 'GR';
 }
 
 export async function createGroupChat(input: {
