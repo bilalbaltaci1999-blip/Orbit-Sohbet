@@ -73,7 +73,12 @@ import { useOrbitSettings } from '../context/SettingsContext';
 import { db } from '../lib/firebase';
 import {
   clearAllUserNotifications,
+  addGroupChatMembers,
+  createGroupChat,
   createOrGetDmThread,
+  leaveGroupChat,
+  removeGroupChatMember,
+  updateGroupChatInfo,
   deleteMessageReminder,
   deleteServerChannel,
   deleteUserBookmark,
@@ -97,6 +102,7 @@ import {
   ORBIT_STATUS_META,
   type ChannelMessageItem,
   type DmThreadItem,
+  type GroupChatItem,
   type JoinedServerRef,
   type MessageReminderItem,
   type OrbitAppIconId,
@@ -157,6 +163,7 @@ import { useVoiceChannelRtc } from '../lib/useVoiceChannelRtc';
 import { ChannelStage, VoiceElapsedClock } from './ChannelStage';
 import { DirectCallModal } from './DirectCallModal';
 import { DmInboxSidebar } from './DmInboxSidebar';
+import { GroupChatStage } from './GroupChatStage';
 import { NetworkStatusBanner } from './NetworkStatusBanner';
 import {
   OrbitAppIconBadge,
@@ -177,6 +184,7 @@ import {
 } from './OrbitStateViews';
 import { ContextActionSheet, type ContextActionItem } from './modals/ContextActionSheet';
 import { CreateJoinServerModal } from './modals/CreateJoinServerModal';
+import { GroupChatModal } from './modals/GroupChatModal';
 import { InviteToServersModal } from './modals/InviteToServersModal';
 import type { SafetyReportTarget } from './modals/SafetyReportModal';
 import {
@@ -496,6 +504,11 @@ export function OrbitWorkspace() {
   // DM live state
   const [dmThreads, setDmThreads] = useState<DmThreadItem[]>([]);
   const [activeDmThreadId, setActiveDmThreadId] = useState<string | null>(null);
+  const [groupChats, setGroupChats] = useState<GroupChatItem[]>([]);
+  const [activeGroupChatId, setActiveGroupChatId] = useState<string | null>(null);
+  const [groupChatModalOpen, setGroupChatModalOpen] = useState(false);
+  const [groupChatModalMode, setGroupChatModalMode] = useState<'create' | 'manage'>('create');
+  const [groupChatToManageId, setGroupChatToManageId] = useState<string | null>(null);
 
   // Modals & Popovers & Long-Press Context Sheets
   const [createJoinOpen, setCreateJoinOpen] = useState(false);
@@ -1467,6 +1480,30 @@ export function OrbitWorkspace() {
     return () => unsub();
   }, [user]);
 
+  // Group conversations are private and only loaded for the signed-in member.
+  useEffect(() => {
+    if (!user) {
+      setGroupChats([]);
+      setActiveGroupChatId(null);
+      return;
+    }
+    const groupQuery = query(
+      collection(db, 'groupChats'),
+      where('memberUids', 'array-contains', user.uid)
+    );
+    const unsubscribe = onSnapshot(groupQuery, (snapshot) => {
+      const list = snapshot.docs.map((item) => ({ id: item.id, ...(item.data() as Omit<GroupChatItem, 'id'>) }));
+      list.sort((a, b) => (b.updatedAt?.toMillis() || 0) - (a.updatedAt?.toMillis() || 0));
+      setGroupChats(list);
+      setActiveGroupChatId((current) => current && list.some((group) => group.id === current) ? current : null);
+      setGroupChatToManageId((current) => current && list.some((group) => group.id === current) ? current : null);
+    }, (error) => {
+      console.error('groupChats listener error:', error);
+      showToast('Grup sohbetleri yüklenemedi. Firebase erişim kurallarını kontrol edin.');
+    });
+    return () => unsubscribe();
+  }, [user, showToast]);
+
   const friendAndPeerUidKey = useMemo(() => {
     if (!user) return '';
     const uids = new Set<string>();
@@ -1729,6 +1766,21 @@ export function OrbitWorkspace() {
   const activeDmThread = useMemo(
     () => (activeDmThreadId ? dmThreads.find((t) => t.id === activeDmThreadId) || null : null),
     [dmThreads, activeDmThreadId]
+  );
+  const activeGroupChat = useMemo(
+    () => (activeGroupChatId ? groupChats.find((group) => group.id === activeGroupChatId) || null : null),
+    [groupChats, activeGroupChatId]
+  );
+  const groupChatToManage = useMemo(
+    () => (groupChatToManageId ? groupChats.find((group) => group.id === groupChatToManageId) || null : null),
+    [groupChats, groupChatToManageId]
+  );
+  const groupChatFriends = useMemo(
+    () => Object.values(notesMap)
+      .filter((note) => note.isFriend && !note.blocked && !note.ignored)
+      .map((note) => liveProfilesByUid[note.targetUid])
+      .filter((friend): friend is UserPublicProfile => Boolean(friend && friend.uid !== profile.uid)),
+    [notesMap, liveProfilesByUid, profile.uid]
   );
 
   useEffect(() => {
@@ -2724,13 +2776,28 @@ export function OrbitWorkspace() {
               notesMap={notesMap}
               liveStatusByUid={liveStatusByUid}
               liveProfilesByUid={liveProfilesByUid}
+              groupChats={groupChats}
+              activeGroupChatId={activeGroupChatId}
+              onSelectGroupChat={(groupId) => {
+                setActiveDmThreadId(null);
+                setActiveGroupChatId(groupId);
+                setMainMode('dm');
+                setMobileDrawerOpen(false);
+              }}
+              onOpenCreateGroup={() => {
+                setGroupChatModalMode('create');
+                setGroupChatToManageId(null);
+                setGroupChatModalOpen(true);
+              }}
               onOpenFriendsView={(tab = 'online') => {
                 setActiveDmThreadId(null);
+                setActiveGroupChatId(null);
                 setFriendsTab(tab);
                 setFriendsTabNonce((n) => n + 1);
                 setMobileDrawerOpen(false);
               }}
               onSelectThread={(id) => {
+                setActiveGroupChatId(null);
                 setActiveDmThreadId(id);
                 setMobileDrawerOpen(false);
               }}
@@ -3355,7 +3422,27 @@ export function OrbitWorkspace() {
         )}
         <div className="flex-1 flex min-w-0 min-h-0 relative">
           <AnimatePresence mode="wait">
-            {mainMode === 'dm' && !activeDmThread ? (
+            {mainMode === 'dm' && activeGroupChat ? (
+              <motion.div
+                key={`stage-group-${activeGroupChat.id}`}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.14, ease: EASE_OUT }}
+                className="flex-1 flex min-w-0 min-h-0"
+              >
+                <GroupChatStage
+                  group={activeGroupChat}
+                  profile={profile}
+                  onOpenManage={() => {
+                    setGroupChatModalMode('manage');
+                    setGroupChatToManageId(activeGroupChat.id);
+                    setGroupChatModalOpen(true);
+                  }}
+                  onToast={showToast}
+                />
+              </motion.div>
+              ) : mainMode === 'dm' && !activeDmThread ? (
               <motion.div
                 key="stage-friends-hub"
                 initial={{ opacity: 0 }}
@@ -3373,6 +3460,7 @@ export function OrbitWorkspace() {
                   initialTab={friendsTab}
                   tabNonce={friendsTabNonce}
                   onSelectThread={(id) => {
+                    setActiveGroupChatId(null);
                     setActiveDmThreadId(id);
                     setMainMode('dm');
                     setMobileDrawerOpen(false);
@@ -3784,6 +3872,51 @@ export function OrbitWorkspace() {
       </Modal>
 
       {/* MODALS & SHEETS */}
+      <GroupChatModal
+        open={groupChatModalOpen}
+        mode={groupChatModalMode}
+        selfProfile={profile}
+        friends={groupChatFriends}
+        group={groupChatToManage}
+        onClose={() => {
+          setGroupChatModalOpen(false);
+          setGroupChatToManageId(null);
+        }}
+        onCreateGroup={async (input) => {
+          const groupId = await createGroupChat({
+            profile,
+            name: input.name,
+            members: input.members,
+            iconColor: input.iconColor,
+            photoUrl: input.photoUrl,
+          });
+          setActiveDmThreadId(null);
+          setActiveGroupChatId(groupId);
+          setMainMode('dm');
+          setMobileDrawerOpen(false);
+          showToast('Grup sohbeti oluşturuldu.');
+        }}
+        onUpdateGroupInfo={async (input) => {
+          await updateGroupChatInfo(input);
+          showToast('Grup bilgileri güncellendi.');
+        }}
+        onAddMembers={async (group, members) => {
+          await addGroupChatMembers(group, members);
+          showToast('Yeni üyeler gruba eklendi.');
+        }}
+        onRemoveMember={async (group, targetUid) => {
+          await removeGroupChatMember(group, targetUid);
+          showToast('Üye gruptan çıkarıldı.');
+        }}
+        onLeaveGroup={async (group) => {
+          await leaveGroupChat(group, profile.uid);
+          setGroupChatModalOpen(false);
+          setGroupChatToManageId(null);
+          setActiveGroupChatId(null);
+          showToast('Gruptan ayrıldın.');
+        }}
+      />
+
       <CreateJoinServerModal
         open={createJoinOpen}
         profile={profile}
